@@ -59,6 +59,7 @@ class JStream(NameRequired):
         allow_msg_schedules: bool | None = None,
         allow_atomic: bool | None = None,
         declare: bool = True,
+        allow_msg_ttl: bool | None = None
     ) -> None:
         """Initialized JSrream.
 
@@ -136,6 +137,8 @@ class JStream(NameRequired):
                 Should allow atomic batch publish. Requires NATS server 2.12 or later.
             declare:
                 Whether to create stream automatically or just connect to it.
+            allow_msg_ttl:
+                Should allow per-message TTL via Nats-TTL header.
         """
         super().__init__(name)
 
@@ -171,6 +174,7 @@ class JStream(NameRequired):
             allow_msg_schedules=allow_msg_schedules,
             allow_atomic=allow_atomic,
             subjects=[],  # use subjects from builder in declaration
+            allow_msg_ttl=allow_msg_ttl
         )
 
 

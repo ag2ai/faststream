@@ -19,6 +19,7 @@ class NatsResponse(Response):
         correlation_id: str | None = None,
         stream: str | None = None,
         schedule: Optional["Schedule"] = None,
+        msg_ttl: float | None = None,
     ) -> None:
         super().__init__(
             body=body,
@@ -27,6 +28,7 @@ class NatsResponse(Response):
         )
         self.stream = stream
         self.schedule = schedule
+        self.msg_ttl = msg_ttl
 
     @override
     def as_publish_command(self) -> "NatsPublishCommand":
@@ -39,6 +41,7 @@ class NatsResponse(Response):
             subject="",
             stream=self.stream,
             schedule=self.schedule,
+            msg_ttl=self.msg_ttl
         )
 
 
@@ -56,6 +59,7 @@ class NatsPublishCommand(BatchPublishCommand):
         schedule: Optional["Schedule"] = None,
         batch_id: str | None = None,
         _publish_type: PublishType,
+        msg_ttl: float | None = None,
     ) -> None:
         super().__init__(
             message,
@@ -71,6 +75,7 @@ class NatsPublishCommand(BatchPublishCommand):
         self.timeout = timeout
         self.schedule = schedule
         self.batch_id = batch_id
+        self.msg_ttl = msg_ttl
 
     def headers_to_publish(self, *, js: bool = False) -> dict[str, str]:
         headers = {}
@@ -116,6 +121,8 @@ class NatsPublishCommand(BatchPublishCommand):
             body.append(f"stream={self.stream}")
         if self.reply_to:
             body.append(f"reply_to='{self.reply_to}'")
+        if self.msg_ttl:
+            body.append(f"msg_ttl='{self.msg_ttl}'")
         body.extend((
             f"headers={self.headers}",
             f"correlation_id='{self.correlation_id}'",
