@@ -25,8 +25,6 @@ class PullSub(Generic[BatchT_co]):
         "timeout",
         "min_pending",
         "min_ack_pending",
-        "priority"
-        
     )
 
     @overload
@@ -60,7 +58,6 @@ class PullSub(Generic[BatchT_co]):
         batch: bool = False,
         min_pending: int | None = None,
         min_ack_pending: int | None = None,
-        priority: int | None = None,
     ) -> None:
         if batch_size < 1:
             message = "You must specify a positive `batch_size`."
@@ -74,7 +71,6 @@ class PullSub(Generic[BatchT_co]):
         self.timeout = timeout
         self.min_pending = min_pending
         self.min_ack_pending = min_ack_pending
-        self.priority = priority
 
     @overload
     @classmethod
