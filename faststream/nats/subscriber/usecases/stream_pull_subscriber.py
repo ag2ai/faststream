@@ -168,7 +168,7 @@ class PullStreamSubscriber(StreamSubscriber):
                     batch=1,
                     timeout=None,
                     min_pending=self.pull_sub.min_pending,
-                    min_ack_pending=self.pull_sub.min_ack_pending
+                    min_ack_pending=self.pull_sub.min_ack_pending,
                 )
             )[0]
 

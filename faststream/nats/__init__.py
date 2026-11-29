@@ -17,13 +17,13 @@ try:
         DiscardPolicy,
         ExternalStream,
         Placement,
+        PriorityPolicy,
         RePublish,
         ReplayPolicy,
         RetentionPolicy,
         StorageType,
         StreamConfig,
         StreamSource,
-        PriorityPolicy
     )
 
     from .annotations import NatsMessage
@@ -74,6 +74,7 @@ __all__ = (
     "NatsUserPassword",
     "ObjWatch",
     "Placement",
+    "PriorityPolicy",
     "PubAck",
     "PullSub",
     "RePublish",
@@ -85,5 +86,4 @@ __all__ = (
     "StreamSource",
     "TestApp",
     "TestNatsBroker",
-    "PriorityPolicy",
 )

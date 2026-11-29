@@ -17,7 +17,6 @@ from .registrator import NatsRegistrator
 
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
-
     from faststream._internal.basic_types import SendableMessage
     from faststream._internal.configs import UnderlyingDriverAnnotations
     from faststream._internal.parser import CodecProto
@@ -135,7 +134,6 @@ class NatsRoute(SubscriberRoute):
         priority_timeout: float | None = None,
         priority_groups: list[str] | None = None,
         priority_group: str | None = None,
-
     ) -> None:
         """Initialized NatsRoute.
 

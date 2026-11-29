@@ -1,8 +1,8 @@
 import asyncio
 import gc
 import warnings
-from typing import Any
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import anyio
@@ -11,7 +11,14 @@ from nats.aio.msg import Msg
 
 from faststream import AckPolicy
 from faststream.exceptions import AckMessage
-from faststream.nats import ConsumerConfig, JStream, NatsBroker, PubAck, PullSub, PriorityPolicy
+from faststream.nats import (
+    ConsumerConfig,
+    JStream,
+    NatsBroker,
+    PriorityPolicy,
+    PubAck,
+    PullSub,
+)
 from faststream.nats.annotations import NatsMessage
 from faststream.nats.message import NatsMessage as StreamMessage
 from faststream.nats.subscriber.usecases import ConcurrentPullStreamSubscriber
@@ -1185,10 +1192,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
             assert msg is not None
 
-    async def test_consumer_pinned(
-        self,
-        queue: str
-    ) -> None:
+    async def test_consumer_pinned(self, queue: str) -> None:
         consumer_name = "PINNED"
         broker = self.get_broker(apply_types=True)
         stream = JStream(queue, subjects=[f"{queue}.*"])
@@ -1243,10 +1247,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             assert new_pin_id is not None
             assert new_pin_id != pin_id
 
-    async def test_consumer_unpin(
-        self,
-        queue: str
-    ) -> None:
+    async def test_consumer_unpin(self, queue: str) -> None:
         consumer_name = "UNPIN"
         broker = self.get_broker(apply_types=True)
         stream = JStream(queue, subjects=[f"{queue}.*"])
@@ -1271,7 +1272,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             priority_group="A",
             priority_timeout=50.0,
             pull_sub=PullSub(1),
-            name=consumer_name
+            name=consumer_name,
         )
 
         publisher = broker.publisher(queue)

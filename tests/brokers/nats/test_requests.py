@@ -1,12 +1,13 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
-import asyncio
 
 import pytest
 
 from faststream import BaseMiddleware
-from tests.brokers.base.requests import RequestsTestcase
 from faststream.nats import JStream
+from tests.brokers.base.requests import RequestsTestcase
+
 from .basic import NatsMemoryTestcaseConfig, NatsTestcaseConfig
 
 

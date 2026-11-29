@@ -22,9 +22,9 @@ class PullSub(Generic[BatchT_co]):
     __slots__ = (
         "batch",
         "batch_size",
-        "timeout",
-        "min_pending",
         "min_ack_pending",
+        "min_pending",
+        "timeout",
     )
 
     @overload
