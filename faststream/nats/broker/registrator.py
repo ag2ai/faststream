@@ -260,6 +260,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,

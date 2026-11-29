@@ -1024,7 +1024,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
                 await bucket.put(queue, expected_messages[index_message])
 
-    async def test_consume_pause_by_api(self, queue: str, stream: JStream):
+    async def test_consume_pause_by_api(self, queue: str, stream: JStream) -> None:
         consumer_name = "PAUSEAPI"
         broker = self.get_broker()
         pause_until = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime(
@@ -1032,7 +1032,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
         )
 
         @broker.subscriber(queue, stream=stream, name=consumer_name)
-        def handler():
+        def handler() -> None:
             pass
 
         async with self.patch_broker(broker):
@@ -1048,7 +1048,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
             assert resume_resp.paused is False
 
-    async def test_consume_pause_by_init_params(self, queue: str, stream: JStream):
+    async def test_consume_pause_by_init_params(self, queue: str, stream: JStream) -> None:
         consumer_name = "PAUSEINIT"
         broker = self.get_broker()
         pause_until = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime(
@@ -1058,7 +1058,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
         @broker.subscriber(
             queue, stream=stream, name=consumer_name, pause_until=pause_until
         )
-        def handler():
+        def handler() -> None:
             pass
 
         async with self.patch_broker(broker):
@@ -1083,16 +1083,16 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             await bucket.create(queue, b"test_message", msg_ttl=1.0)
             watcher = await bucket.watch(queue, include_history=True)
 
-            entry = await watcher.updates(timeout=3.0)
+            entry = await watcher.updates(timeout=3.0)  # type: ignore[no-untyped-call]
             assert entry.key == queue
             assert entry.operation is None
 
-            none_entry = await watcher.updates(timeout=3.0)
+            none_entry = await watcher.updates(timeout=3.0)  # type: ignore[no-untyped-call]
             assert none_entry is None
 
             await asyncio.sleep(1.5)
 
-            expiry_entry = await watcher.updates(timeout=5.0)
+            expiry_entry = await watcher.updates(timeout=5.0)  # type: ignore[no-untyped-call]
             assert expiry_entry.key == queue
             assert expiry_entry.operation == "PURGE"
 
@@ -1110,6 +1110,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
             await asyncio.sleep(2)
             message = await subscriber.get_one(timeout=5)
+            assert message
             assert message.headers["Nats-Marker-Reason"] == "MaxAge"
 
             await asyncio.sleep(4)

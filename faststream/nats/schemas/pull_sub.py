@@ -33,6 +33,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: Literal[False] = False,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     @overload
@@ -41,6 +43,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: Literal[True] = ...,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     @overload
@@ -49,6 +53,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: bool = ...,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     def __init__(

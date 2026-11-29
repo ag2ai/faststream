@@ -90,7 +90,7 @@ class TestRealRequests(NatsTestcaseConfig, NatsRequestsTestcase):
         broker = self.get_broker()
 
         @broker.subscriber(queue, stream=stream)
-        async def handler(msg):
+        async def handler(msg: Any) -> str:
             return "Response"
 
         async with self.patch_broker(broker):
@@ -119,7 +119,7 @@ class TestRealRequests(NatsTestcaseConfig, NatsRequestsTestcase):
         publisher = broker.publisher(queue, stream=stream)
 
         @broker.subscriber(queue, stream=stream)
-        async def handler(msg):
+        async def handler(msg: Any) -> str:
             return "Response"
 
         async with self.patch_broker(broker):

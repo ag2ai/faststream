@@ -86,7 +86,7 @@ class TestPublish(NatsTestcaseConfig, BrokerPublishTestcase):
         broker = self.get_broker()
 
         @broker.subscriber(queue, stream=stream)
-        async def handler(msg):
+        async def handler(msg: Any) -> None:
             event.set()
 
         async with self.patch_broker(broker):
@@ -117,7 +117,7 @@ class TestPublish(NatsTestcaseConfig, BrokerPublishTestcase):
         publisher = broker.publisher(queue, stream=stream)
 
         @broker.subscriber(queue, stream=stream)
-        async def handler(msg):
+        async def handler(msg: Any) -> None:
             event.set()
 
         async with self.patch_broker(broker):
