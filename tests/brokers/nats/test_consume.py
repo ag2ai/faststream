@@ -1288,7 +1288,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             assert msg2 is None
 
             stream_context = broker.config.connection_state.stream
-            await stream_context.unpin_consumer(stream.name, consumer_name, 'A')
+            await stream_context.unpin_consumer(stream.name, consumer_name, "A")
 
             msg2 = await sub2.get_one(timeout=0.5)
 
