@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 import anyio
 import nats
+from fast_depends import Provider, dependency_provider
 from nats.aio.client import (
     DEFAULT_CONNECT_TIMEOUT,
     DEFAULT_DRAIN_TIMEOUT,
@@ -30,7 +31,6 @@ from nats.errors import Error
 from nats.js.errors import BadRequestError
 from typing_extensions import deprecated, overload, override
 
-from fast_depends import Provider, dependency_provider
 from faststream.__about__ import SERVICE_NAME
 from faststream._internal.broker import BrokerUsecase
 from faststream._internal.constants import EMPTY
@@ -66,6 +66,7 @@ from .registrator import NatsRegistrator
 if TYPE_CHECKING:
     from types import TracebackType
 
+    from fast_depends.dependencies import Dependant
     from fast_depends.library.serializer import SerializerProto
     from nats.aio.client import (
         Callback,
@@ -79,7 +80,6 @@ if TYPE_CHECKING:
     from nats.js.object_store import ObjectStore
     from typing_extensions import TypedDict
 
-    from fast_depends.dependencies import Dependant
     from faststream._internal.basic_types import LoggerProto, SendableMessage
     from faststream._internal.configs import UnderlyingDriverAnnotations
     from faststream._internal.parser import CodecProto

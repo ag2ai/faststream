@@ -1048,7 +1048,9 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
             assert resume_resp.paused is False
 
-    async def test_consume_pause_by_init_params(self, queue: str, stream: JStream) -> None:
+    async def test_consume_pause_by_init_params(
+        self, queue: str, stream: JStream
+    ) -> None:
         consumer_name = "PAUSEINIT"
         broker = self.get_broker()
         pause_until = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime(
