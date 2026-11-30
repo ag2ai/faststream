@@ -226,6 +226,23 @@ class TestAtomicBatchPublish(NatsTestcaseConfig):
 
 
 @pytest.mark.nats()
+@pytest.mark.connected()
+class TestCounter(NatsTestcaseConfig):
+    @pytest.mark.asyncio()
+    async def test_stream_declares_allow_msg_counter(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+
+        @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
+        async def handle() -> None: ...
+
+        async with broker:
+            await broker.start()
+            client = await broker.connect()
+            info = await client.jetstream().stream_info(queue)
+
+        assert info.config.allow_msg_counter is True
+
+@pytest.mark.nats()
 @pytest.mark.asyncio()
 async def test_publish_batch_needs_a_message() -> None:
     broker = NatsBroker()
