@@ -61,6 +61,24 @@ class TestTestclient(NatsMemoryTestcaseConfig, BrokerTestclientTestcase):
         assert received == [1, "hi", {"n": 2}]
         assert (ack.stream, ack.seq) == (queue, 3)
 
+    async def test_increment_counter(self, queue: str) -> None:
+        broker = self.get_broker()
+        received: list[Any] = []
+
+        @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
+        async def handler(msg: Any) -> None:
+            received.append(msg)
+
+        async with self.patch_broker(broker) as br:
+            values = [
+                await br.increment_counter(queue),
+                await br.increment_counter(queue, 5),
+                await br.increment_counter(queue, -2),
+            ]
+
+        assert values == [1, 6, 4]
+        assert received == [{"val": "1"}, {"val": "6"}, {"val": "4"}]
+
     @pytest.mark.asyncio()
     async def test_wrong_stream_publish(
         self,

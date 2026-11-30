@@ -152,6 +152,8 @@ class FakeProducer(NatsFastProducer):
         self._parser = ParserComposition(broker._parser, default.parse_message)
         self._decoder = ParserComposition(broker._decoder, default.decode_message)
         self.codec = broker.config.broker_codec or DefaultCodec()
+        # The values of the distributed counters, by subject
+        self.counters: dict[str, int] = {}
 
     @property
     def subscribers(self) -> Iterable["LogicSubscriber[Any]"]:
@@ -160,8 +162,16 @@ class FakeProducer(NatsFastProducer):
         )
 
     @override
-    async def publish(self, cmd: "NatsPublishCommand") -> None:
-        await self._publish_body(cmd.body, cmd)
+    async def publish(self, cmd: "NatsPublishCommand") -> PubAck | None:
+        if (increment := cmd.headers.get("Nats-Incr")) is None:
+            await self._publish_body(cmd.body, cmd)
+            return None
+
+        # A counter stream stores the new value of the counter in the message body
+        value = self.counters.get(cmd.destination, 0) + int(increment)
+        self.counters[cmd.destination] = value
+        await self._publish_body({"val": str(value)}, cmd)
+        return PubAck(stream=cmd.stream or "", seq=0, val=str(value))
 
     @override
     async def publish_batch(self, cmd: "NatsPublishCommand") -> PubAck:
