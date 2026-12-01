@@ -37,19 +37,16 @@ async def test_stream_declaration_retried_after_failure(
 
     monkeypatch.setattr("nats.connect", AsyncMock(return_value=connection))
 
-    try:
-        with pytest.raises(type(error)):
-            await broker.start()
-
-        assert stream.declare is True
-
-        await broker.stop()
+    with pytest.raises(type(error)):
         await broker.start()
-        assert jetstream.add_stream.await_count == 2
-        assert stream.declare is False
 
-        await broker.stop()
-        await broker.start()
-        assert jetstream.add_stream.await_count == 2
-    finally:
-        await broker.stop()
+    assert stream.declare is True
+
+    await broker.stop()
+    await broker.start()
+    assert jetstream.add_stream.await_count == 2
+    assert stream.declare is False
+
+    await broker.stop()
+    await broker.start()
+    assert jetstream.add_stream.await_count == 2
