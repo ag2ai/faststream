@@ -70,7 +70,9 @@ class TestFaststreamKafkaCase(SequenceTrackingMixin):
         self._init_sequence_tracking(prefill_messages)
         self.group_id = new_group_id()
 
-        broker = self.broker = KafkaBroker(BOOTSTRAP_SERVERS, logger=None, graceful_timeout=10)
+        broker = self.broker = KafkaBroker(
+            BOOTSTRAP_SERVERS, logger=None, graceful_timeout=10
+        )
 
         context = broker.context
 

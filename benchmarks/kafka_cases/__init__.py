@@ -21,6 +21,4 @@ KAFKA_CASES = {
     ],
 }
 
-__all__ = (
-    "KAFKA_CASES",
-)
+__all__ = ("KAFKA_CASES",)

@@ -31,7 +31,9 @@ class TestFaststreamKafkaPydanticCase(SequenceTrackingMixin):
         self.group_id = new_group_id()
         self.topic = topic
 
-        broker = self.broker = KafkaBroker(BOOTSTRAP_SERVERS, logger=None, graceful_timeout=10)
+        broker = self.broker = KafkaBroker(
+            BOOTSTRAP_SERVERS, logger=None, graceful_timeout=10
+        )
 
         context = broker.context
 

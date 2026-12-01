@@ -1,4 +1,3 @@
-
 import argparse
 import asyncio
 import csv
@@ -7,7 +6,7 @@ import json
 import platform
 import resource
 import statistics
-import subprocess  # noqa: S404
+import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractAsyncContextManager, suppress
@@ -172,12 +171,15 @@ def _spawn_case(case_ref: str, topic: str, n: int) -> dict[str, Any]:
     cmd = [
         sys.executable,
         str(Path(__file__).resolve()),
-        "--run-case", case_ref,
-        "--topic", topic,
-        "--n", str(n),
+        "--run-case",
+        case_ref,
+        "--topic",
+        topic,
+        "--n",
+        str(n),
     ]
     try:
-        proc = subprocess.run(  # noqa: S603
+        proc = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
             cmd,
             cwd=RESULTS_DIR,
             stdout=subprocess.PIPE,
@@ -256,11 +258,20 @@ def _summarize() -> None:
     for r in rows:
         eps = r.get("events_per_second")
         if eps is not None:
-            groups.setdefault((r["scenario"], r["implementation"], r["N"]), []).append(eps)
+            groups.setdefault((r["scenario"], r["implementation"], r["N"]), []).append(
+                eps
+            )
     summary = RESULTS_DIR / "new_benches_summary.csv"
     with summary.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter=";")
-        w.writerow(("scenario", "implementation", "N", "repeats", "eps_median", "eps_stddev"))
+        w.writerow((
+            "scenario",
+            "implementation",
+            "N",
+            "repeats",
+            "eps_median",
+            "eps_stddev",
+        ))
         for (scenario, impl, n), vals in sorted(groups.items()):
             w.writerow((
                 scenario,

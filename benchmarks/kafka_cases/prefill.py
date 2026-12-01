@@ -27,9 +27,7 @@ async def prefill_topic(n: int) -> str:
                 "name": f"user_{i % 10000 + 1}",
                 "age": 39,
                 "fullname": "LongString" * 8,
-                "children": [
-                    {"name": "Mike", "age": 8, "fullname": "LongString" * 8}
-                ],
+                "children": [{"name": "Mike", "age": 8, "fullname": "LongString" * 8}],
             }
             await producer.send(topic, json.dumps(message).encode(), key=str(i).encode())
         await producer.flush()
