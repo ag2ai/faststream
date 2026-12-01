@@ -1,6 +1,11 @@
 services:
   kafka:
     image: confluentinc/cp-kafka:8.0.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "9092:9092"
     environment:
@@ -9,6 +14,7 @@ services:
       KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://127.0.0.1:9092"
       KAFKA_PROCESS_ROLES: "broker,controller"
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_BROKER_ID: "1"
       KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
       KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
@@ -24,6 +30,11 @@ services:
 
   postgres:
     image: postgres:17-alpine
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_USER: "postgres"
       POSTGRES_PASSWORD: "postgres"  # pragma: allowlist secret
@@ -41,6 +52,11 @@ services:
 
   otel-collector:
     image: otel/opentelemetry-collector:latest
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "4317:4317"
       - "4318:4318"

@@ -1,57 +1,26 @@
-from .test_basic import (
-    TestFaststreamKafkaCase,
-    TestPureKafkaCase,
-)
-from .test_metrics import (
-    TestFaststreamKafkaMetricsCase,
-    TestPureKafkaMetricsCase,
-)
-from .test_msgspec import (
-    TestFaststreamKafkaMsgspecCase,
-    TestPureKafkaMsgspecCase,
-)
-from .test_pydantic import (
-    TestFaststreamKafkaPydanticCase,
-    TestPureKafkaPydanticCase,
-)
-from .test_sql import (
-    TestFaststreamKafkaSQLCase,
-    TestPureKafkaSQLCase,
-)
-
 KAFKA_CASES = {
     "test_basic": [
-        TestFaststreamKafkaCase,
-        TestPureKafkaCase,
+        "kafka_cases.test_basic:TestFaststreamKafkaCase",
+        "kafka_cases.test_basic:TestPureKafkaCase",
     ],
     "test_pydantic": [
-        TestFaststreamKafkaPydanticCase,
-        TestPureKafkaPydanticCase,
+        "kafka_cases.test_pydantic:TestFaststreamKafkaPydanticCase",
+        "kafka_cases.test_pydantic:TestPureKafkaPydanticCase",
     ],
     "test_msgspec": [
-        TestFaststreamKafkaMsgspecCase,
-        TestPureKafkaMsgspecCase,
+        "kafka_cases.test_msgspec:TestFaststreamKafkaMsgspecCase",
+        "kafka_cases.test_msgspec:TestPureKafkaMsgspecCase",
     ],
     "test_metrics": [
-        TestFaststreamKafkaMetricsCase,
-        TestPureKafkaMetricsCase,
+        "kafka_cases.test_metrics:TestFaststreamKafkaMetricsCase",
+        "kafka_cases.test_metrics:TestPureKafkaMetricsCase",
     ],
     "test_sql": [
-        TestFaststreamKafkaSQLCase,
-        TestPureKafkaSQLCase,
+        "kafka_cases.test_sql:TestFaststreamKafkaSQLCase",
+        "kafka_cases.test_sql:TestPureKafkaSQLCase",
     ],
 }
 
 __all__ = (
     "KAFKA_CASES",
-    "TestFaststreamKafkaCase",
-    "TestFaststreamKafkaMetricsCase",
-    "TestFaststreamKafkaMsgspecCase",
-    "TestFaststreamKafkaPydanticCase",
-    "TestFaststreamKafkaSQLCase",
-    "TestPureKafkaCase",
-    "TestPureKafkaMetricsCase",
-    "TestPureKafkaMsgspecCase",
-    "TestPureKafkaPydanticCase",
-    "TestPureKafkaSQLCase",
 )

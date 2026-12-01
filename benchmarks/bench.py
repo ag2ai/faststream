@@ -1,30 +1,36 @@
+
+import argparse
 import asyncio
 import csv
+import importlib
 import json
 import platform
 import resource
 import statistics
+import subprocess  # noqa: S404
 import sys
-import time
-from collections.abc import AsyncGenerator, Sequence
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Sequence
+from contextlib import AbstractAsyncContextManager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
 import psutil
 from kafka_cases import KAFKA_CASES
+from kafka_cases.prefill import delete_topic, prefill_topic
 
 from faststream.__about__ import __version__
 
 BENCHMARKS = {
-    "kafka": KAFKA_CASES
+    "kafka": KAFKA_CASES,
 }
 
 PREFILL_SIZES = (200_000, 500_000, 1_000_000)
 
-REPEATS = 1
+REPEATS = 5
+
+CASE_TIMEOUT_S = 1200
+RSS_SAMPLE_INTERVAL_S = 0.5
 
 RESULTS_DIR = Path(__file__).resolve().parent
 CSV_REPORT = RESULTS_DIR / "new_benches.csv"
@@ -39,19 +45,21 @@ FIELDNAMES = (
     "comment",
     "N",
     "run_idx",
+    "status",
     "prefetch",
+    "max_poll_records",
+    "fetch_max_bytes",
     "batch",
     "ack_mode",
+    "measured_events",
     "events_per_second",
     "elapsed_time_s",
     "cpu_ms_per_1k",
     "peak_rss_mb",
     "rss_mb_median",
-    "rtt_p50_ms",
-    "rtt_p95_ms",
-    "rtt_p99_ms",
     "dropped",
     "duplicated",
+    "spans_dropped",
     "measured_at",
     "python_version",
     "host_memory_gb",
@@ -62,41 +70,30 @@ class TestCase(Protocol):
     EVENTS_PROCESSED: int
     broker_type: str
     comment: str
+    done: asyncio.Event
+    window_start: tuple[float, float, int] | None
+    window_end: tuple[float, float, int] | None
+    dropped: int
+    duplicated: int
 
-    async def setup_method(self, **kwargs: object) -> None: ...
+    async def setup_method(self, prefill_messages: int, topic: str) -> None: ...
 
-    @asynccontextmanager
-    def start(self) -> AsyncGenerator[float, None]: ...
-
-    def test_consume_message(self) -> AsyncGenerator[None, None]: ...
-
-
-@dataclass
-class MeasureResult:
-    total_events: int
-    elapsed_time: float
-    cpu_ms_per_1k: float
-    rss_mb_median: float
-    rtt_samples_ms: list[float] = field(default_factory=list)
-    dropped: int | None = None
-    duplicated: int | None = None
-
-    @property
-    def eps(self) -> float:
-        return self.total_events / self.elapsed_time
+    def start(self) -> AbstractAsyncContextManager[None]: ...
 
 
-def _percentile(samples: Sequence[float], percent: float) -> float | None:
-    """Linear-interpolated percentile of an unsorted sample sequence."""
-    if not samples:
-        return None
-    ordered = sorted(samples)
-    if len(ordered) == 1:
-        return ordered[0]
-    rank = percent / 100 * (len(ordered) - 1)
-    low = int(rank)
-    high = min(low + 1, len(ordered) - 1)
-    return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
+# --- run subprocess ---------------------------------------------------------
+
+
+def _load_case(case_ref: str) -> type[TestCase]:
+    module_name, _, class_name = case_ref.partition(":")
+    module = importlib.import_module(module_name)
+    return getattr(module, class_name)
+
+
+async def _sample_rss(process: psutil.Process, samples: list[float]) -> None:
+    while True:
+        samples.append(process.memory_info().rss / (1024**2))
+        await asyncio.sleep(RSS_SAMPLE_INTERVAL_S)
 
 
 def _peak_rss_mb() -> float:
@@ -104,63 +101,107 @@ def _peak_rss_mb() -> float:
     return max_rss / (1024**2) if sys.platform == "darwin" else max_rss / 1024
 
 
-async def measure(
-    case: TestCase,
-    target: int,
-) -> AsyncGenerator[MeasureResult, None]:
+async def run_case(case_ref: str, topic: str, n: int) -> dict[str, Any]:
+    case = _load_case(case_ref)()
+    await case.setup_method(prefill_messages=n, topic=topic)
+
     process = psutil.Process()
-    cpu_start = process.cpu_times()
     rss_samples_mb: list[float] = []
+    timed_out = False
 
-    async with case.start() as start_time:
-        while target > case.EVENTS_PROCESSED:
-            print(f"Obrabotano {case.EVENTS_PROCESSED} / {target}")
-            rss_samples_mb.append(process.memory_info().rss / (1024**2))
-            await asyncio.sleep(1.0)
+    async with case.start():
+        sampler = asyncio.create_task(_sample_rss(process, rss_samples_mb))
+        try:
+            await asyncio.wait_for(case.done.wait(), timeout=CASE_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            timed_out = True
+        finally:
+            sampler.cancel()
+            with suppress(asyncio.CancelledError):
+                await sampler
 
-    cpu_end = process.cpu_times()
-    elapsed_time = time.time() - start_time
-
-    cpu_delta_ms = (
-        (cpu_end.user + cpu_end.system) - (cpu_start.user + cpu_start.system)
-    ) * 1000
-    cpu_ms_per_1k = cpu_delta_ms / (target / 1000) if target else 0.0
-
-    rss_mb_median = (
-        statistics.median(rss_samples_mb)
+    row: dict[str, Any] = {
+        "status": "timeout" if timed_out else "ok",
+        "broker": case.broker_type,
+        "comment": case.comment,
+        "prefetch": getattr(case, "prefetch", None),
+        "max_poll_records": getattr(case, "max_poll_records", None),
+        "fetch_max_bytes": getattr(case, "fetch_max_bytes", None),
+        "batch": getattr(case, "batch", None),
+        "ack_mode": getattr(case, "ack_mode", None),
+        "peak_rss_mb": round(_peak_rss_mb(), 2),
+        "rss_mb_median": round(statistics.median(rss_samples_mb), 2)
         if rss_samples_mb
-        else process.memory_info().rss / (1024**2)
-    )
+        else None,
+        "dropped": case.dropped,
+        "duplicated": case.duplicated,
+        "spans_dropped": sys.modules["metrics"].spans_dropped()
+        if "metrics" in sys.modules
+        else None,
+    }
 
-    yield MeasureResult(
-        total_events=case.EVENTS_PROCESSED,
-        elapsed_time=elapsed_time,
-        cpu_ms_per_1k=cpu_ms_per_1k,
-        rss_mb_median=rss_mb_median,
-        rtt_samples_ms=[float(v) for v in getattr(case, "rtt_samples_ms", [])],
-        dropped=getattr(case, "dropped", None),
-        duplicated=getattr(case, "duplicated", None),
-    )
+    if case.window_start and case.window_end:
+        (t0, cpu0, events0), (t1, cpu1, events1) = case.window_start, case.window_end
+        measured = events1 - events0
+        elapsed = t1 - t0
+        row.update({
+            "measured_events": measured,
+            "elapsed_time_s": round(elapsed, 3),
+            "events_per_second": round(measured / elapsed, 2) if elapsed else None,
+            "cpu_ms_per_1k": round((cpu1 - cpu0) * 1000 / (measured / 1000), 3)
+            if measured
+            else None,
+        })
+
+    return row
 
 
-async def main(case: TestCase, prefill_messages: int) -> MeasureResult:
-    await case.setup_method(prefill_messages=prefill_messages)
-    async for result in measure(case, prefill_messages):
-        sys.stdout.write(
-            f"\rpassed time: {result.elapsed_time:.1f}) EPS: {result.eps:.2f}"
-        )
-
-    return result
+# --- orchestrator -----------------------------------------------------------
 
 
-def _implementation_of(case_cls: type) -> str:
-    name = case_cls.__name__
-    if "Faststream" in name:
+def _implementation_of(case_ref: str) -> str:
+    class_name = case_ref.rsplit(":", 1)[-1]
+    if "Faststream" in class_name:
         return "Faststream"
-    if "Pure" in name:
+    if "Pure" in class_name:
         return "Pure"
     return "Unknown"
 
+
+def _spawn_case(case_ref: str, topic: str, n: int) -> dict[str, Any]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--run-case", case_ref,
+        "--topic", topic,
+        "--n", str(n),
+    ]
+    try:
+        proc = subprocess.run(  # noqa: S603
+            cmd,
+            cwd=RESULTS_DIR,
+            stdout=subprocess.PIPE,
+            text=True,
+            timeout=CASE_TIMEOUT_S + 120,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout"}
+
+    lines = proc.stdout.strip().splitlines()
+    if proc.returncode != 0 or not lines:
+        return {"status": f"error (exit {proc.returncode})"}
+    return json.loads(lines[-1])
+
+
+def _schedule(
+    scenarios: dict[str, Sequence[str]],
+) -> Iterator[tuple[int, str, str]]:
+    for run_idx in range(REPEATS):
+        for scenario, case_refs in scenarios.items():
+            order = case_refs if run_idx % 2 == 0 else tuple(reversed(case_refs))
+            for case_ref in order:
+                yield run_idx, scenario, case_ref
 
 
 def _append_csv(path: Path, fieldnames: Sequence[str], row: dict[str, Any]) -> None:
@@ -177,49 +218,89 @@ def _append_json(path: Path, row: dict[str, Any]) -> None:
         jsonfile.write(json.dumps(row) + "\n")
 
 
+def _run_and_record(
+    transport: str,
+    scenario: str,
+    case_ref: str,
+    topic: str,
+    n: int,
+    run_idx: int,
+) -> None:
+    result = _spawn_case(case_ref, topic, n)
+
+    row: dict[str, Any] = {
+        "faststream_version": __version__,
+        "scenario": scenario,
+        "transport": transport,
+        "implementation": _implementation_of(case_ref),
+        "N": n,
+        "run_idx": run_idx,
+        **result,
+        "measured_at": datetime.now(tz=timezone.utc).isoformat(),
+        "python_version": platform.python_version(),
+        "host_memory_gb": round(psutil.virtual_memory().total / (1024**3), 2),
+    }
+    print(
+        f"{scenario} {row['implementation']} N={n} run_idx={run_idx}: "
+        f"{row['status']}, EPS={row.get('events_per_second')}",
+        file=sys.stderr,
+    )
+
+    _append_csv(CSV_REPORT, FIELDNAMES, row)
+    _append_json(JSON_REPORT, row)
+
+
+def _summarize() -> None:
+    rows = [json.loads(line) for line in JSON_REPORT.read_text().splitlines() if line]
+    groups: dict[tuple[str, str, int], list[float]] = {}
+    for r in rows:
+        eps = r.get("events_per_second")
+        if eps is not None:
+            groups.setdefault((r["scenario"], r["implementation"], r["N"]), []).append(eps)
+    summary = RESULTS_DIR / "new_benches_summary.csv"
+    with summary.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(("scenario", "implementation", "N", "repeats", "eps_median", "eps_stddev"))
+        for (scenario, impl, n), vals in sorted(groups.items()):
+            w.writerow((
+                scenario,
+                impl,
+                n,
+                len(vals),
+                round(statistics.median(vals), 2),
+                round(statistics.pstdev(vals), 2) if len(vals) > 1 else 0,
+            ))
+
+
+def orchestrate() -> None:
+    for transport, scenarios in BENCHMARKS.items():
+        for n in PREFILL_SIZES:
+            print(f"Pre-filling {n} messages...", file=sys.stderr)
+            topic = asyncio.run(prefill_topic(n))
+            try:
+                for run_idx, scenario, case_ref in _schedule(scenarios):
+                    _run_and_record(transport, scenario, case_ref, topic, n, run_idx)
+            finally:
+                asyncio.run(delete_topic(topic))
+    _summarize()
+
+
+# --- entrypoint --------------------------------------------------------------
+
+
+async def _main_run_case(case_ref: str, topic: str, n: int) -> None:
+    row = await run_case(case_ref, topic, n)
+    sys.stdout.write(json.dumps(row) + "\n")
+
+
 if __name__ == "__main__":
-    for transport, test_cases in BENCHMARKS.items():
-        for scenario, case_classes in test_cases.items():
-            for case_cls in case_classes:
-                for prefill_messages in PREFILL_SIZES:
-                    for run_idx in range(REPEATS):
-                        case = case_cls()
-                        final_result = asyncio.run(main(case, prefill_messages))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--run-case", help="module:Class to run in this subprocess")
+    parser.add_argument("--topic")
+    parser.add_argument("--n", type=int)
+    args = parser.parse_args()
 
-                        print(
-                            f"\nEvents per second: {final_result.eps:.2f} "
-                            f"(scenario={scenario}, transport={transport}, "
-                            f"N={prefill_messages}, run_idx={run_idx})"
-                        )
-
-                        mem = psutil.virtual_memory()
-
-                        row: dict[str, Any] = {
-                            "faststream_version": __version__,
-                            "scenario": scenario,
-                            "transport": transport,
-                            "implementation": _implementation_of(case_cls),
-                            "broker": case.broker_type,
-                            "comment": case.comment,
-                            "N": prefill_messages,
-                            "run_idx": run_idx,
-                            "prefetch": getattr(case, "prefetch", None),
-                            "batch": getattr(case, "batch", None),
-                            "ack_mode": getattr(case, "ack_mode", None),
-                            "events_per_second": round(final_result.eps, 2),
-                            "elapsed_time_s": round(final_result.elapsed_time, 3),
-                            "cpu_ms_per_1k": round(final_result.cpu_ms_per_1k, 3),
-                            "peak_rss_mb": round(_peak_rss_mb(), 2),
-                            "rss_mb_median": round(final_result.rss_mb_median, 2),
-                            "rtt_p50_ms": _percentile(final_result.rtt_samples_ms, 50),
-                            "rtt_p95_ms": _percentile(final_result.rtt_samples_ms, 95),
-                            "rtt_p99_ms": _percentile(final_result.rtt_samples_ms, 99),
-                            "dropped": final_result.dropped,
-                            "duplicated": final_result.duplicated,
-                            "measured_at": datetime.now(tz=timezone.utc).isoformat(),
-                            "python_version": platform.python_version(),
-                            "host_memory_gb": round(mem.total / (1024**3), 2),
-                        }
-
-                        _append_csv(CSV_REPORT, FIELDNAMES, row)
-                        _append_json(JSON_REPORT, row)
+    if args.run_case:
+        asyncio.run(_main_run_case(args.run_case, args.topic, args.n))
+    else:
+        orchestrate()

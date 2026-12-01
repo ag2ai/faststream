@@ -5,7 +5,6 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 
 import asyncpg
-import pytest
 from aiokafka import AIOKafkaConsumer
 from metrics import registry, tracer_provider
 from opentelemetry import metrics, trace
@@ -13,7 +12,7 @@ from opentelemetry.semconv._incubating.attributes import messaging_attributes
 from schemas.pydantic import Schema
 from sql import DSN, find_user_by_name
 
-from faststream.kafka import KafkaBroker, KafkaMessage
+from faststream.kafka import KafkaBroker
 from faststream.kafka.opentelemetry import KafkaTelemetryMiddleware
 from faststream.kafka.prometheus import KafkaPrometheusMiddleware
 from faststream.opentelemetry.consts import (
@@ -28,29 +27,34 @@ from faststream.prometheus.container import MetricsContainer
 from faststream.prometheus.manager import MetricsManager
 from faststream.prometheus.types import ProcessingStatus
 
-from .test_basic import SequenceTrackingMixin, prefill_topic
+from .prefill import BOOTSTRAP_SERVERS
+from .test_basic import (
+    FETCH_MAX_BYTES,
+    MAX_POLL_RECORDS,
+    SequenceTrackingMixin,
+    new_group_id,
+)
 
 MESSAGING_SYSTEM = "kafka"
 
 
-@pytest.mark.asyncio()
-@pytest.mark.benchmark(
-    min_time=150,
-    max_time=300,
-)
 class TestFaststreamKafkaSQLCase(SequenceTrackingMixin):
     comment = "Consume Messages with SQL"
     broker_type = "Kafka"
-    prefetch = None  
+    max_poll_records = MAX_POLL_RECORDS
+    fetch_max_bytes = FETCH_MAX_BYTES
     batch = False
-    ack_mode = "ack_first"  
+    ack_mode = "ack_first"
 
-    async def setup_method(self, prefill_messages: int) -> None:
+    async def setup_method(self, prefill_messages: int, topic: str) -> None:
         self.EVENTS_PROCESSED: int = 0
         self._init_sequence_tracking(prefill_messages)
+        self.group_id = new_group_id()
+        self.topic = topic
         self.sql_pool = await asyncpg.create_pool(dsn=DSN)
 
         broker = self.broker = KafkaBroker(
+            BOOTSTRAP_SERVERS,
             logger=None,
             graceful_timeout=10,
             middlewares=[
@@ -59,46 +63,42 @@ class TestFaststreamKafkaSQLCase(SequenceTrackingMixin):
             ],
         )
 
-        @broker.subscriber("in", auto_offset_reset="earliest")
-        async def handle(message: Schema, raw: KafkaMessage) -> Schema:
+        context = broker.context
+
+        @broker.subscriber(
+            topic,
+            group_id=self.group_id,
+            auto_offset_reset="earliest",
+            max_poll_records=MAX_POLL_RECORDS,
+            fetch_max_bytes=FETCH_MAX_BYTES,
+        )
+        async def handle(message: Schema) -> None:
             self.EVENTS_PROCESSED += 1
-            self._track_message(json.loads(raw.body.decode()))
+            self._track_message(context.get_local("message").raw_message.key)
             await find_user_by_name(message.name, self.sql_pool)
-            return message
 
         self.handler = handle
 
-        await prefill_topic("localhost:9092", prefill_messages)
-
     @asynccontextmanager
-    async def start(self) -> AsyncGenerator[float, None]:
+    async def start(self) -> AsyncGenerator[None, None]:
         async with self.broker:
             await self.broker.start()
-            start_time = time.time()
-
-            yield start_time
-
-    async def test_consume_message(self) -> None:
-        async with self.start():
-            await asyncio.sleep(1)
-        assert self.EVENTS_PROCESSED > 0
+            yield
 
 
-@pytest.mark.asyncio()
-@pytest.mark.benchmark(
-    min_time=150,
-    max_time=300,
-)
 class TestPureKafkaSQLCase(SequenceTrackingMixin):
     comment = "Pure aio-kafka client with SQL"
     broker_type = "Kafka"
-    prefetch = None 
+    max_poll_records = MAX_POLL_RECORDS
+    fetch_max_bytes = FETCH_MAX_BYTES
     batch = False
-    ack_mode = "auto_commit"  
+    ack_mode = "auto_commit"
 
-    async def setup_method(self, prefill_messages: int) -> None:
+    async def setup_method(self, prefill_messages: int, topic: str) -> None:
         self.EVENTS_PROCESSED = 0
         self._init_sequence_tracking(prefill_messages)
+        self.group_id = new_group_id()
+        self.topic = topic
         self.sql_pool = await asyncpg.create_pool(dsn=DSN)
 
         container = MetricsContainer(registry, custom_label_names=())
@@ -122,22 +122,23 @@ class TestPureKafkaSQLCase(SequenceTrackingMixin):
             description="Measures the number of processed messages.",
         )
 
-        await prefill_topic("localhost:9092", prefill_messages)
-
     @asynccontextmanager
-    async def start(self) -> AsyncGenerator[float, None]:
+    async def start(self) -> AsyncGenerator[None, None]:
         consumer = AIOKafkaConsumer(
-            "in",
-            bootstrap_servers="localhost:9092",
+            self.topic,
+            bootstrap_servers=BOOTSTRAP_SERVERS,
+            group_id=self.group_id,
             auto_offset_reset="earliest",
             enable_auto_commit=True,
+            max_poll_records=MAX_POLL_RECORDS,
+            fetch_max_bytes=FETCH_MAX_BYTES,
         )
         await consumer.start()
 
         metrics_manager = self.metrics
         tracer = self.tracer
+        topic = self.topic
 
-        start_time = time.time()
         stop_event = asyncio.Event()
 
         async def message_loop() -> None:
@@ -149,30 +150,30 @@ class TestPureKafkaSQLCase(SequenceTrackingMixin):
 
                     body = msg.value
                     metrics_manager.add_received_message(
-                        broker=MESSAGING_SYSTEM, handler="in"
+                        broker=MESSAGING_SYSTEM, handler=topic
                     )
                     metrics_manager.observe_received_messages_size(
-                        broker=MESSAGING_SYSTEM, handler="in", size=len(body)
+                        broker=MESSAGING_SYSTEM, handler=topic, size=len(body)
                     )
                     metrics_manager.add_received_message_in_process(
-                        broker=MESSAGING_SYSTEM, handler="in"
+                        broker=MESSAGING_SYSTEM, handler=topic
                     )
 
                     trace_attributes = {
                         messaging_attributes.MESSAGING_SYSTEM: MESSAGING_SYSTEM,
                         messaging_attributes.MESSAGING_MESSAGE_BODY_SIZE: len(body),
-                        MESSAGING_DESTINATION_PUBLISH_NAME: "in",
+                        MESSAGING_DESTINATION_PUBLISH_NAME: topic,
                     }
                     metrics_attributes = {
                         messaging_attributes.MESSAGING_SYSTEM: MESSAGING_SYSTEM,
-                        MESSAGING_DESTINATION_PUBLISH_NAME: "in",
+                        MESSAGING_DESTINATION_PUBLISH_NAME: topic,
                     }
 
                     err: Exception | None = None
                     started_at = time.perf_counter()
                     try:
                         with tracer.start_as_current_span(
-                            name=f"in {MessageAction.PROCESS}",
+                            name=f"{topic} {MessageAction.PROCESS}",
                             kind=trace.SpanKind.CONSUMER,
                             attributes=trace_attributes,
                         ) as span:
@@ -180,15 +181,15 @@ class TestPureKafkaSQLCase(SequenceTrackingMixin):
                                 messaging_attributes.MESSAGING_OPERATION_TYPE,
                                 MessageAction.PROCESS,
                             )
-                            self._track_message(data := json.loads(body.decode()))
-                            parsed = Schema(**data)
+                            self._track_message(msg.key)
+                            parsed = Schema(**json.loads(body.decode()))
                             await find_user_by_name(parsed.name, self.sql_pool)
                     except Exception as e:
                         err = e
                         metrics_attributes[ERROR_TYPE] = type(e).__name__
                         metrics_manager.add_received_processed_message_exception(
                             broker=MESSAGING_SYSTEM,
-                            handler="in",
+                            handler=topic,
                             exception_type=type(e).__name__,
                         )
                         raise
@@ -210,14 +211,14 @@ class TestPureKafkaSQLCase(SequenceTrackingMixin):
                         metrics_manager.observe_received_processed_message_duration(
                             duration=duration,
                             broker=MESSAGING_SYSTEM,
-                            handler="in",
+                            handler=topic,
                         )
                         metrics_manager.remove_received_message_in_process(
-                            broker=MESSAGING_SYSTEM, handler="in"
+                            broker=MESSAGING_SYSTEM, handler=topic
                         )
                         metrics_manager.add_received_processed_message(
                             broker=MESSAGING_SYSTEM,
-                            handler="in",
+                            handler=topic,
                             status=ProcessingStatus.error
                             if err
                             else ProcessingStatus.acked,
@@ -227,15 +228,10 @@ class TestPureKafkaSQLCase(SequenceTrackingMixin):
 
         task = asyncio.create_task(message_loop())
         try:
-            yield start_time
+            yield
         finally:
             stop_event.set()
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
             await consumer.stop()
-
-    async def test_consume_message(self) -> None:
-        async with self.start():
-            await asyncio.sleep(1)
-        assert self.EVENTS_PROCESSED > 0

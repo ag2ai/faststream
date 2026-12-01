@@ -1,163 +1,126 @@
 import asyncio
-import json
 import time
+import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
-import pytest
-from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from aiokafka.admin import AIOKafkaAdminClient, NewTopic
-from aiokafka.errors import UnknownTopicOrPartitionError
+from aiokafka import AIOKafkaConsumer
 
 from faststream.kafka import KafkaBroker
 
+from .prefill import BOOTSTRAP_SERVERS
+
+MAX_POLL_RECORDS = 500
+FETCH_MAX_BYTES = 50 * 1024 * 1024
+WARMUP_FRACTION = 0.05
+
+
+def new_group_id() -> str:
+    return f"bench-{uuid.uuid4().hex}"
+
 
 class SequenceTrackingMixin:
+    EVENTS_PROCESSED: int
 
     def _init_sequence_tracking(self, expected_total: int) -> None:
         self._expected_total = expected_total
-        self._seen_seqs: set[int] = set()
-        self.rtt_samples_ms: list[float] = []
+        self._expected_next = 0
+        self._gaps = 0
         self.duplicated = 0
 
-    def _track_message(self, data: dict) -> None:
-        seq = data.get("_seq")
-        if seq is not None:
-            if seq in self._seen_seqs:
-                self.duplicated += 1
-            else:
-                self._seen_seqs.add(seq)
+        self._warmup_seq = int(expected_total * WARMUP_FRACTION)
+        self._last_seq = expected_total - 1
+        self.window_start: tuple[float, float, int] | None = None
+        self.window_end: tuple[float, float, int] | None = None
+        self.done = asyncio.Event()
 
-        pub_ts = data.get("_pub_ts")
-        if pub_ts is not None:
-            self.rtt_samples_ms.append((time.perf_counter() - pub_ts) * 1000)
+    def _track_message(self, key: bytes) -> None:
+        seq = int(key)
+        if seq < self._expected_next:
+            self.duplicated += 1
+        else:
+            self._gaps += seq - self._expected_next
+            self._expected_next = seq + 1
+
+        if self.window_start is None and seq >= self._warmup_seq:
+            self.window_start = self._mark()
+        if seq >= self._last_seq and not self.done.is_set():
+            self.window_end = self._mark()
+            self.done.set()
+
+    def _mark(self) -> tuple[float, float, int]:
+        return time.perf_counter(), time.process_time(), self.EVENTS_PROCESSED
 
     @property
     def dropped(self) -> int:
-        return max(self._expected_total - len(self._seen_seqs), 0)
+        return self._gaps + max(self._expected_total - self._expected_next, 0)
 
 
-async def prefill_topic(bootstrap_servers: str, n: int) -> None:
-    admin = AIOKafkaAdminClient(bootstrap_servers="localhost:9092")
-    await admin.start()
-    try:
-        await admin.delete_topics(["in"])
-        await admin.create_topics([
-            NewTopic(name="in", num_partitions=1, replication_factor=1)
-        ])
-    except UnknownTopicOrPartitionError:
-        print("Топик 'in' не существует")
-        await admin.create_topics([
-            NewTopic(name="in", num_partitions=1, replication_factor=1)
-        ])
-    finally:
-        await admin.close()
-    producer = AIOKafkaProducer(bootstrap_servers=bootstrap_servers)
-    await producer.start()
-    try:
-        semaphore = asyncio.Semaphore(100)
-
-        async def send(i: int) -> None:
-            async with semaphore:
-                message = (
-                    {
-                        "name": "John",
-                        "age": 39,
-                        "fullname": "LongString" * 8,
-                        "children": [
-                            {"name": "Mike", "age": 8, "fullname": "LongString" * 8}
-                        ],
-                    }
-                    if i == 0
-                    else {
-                        "name": f"John-{i}",
-                        "age": 39,
-                        "fullname": "LongString" * 8,
-                        "children": [
-                            {"name": "Mike", "age": 8, "fullname": "LongString" * 8}
-                        ],
-                    }
-                )
-                message["_seq"] = i
-                message["_pub_ts"] = time.perf_counter()
-                await producer.send_and_wait("in", json.dumps(message).encode())
-
-        await asyncio.gather(*(send(i) for i in range(n)))
-    finally:
-        await producer.stop()
-
-
-@pytest.mark.asyncio()
-@pytest.mark.benchmark(
-    min_time=150,
-    max_time=300,
-)
 class TestFaststreamKafkaCase(SequenceTrackingMixin):
     comment = "Consume Any Message"
     broker_type = "Kafka"
-    prefetch = None
+    max_poll_records = MAX_POLL_RECORDS
+    fetch_max_bytes = FETCH_MAX_BYTES
     batch = False
     ack_mode = "ack_first"
 
-    async def setup_method(self, prefill_messages: int) -> None:
+    async def setup_method(self, prefill_messages: int, topic: str) -> None:
         self.EVENTS_PROCESSED = 0
         self._init_sequence_tracking(prefill_messages)
+        self.group_id = new_group_id()
 
-        broker = self.broker = KafkaBroker(logger=None, graceful_timeout=10)
+        broker = self.broker = KafkaBroker(BOOTSTRAP_SERVERS, logger=None, graceful_timeout=10)
 
-        @broker.subscriber("in", auto_offset_reset="earliest")
-        async def handle(message: Any) -> Any:
+        context = broker.context
+
+        @broker.subscriber(
+            topic,
+            group_id=self.group_id,
+            auto_offset_reset="earliest",
+            max_poll_records=MAX_POLL_RECORDS,
+            fetch_max_bytes=FETCH_MAX_BYTES,
+        )
+        async def handle(message: Any) -> None:
             self.EVENTS_PROCESSED += 1
-            self._track_message(message)
-            return message
+            self._track_message(context.get_local("message").raw_message.key)
 
         self.handler = handle
 
-        await prefill_topic("localhost:9092", prefill_messages)
-
     @asynccontextmanager
-    async def start(self) -> AsyncGenerator[float, None]:
+    async def start(self) -> AsyncGenerator[None, None]:
         async with self.broker:
             await self.broker.start()
-            start_time = time.time()
-
-            yield start_time
-
-    async def test_consume_message(self) -> None:
-        async with self.start():
-            await asyncio.sleep(1)
-        assert self.EVENTS_PROCESSED > 0
+            yield
 
 
-@pytest.mark.asyncio()
-@pytest.mark.benchmark(
-    min_time=150,
-    max_time=300,
-)
 class TestPureKafkaCase(SequenceTrackingMixin):
     comment = "Pure aio-kafka client"
     broker_type = "Kafka"
-    prefetch = None
+    max_poll_records = MAX_POLL_RECORDS
+    fetch_max_bytes = FETCH_MAX_BYTES
     batch = False
     ack_mode = "auto_commit"
 
-    async def setup_method(self, prefill_messages: int) -> None:
+    async def setup_method(self, prefill_messages: int, topic: str) -> None:
         self.EVENTS_PROCESSED = 0
         self._init_sequence_tracking(prefill_messages)
-        await prefill_topic("localhost:9092", prefill_messages)
+        self.group_id = new_group_id()
+        self.topic = topic
 
     @asynccontextmanager
-    async def start(self) -> AsyncGenerator[float, None]:
+    async def start(self) -> AsyncGenerator[None, None]:
         consumer = AIOKafkaConsumer(
-            "in",
-            bootstrap_servers="localhost:9092",
+            self.topic,
+            bootstrap_servers=BOOTSTRAP_SERVERS,
+            group_id=self.group_id,
             auto_offset_reset="earliest",
             enable_auto_commit=True,
+            max_poll_records=MAX_POLL_RECORDS,
+            fetch_max_bytes=FETCH_MAX_BYTES,
         )
         await consumer.start()
 
-        start_time = time.time()
         stop_event = asyncio.Event()
 
         async def message_loop() -> None:
@@ -166,21 +129,16 @@ class TestPureKafkaCase(SequenceTrackingMixin):
                     if stop_event.is_set():
                         break
                     self.EVENTS_PROCESSED += 1
-                    self._track_message(json.loads(msg.value.decode()))
+                    self._track_message(msg.key)
             except asyncio.CancelledError:
                 pass
 
         task = asyncio.create_task(message_loop())
         try:
-            yield start_time
+            yield
         finally:
             stop_event.set()
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
             await consumer.stop()
-
-    async def test_consume_message(self) -> None:
-        async with self.start():
-            await asyncio.sleep(1)
-        assert self.EVENTS_PROCESSED > 0
