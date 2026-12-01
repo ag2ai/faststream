@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import anyio
+from dirty_equals import IsPartialDict, IsStr
 import pytest
 from nats.aio.msg import Msg
 
@@ -1032,7 +1033,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
         )
 
         @broker.subscriber(queue, stream=stream, name=consumer_name)
-        def handler() -> None:
+        async def handler() -> None:
             pass
 
         async with self.patch_broker(broker):
@@ -1060,7 +1061,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
         @broker.subscriber(
             queue, stream=stream, name=consumer_name, pause_until=pause_until
         )
-        def handler() -> None:
+        async def handler() -> None:
             pass
 
         async with self.patch_broker(broker):
@@ -1111,11 +1112,13 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             message = await subscriber.get_one(timeout=5)
 
             await asyncio.sleep(2)
+
             message = await subscriber.get_one(timeout=5)
             assert message
-            assert message.headers["Nats-Marker-Reason"] == "MaxAge"
+            assert message.headers == IsPartialDict({"Nats-Marker-Reason": "MaxAge"})
 
             await asyncio.sleep(4)
+
             message = await subscriber.get_one(timeout=5)
             assert message is None
 
@@ -1140,14 +1143,16 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(broker):
             await broker.start()
 
-            for i in range(3):
-                await publisher.publish(f"test-{i}")
+            await publisher.publish("test-1")
+            await publisher.publish("test-2")
+            await publisher.publish("test-3")
 
             msg1 = await sub.get_one(timeout=1.0)
             assert msg1 is None
 
-            for i in range(3, 5):
-                await publisher.publish(f"test-{i}")
+
+            await publisher.publish("test-4")
+            await publisher.publish("test-5")
 
             msg2 = await sub.get_one(timeout=2.0)
             assert msg2 is not None
@@ -1184,12 +1189,14 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
         async with self.patch_broker(broker):
             await broker.start()
-            for i in range(3):
-                await publisher.publish(f"test-{i}")
+
+            await publisher.publish("test-1")
+            await publisher.publish("test-2")
+            await publisher.publish("test-3")
             index_message = 0
             async for _ in sub1:
                 index_message += 1
-                if index_message >= 2:
+                if index_message == 2:
                     break
             msg = await sub2.get_one(timeout=1.0)
 
@@ -1226,9 +1233,10 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
         async with self.patch_broker(broker):
             await broker.start()
-            for i in range(4):
-                await publisher.publish(f"test-{i}")
-
+            await publisher.publish("test-1")
+            await publisher.publish("test-2")
+            await publisher.publish("test-3")
+            await publisher.publish("test-4")
             msg1 = await sub1.get_one()
             msg2 = await sub2.get_one(timeout=0.5)
 
@@ -1236,7 +1244,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
             pin_id = msg1.headers.get("Nats-Pin-Id", None)
 
-            assert pin_id is not None
+            assert msg1.headers == IsPartialDict({"Nats-Pin-Id": IsStr})
             assert msg2 is None
 
             await asyncio.sleep(1.5)
@@ -1245,10 +1253,8 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
             assert msg1 is not None
 
-            new_pin_id = msg1.headers.get("Nats-Pin-Id", None)
-
-            assert new_pin_id is not None
-            assert new_pin_id != pin_id
+            assert msg1.headers == IsPartialDict({"Nats-Pin-Id": IsStr})
+            assert msg1.headers != IsPartialDict({"Nats-Pin-Id": pin_id})
 
     async def test_consumer_unpin(self, queue: str) -> None:
         consumer_name = "UNPIN"
@@ -1282,13 +1288,16 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
         async with self.patch_broker(broker):
             await broker.start()
-            for i in range(4):
-                await publisher.publish(f"test-{i}")
+            await publisher.publish("test-1")
+            await publisher.publish("test-2")
+            await publisher.publish("test-3")
+            await publisher.publish("test-4")
             msg1 = await sub1.get_one()
             msg2 = await sub2.get_one(timeout=0.5)
 
             assert msg1 is not None
-            assert "Nats-Pin-Id" in msg1.headers
+            assert msg1.headers == IsPartialDict({"Nats-Pin-Id": IsStr})
+
             assert msg2 is None
 
             stream_context = broker.config.connection_state.stream

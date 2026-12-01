@@ -91,15 +91,14 @@ class TestPublish(NatsTestcaseConfig, BrokerPublishTestcase):
 
         async with self.patch_broker(broker):
             await broker.start()
-
+            stream_context = broker.config.connection_state.stream
             await broker.publish(None, queue, msg_ttl=1.0, stream=stream.name)
 
-            stream_context = broker.config.connection_state.stream
             stream_info = await stream_context.stream_info(stream.name)
             assert stream_info.state.messages == 1
 
             await asyncio.sleep(2)
-            stream_context = broker.config.connection_state.stream
+
             stream_info = await stream_context.stream_info(stream.name)
             assert stream_info.state.messages == 0
 
@@ -122,15 +121,14 @@ class TestPublish(NatsTestcaseConfig, BrokerPublishTestcase):
 
         async with self.patch_broker(broker):
             await broker.start()
-
+            stream_context = broker.config.connection_state.stream
             await publisher.publish(None, msg_ttl=1.0)
 
-            stream_context = broker.config.connection_state.stream
             stream_info = await stream_context.stream_info(stream.name)
             assert stream_info.state.messages == 1
 
             await asyncio.sleep(2)
-            stream_context = broker.config.connection_state.stream
+
             stream_info = await stream_context.stream_info(stream.name)
             assert stream_info.state.messages == 0
 

@@ -17,6 +17,8 @@ class PullSub(Generic[BatchT_co]):
             `batch=True`; timeout per request with `batch=False`. `None` waits until the batch
             is full with `batch=True` (default is `5.0`).
         batch (bool): Whether to propagate consuming batch as iterable object to your handler (default is `False`).
+        min_ack_pending (:obj:`int`, optional): Deliver messages when ack_pending >= min_ack_pending.
+        min_pending (:obj:`int`, optional): Deliver messages when num_pending >= min_pending.
     """
 
     __slots__ = (
@@ -70,6 +72,12 @@ class PullSub(Generic[BatchT_co]):
             raise ValueError(message)
         if timeout is not None and timeout <= 0:
             message = "You must specify a positive `timeout` or None."
+            raise ValueError(message)
+        if min_pending is not None and min_pending < 1:
+            message = "You must specify a positive `min_pending`."
+            raise ValueError(message)
+        if min_ack_pending is not None and min_ack_pending < 1:
+            message = "You must specify a positive `min_ack_pending`."
             raise ValueError(message)
 
         self.batch_size = batch_size
