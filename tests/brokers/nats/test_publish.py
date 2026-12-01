@@ -264,14 +264,13 @@ class TestCounter(NatsTestcaseConfig):
 
     @pytest.mark.asyncio()
     async def test_subscriber_gets_the_counter_value(
-        self, queue: str, event: asyncio.Event
+        self, queue: str, mock: MagicMock, event: asyncio.Event
     ) -> None:
         broker = self.get_broker(apply_types=True)
-        received: list[tuple[Any, str | None]] = []
 
         @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
         async def handle(body: Any, msg: NatsMessage) -> None:
-            received.append((body, msg.headers.get("Nats-Incr")))
+            mock(body, msg.headers.get("Nats-Incr"))
             event.set()
 
         async with broker:
@@ -279,7 +278,7 @@ class TestCounter(NatsTestcaseConfig):
             await broker.increment_counter(queue, 3)
             await asyncio.wait_for(event.wait(), timeout=3)
 
-        assert received == [({"val": "3"}, "+3")]
+        mock.assert_called_once_with({"val": "3"}, "+3")
 
     @pytest.mark.asyncio()
     async def test_increment_counter_needs_allow_msg_counter(self, queue: str) -> None:
