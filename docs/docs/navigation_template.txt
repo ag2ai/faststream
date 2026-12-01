@@ -118,6 +118,7 @@ search:
         - [Object Storage](nats/jetstream/object.md)
         - [Acknowledgement](nats/jetstream/ack.md)
         - [Atomic Batch Publishing](nats/jetstream/atomic-batch.md)
+        - [Distributed Counters](nats/jetstream/counter.md)
     - [Publishing](nats/publishing/index.md)
     - [RPC](nats/rpc.md)
     - [Message Information](nats/message.md)

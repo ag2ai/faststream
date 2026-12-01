@@ -32,6 +32,7 @@ from nats.js.errors import BadRequestError
 from typing_extensions import deprecated, overload, override
 
 from faststream.__about__ import SERVICE_NAME
+from faststream._internal._compat import json_loads
 from faststream._internal.broker import BrokerUsecase
 from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
@@ -45,7 +46,7 @@ from faststream.nats.publisher.producer import (
     NatsFastProducerImpl,
     NatsJSFastProducer,
 )
-from faststream.nats.response import NatsPublishCommand
+from faststream.nats.response import NatsPublishCommand, NatsPublishIncrementCommand
 from faststream.nats.security import (
     NatsCredentials,
     NatsJWT,
@@ -904,6 +905,59 @@ class NatsBroker(
             producer=self.config.js_producer,
         )
         return result
+
+    async def increment_counter(
+        self,
+        subject: str,
+        value: int = 1,
+        *,
+        timeout: float | None = None,
+    ) -> int:
+        """Add a value to a distributed counter.
+
+        The stream of the subject must have `allow_msg_counter=True`.
+        NATS server 2.12 or later is necessary.
+
+        Args:
+            subject:
+                NATS subject of the counter.
+            value:
+                Value to add to the counter. Use a negative value to decrease it.
+            timeout:
+                Timeout to wait for the acknowledgement.
+
+        Returns:
+            The value of the counter after the increment.
+        """
+        cmd = NatsPublishIncrementCommand(
+            value,
+            subject=subject,
+            timeout=timeout or 0.5,
+        )
+
+        ack: PubAck = await super()._basic_publish(
+            cmd,
+            producer=self.config.js_producer,
+        )
+        return int(cast("str", ack.val))
+
+    async def get_counter(self, subject: str, *, stream: str) -> int:
+        """Get the value of a distributed counter.
+
+        Args:
+            subject:
+                NATS subject of the counter.
+            stream:
+                Name of the stream that stores the counter.
+
+        Returns:
+            The value of the counter.
+
+        Raises:
+            nats.js.errors.NotFoundError: The counter has no value.
+        """
+        msg = await self.config.connection_state.stream.get_last_msg(stream, subject)
+        return int(json_loads(msg.data)["val"])
 
     @override
     async def request(  # type: ignore[override]
