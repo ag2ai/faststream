@@ -1,4 +1,5 @@
 import io
+from typing import Any
 
 import fastavro
 
@@ -8,7 +9,7 @@ from faststream.kafka import KafkaBroker, KafkaMessage
 broker = KafkaBroker()
 app = FastStream(broker)
 
-person_schema = {
+person_schema: Any = {
     "type": "record",
     "namespace": "Person",
     "name": "Person",
