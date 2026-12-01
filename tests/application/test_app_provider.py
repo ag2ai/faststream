@@ -38,7 +38,7 @@ async def test_lifecycle_hook_uses_app_dependency_provider(
 @pytest.mark.asyncio()
 async def test_lifespan_uses_app_dependency_provider(mock: MagicMock) -> None:
     provider = Provider()
-    Dep = NewType("Dep", Any)
+    Dep = NewType("Dep", object)
     received: list[Any] = []
 
     @asynccontextmanager
