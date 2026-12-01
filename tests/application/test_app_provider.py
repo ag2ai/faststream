@@ -20,7 +20,7 @@ async def test_lifecycle_hook_uses_app_dependency_provider(
     provider = Provider()
     app = FastStream(NatsBroker(), provider=provider)
 
-    Dep = NewType("Dep", Any)
+    Dep = NewType("Dep", object)
     received: list[Any] = []
 
     async def hook(dep: Annotated[Dep, Depends(Dep)]) -> None:
