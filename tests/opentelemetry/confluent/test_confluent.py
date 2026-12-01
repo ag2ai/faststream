@@ -12,6 +12,7 @@ from opentelemetry.semconv.trace import SpanAttributes as SpanAttr
 from opentelemetry.trace import SpanKind
 
 from faststream.confluent.opentelemetry import KafkaTelemetryMiddleware
+from faststream.confluent.testing import MockConfluentMessage
 from faststream.opentelemetry import Baggage, CurrentBaggage
 from faststream.opentelemetry.consts import (
     MESSAGING_DESTINATION_PUBLISH_NAME,
@@ -23,6 +24,7 @@ from tests.opentelemetry.basic import (
     counter_point,
     histogram_point,
 )
+from tests.opentelemetry.kafka_destination import BatchDestinationCase
 
 
 @pytest.mark.connected()
@@ -273,4 +275,22 @@ class TestTelemetry(ConfluentTestcaseConfig, LocalTelemetryTestcase):
             ["buy", "hi"],
             baggage=expected_baggage,
             batch_size=expected_msg_count,
+        )
+
+
+@pytest.mark.confluent()
+class TestBatchDestination(BatchDestinationCase):
+    telemetry_middleware_class = KafkaTelemetryMiddleware
+
+    @staticmethod
+    def make_record(topic: str, partition: int) -> MockConfluentMessage:
+        return MockConfluentMessage(
+            raw_msg=b"x",
+            topic=topic,
+            key=b"",
+            headers=(),
+            offset=0,
+            partition=partition,
+            timestamp_type=0,
+            timestamp_ms=0,
         )

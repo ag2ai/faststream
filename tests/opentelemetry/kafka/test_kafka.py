@@ -3,6 +3,7 @@ from typing import Any
 from unittest.mock import MagicMock, call
 
 import pytest
+from aiokafka import ConsumerRecord
 from dirty_equals import IsStr, IsUUID
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -23,6 +24,7 @@ from tests.opentelemetry.basic import (
     counter_point,
     histogram_point,
 )
+from tests.opentelemetry.kafka_destination import BatchDestinationCase
 
 
 @pytest.mark.kafka()
@@ -273,4 +275,25 @@ class TestTelemetry(KafkaTestcaseConfig, LocalTelemetryTestcase):
             ["buy", "hi"],
             baggage=expected_baggage,
             batch_size=expected_msg_count,
+        )
+
+
+@pytest.mark.kafka()
+class TestBatchDestination(BatchDestinationCase):
+    telemetry_middleware_class = KafkaTelemetryMiddleware
+
+    @staticmethod
+    def make_record(topic: str, partition: int) -> ConsumerRecord:
+        return ConsumerRecord(
+            topic=topic,
+            partition=partition,
+            offset=0,
+            timestamp=0,
+            timestamp_type=0,
+            key=None,
+            value=b"x",
+            checksum=None,
+            serialized_key_size=-1,
+            serialized_value_size=1,
+            headers=(),
         )
