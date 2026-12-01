@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Generic
 
 from faststream._internal.configs import (
     SubscriberSpecificationConfig,
@@ -20,7 +20,10 @@ class RedisSubscriberSpecificationConfig(SubscriberSpecificationConfig):
 
 
 @dataclass(kw_only=True)
-class RedisSubscriberConfig(SubscriberUsecaseConfig[MsgType, StreamMsgType]):
+class RedisSubscriberConfig(
+    SubscriberUsecaseConfig[MsgType, StreamMsgType],
+    Generic[MsgType, StreamMsgType],
+):
     _outer_config: RedisBrokerConfig
 
     list_sub: ListSub | None = field(default=None, repr=False)

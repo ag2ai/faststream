@@ -1,6 +1,6 @@
 from abc import abstractmethod
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any, Optional, TypeAlias
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias
 
 import anyio
 from typing_extensions import override
@@ -37,7 +37,10 @@ TopicName: TypeAlias = bytes
 Offset: TypeAlias = bytes
 
 
-class _ListHandlerMixin(LogicSubscriber[BaseRedisMsgType, StreamMsgType]):
+class _ListHandlerMixin(
+    LogicSubscriber[BaseRedisMsgType, StreamMsgType],
+    Generic[BaseRedisMsgType, StreamMsgType],
+):
     __slots__ = (
         "_list_sub",
         "_read_lock",

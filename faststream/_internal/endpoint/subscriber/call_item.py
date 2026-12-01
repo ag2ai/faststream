@@ -162,7 +162,10 @@ class HandlerItem(Generic[MsgType, StreamMsgType]):
             return result
 
 
-class CallsCollection(UserList[HandlerItem[MsgType, StreamMsgType]]):
+class CallsCollection(
+    UserList[HandlerItem[MsgType, StreamMsgType]],
+    Generic[MsgType, StreamMsgType],
+):
     def add_call(self, call: "HandlerItem[MsgType, StreamMsgType]") -> None:
         self.data.append(call)
 

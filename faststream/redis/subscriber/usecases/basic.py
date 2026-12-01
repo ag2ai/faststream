@@ -2,7 +2,7 @@ import logging
 from abc import abstractmethod
 from collections.abc import Sequence
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any, Optional, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, cast
 
 import anyio
 from typing_extensions import override
@@ -36,7 +36,10 @@ Offset: TypeAlias = bytes
 CONSUME_ERROR_BACKOFF_SECONDS = 5
 
 
-class LogicSubscriber(SubscriberUsecase[BaseRedisMsgType, StreamMsgType]):
+class LogicSubscriber(
+    SubscriberUsecase[BaseRedisMsgType, StreamMsgType],
+    Generic[BaseRedisMsgType, StreamMsgType],
+):
     """A class to represent a Redis handler."""
 
     __slots__ = ("config",)

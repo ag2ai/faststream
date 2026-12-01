@@ -3,7 +3,7 @@ import logging
 import math
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional, TypeAlias, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, NamedTuple, Optional, TypeAlias, TypeVar
 
 import anyio
 from redis.exceptions import ResponseError
@@ -80,7 +80,10 @@ BaseRedisStreamMsgType = TypeVar(
 )
 
 
-class _StreamHandlerMixin(LogicSubscriber[BaseStreamMsgType, BaseRedisStreamMsgType]):
+class _StreamHandlerMixin(
+    LogicSubscriber[BaseStreamMsgType, BaseRedisStreamMsgType],
+    Generic[BaseStreamMsgType, BaseRedisStreamMsgType],
+):
     __slots__ = (
         "_stream_sub",
         "autoclaim_start_id",

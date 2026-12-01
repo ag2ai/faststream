@@ -151,7 +151,10 @@ _RawStreamT = TypeVar("_RawStreamT", bound=DefaultStreamMessage | BatchStreamMes
 _RedisStreamT = TypeVar("_RedisStreamT", bound="_RedisStreamMessageMixin[Any]")
 
 
-class _StreamParser(SimpleParser[_RawStreamT, _RedisStreamT]):
+class _StreamParser(
+    SimpleParser[_RawStreamT, _RedisStreamT],
+    Generic[_RawStreamT, _RedisStreamT],
+):
     __slots__ = ("consumer", "group")
 
     def __init__(

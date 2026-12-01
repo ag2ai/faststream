@@ -58,6 +58,7 @@ class AcknowledgementMiddleware(Generic[MiddlewareMsgType]):
 
 class _AcknowledgementMiddleware(
     BaseMiddleware[PublishCommand, MiddlewareMsgType | None],
+    Generic[MiddlewareMsgType],
 ):
     __slots__ = ("ack_policy", "fallback_parser", "logger", "message")
 
