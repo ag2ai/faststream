@@ -198,6 +198,9 @@ Discussions = "https://github.com/ag2ai/faststream/discussions"
 [project.scripts]
 faststream = "faststream.__main__:cli"
 
+[tool.uv]
+constraint-dependencies = ["filelock==3.25.2"]
+
 [tool.uv.build-backend]
 module-root = "."
 module-name = "faststream"
