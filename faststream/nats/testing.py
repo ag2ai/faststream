@@ -90,6 +90,9 @@ class TestNatsBroker(
             with_real=with_real,
             connect_only=connect_only,
         )
+        # The values of the distributed counters, by subject.
+        # All the brokers of this client share them, as on a real server.
+        self.counters: defaultdict[str, int] = defaultdict(int)
 
     def create_publisher_fake_subscriber(
         self,
@@ -119,7 +122,7 @@ class TestNatsBroker(
 
     @contextmanager
     def _patch_producer(self, broker: NatsBroker) -> Generator[None, None, None]:
-        fake_producer = FakeProducer(broker, self.brokers)
+        fake_producer = FakeProducer(broker, self.brokers, self.counters)
 
         with ExitStack() as es:
             es.enter_context(change_producer(broker.config, fake_producer))
@@ -146,16 +149,17 @@ class FakeProducer(NatsFastProducer):
         self,
         broker: NatsBroker,
         brokers: Sequence[NatsBroker],
+        counters: defaultdict[str, int] | None = None,
     ) -> None:
         self.broker = broker
         self.brokers = brokers
+        # The values of the distributed counters, by subject
+        self.counters = defaultdict(int) if counters is None else counters
 
         default = NatsParser(pattern="", is_ack_disabled=True)
         self._parser = ParserComposition(broker._parser, default.parse_message)
         self._decoder = ParserComposition(broker._decoder, default.decode_message)
         self.codec = broker.config.broker_codec or DefaultCodec()
-        # The values of the distributed counters, by subject
-        self.counters: defaultdict[str, int] = defaultdict(int)
 
     @property
     def subscribers(self) -> Iterable["LogicSubscriber[Any]"]:
