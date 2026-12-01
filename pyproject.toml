@@ -156,7 +156,7 @@ testing = [
     "uvloop>=0.15.1; sys_platform != 'win32' and (sys_platform != 'cygwin' and platform_python_implementation != 'PyPy')",
     "psutil==7.2.2",
     "prometheus-client==0.26.0",
-    "opentelemetry-sdk==1.45.1",
+    "opentelemetry-sdk==1.45.2",
 ]
 
 benchmarks = [
@@ -170,7 +170,7 @@ benchmarks = [
     "asyncpg>=0.30.0,<0.31.0",
     "msgspec",
     "fast-depends[msgspec]>=3.0.0",
-    "opentelemetry-exporter-otlp-proto-http>=1.24.0,<2.0.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2,<2.0.0",
     "opentelemetry-semantic-conventions>=0.45b0",
     "prometheus-client>=0.20.0,<0.30.0",
     "pytest==9.1.1",

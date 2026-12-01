@@ -83,7 +83,7 @@ class TestFaststreamKafkaCase(SequenceTrackingMixin):
             max_poll_records=MAX_POLL_RECORDS,
             fetch_max_bytes=FETCH_MAX_BYTES,
         )
-        async def handle(message: Any) -> None:
+        async def handle(message: Any) -> None:  # ruff: ignore[unused-function-argument]
             self.EVENTS_PROCESSED += 1
             self._track_message(context.get_local("message").raw_message.key)
 

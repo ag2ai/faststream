@@ -56,7 +56,7 @@ class TestRabbitCase:
             routing_key="in",
         )
 
-        yield start_time
+        yield start_time  # ruff: ignore[fallible-context-manager]
         await connection.close()
 
     async def test_consume_message(self) -> None:

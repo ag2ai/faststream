@@ -46,7 +46,7 @@ class TestNatsTestCase:
                 "children": [{"name": "Mike", "age": 8, "fullname": "LongString" * 8}],
             }).encode("utf-8"),
         )
-        yield start_time
+        yield start_time  # ruff: ignore[fallible-context-manager]
 
         await nc.close()
 
