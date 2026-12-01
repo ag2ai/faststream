@@ -149,6 +149,11 @@ pyright *params:
 pyrefly *params:
   just _static pyrefly check {{params}}
 
+[doc("ty check")]
+[group("static analysis")]
+ty *params:
+  just _static ty check {{params}}
+
 [doc("Bandit check")]
 [group("static analysis")]
 bandit:
@@ -183,7 +188,7 @@ actionlint:
 
 [doc("Static analysis check")]
 [group("static analysis")]
-static-analysis: mypy pyright pyrefly bandit semgrep import-linter slotscheck
+static-analysis: mypy pyright pyrefly ty bandit semgrep import-linter slotscheck
 
 
 # Pre-commit
