@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING, Any, Optional, cast, overload
@@ -153,7 +154,7 @@ class FakeProducer(NatsFastProducer):
         self._decoder = ParserComposition(broker._decoder, default.decode_message)
         self.codec = broker.config.broker_codec or DefaultCodec()
         # The values of the distributed counters, by subject
-        self.counters: dict[str, int] = {}
+        self.counters: defaultdict[str, int] = defaultdict(int)
 
     @property
     def subscribers(self) -> Iterable["LogicSubscriber[Any]"]:
@@ -168,8 +169,8 @@ class FakeProducer(NatsFastProducer):
             return None
 
         # A counter stream stores the new value of the counter in the message body
-        value = self.counters.get(cmd.destination, 0) + int(increment)
-        self.counters[cmd.destination] = value
+        self.counters[cmd.destination] += int(increment)
+        value = self.counters[cmd.destination]
         await self._publish_body({"val": str(value)}, cmd)
         return PubAck(stream=cmd.stream or "", seq=0, val=str(value))
 
