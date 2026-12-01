@@ -17,6 +17,7 @@ from faststream.message import gen_cor_id
 from faststream.nats.broker import NatsBroker
 from faststream.nats.parser import NatsParser
 from faststream.nats.publisher.producer import NatsFastProducer
+from faststream.nats.response import NatsPublishIncrementCommand
 from faststream.nats.schemas import PubAck
 from faststream.nats.schemas.js_stream import is_subject_match_wildcard
 
@@ -164,12 +165,12 @@ class FakeProducer(NatsFastProducer):
 
     @override
     async def publish(self, cmd: "NatsPublishCommand") -> PubAck | None:
-        if (increment := cmd.headers.get("Nats-Incr")) is None:
+        if not isinstance(cmd, NatsPublishIncrementCommand):
             await self._publish_body(cmd.body, cmd)
             return None
 
         # A counter stream stores the new value of the counter in the message body
-        self.counters[cmd.destination] += int(increment)
+        self.counters[cmd.destination] += cmd.value
         value = self.counters[cmd.destination]
         await self._publish_body({"val": str(value)}, cmd)
         return PubAck(stream=cmd.stream or "", seq=0, val=str(value))

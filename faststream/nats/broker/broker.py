@@ -46,7 +46,7 @@ from faststream.nats.publisher.producer import (
     NatsFastProducerImpl,
     NatsJSFastProducer,
 )
-from faststream.nats.response import NatsPublishCommand
+from faststream.nats.response import NatsPublishCommand, NatsPublishIncrementCommand
 from faststream.nats.security import (
     NatsCredentials,
     NatsJWT,
@@ -930,12 +930,10 @@ class NatsBroker(
         Returns:
             The value of the counter after the increment.
         """
-        cmd = NatsPublishCommand(
-            b"",
+        cmd = NatsPublishIncrementCommand(
+            value,
             subject=subject,
-            headers={"Nats-Incr": f"{value:+d}"},
             timeout=timeout or 0.5,
-            _publish_type=PublishType.PUBLISH,
         )
 
         ack: PubAck = await super()._basic_publish(
