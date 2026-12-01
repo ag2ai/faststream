@@ -22,6 +22,8 @@ class PullSub(Generic[BatchT_co]):
     __slots__ = (
         "batch",
         "batch_size",
+        "min_ack_pending",
+        "min_pending",
         "timeout",
     )
 
@@ -31,6 +33,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: Literal[False] = False,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     @overload
@@ -39,6 +43,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: Literal[True] = ...,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     @overload
@@ -47,6 +53,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: bool = ...,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     def __init__(
@@ -54,6 +62,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: bool = False,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None:
         if batch_size < 1:
             message = "You must specify a positive `batch_size`."
@@ -65,6 +75,8 @@ class PullSub(Generic[BatchT_co]):
         self.batch_size = batch_size
         self.batch = batch
         self.timeout = timeout
+        self.min_pending = min_pending
+        self.min_ack_pending = min_ack_pending
 
     @overload
     @classmethod
