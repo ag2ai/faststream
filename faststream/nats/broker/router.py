@@ -199,7 +199,7 @@ class NatsRoute(SubscriberRoute):
             persistent: Whether to make the subscriber persistent or not.
             codec: Custom codec object.
             pause_until: Consumer pause until timestamp.
-            name: Consumer name.
+            name: Consumer name, it doesn't replace durable. Be careful, the consumer remains ephemeral.
             priority_policy: priority policy for a consumer.
             priority_timeout: the duration (seconds) after which the client will be unpinned if no new.
             priority_groups: priority groups this consumer supports.

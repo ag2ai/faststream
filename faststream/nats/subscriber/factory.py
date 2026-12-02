@@ -115,6 +115,7 @@ def create_subscriber(
     if config.pause_until is None:
         config.pause_until = pause_until
     if config.name is None:
+        
         config.name = name
     if config.priority_policy is None:
         config.priority_policy = priority_policy
