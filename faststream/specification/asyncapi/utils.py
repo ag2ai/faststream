@@ -118,6 +118,7 @@ def move_schema_refs(original: Any, *, root_name: str, components: dict[str, Any
             return schema
         schema = schema.copy()
         if namespace and register:
+            payload_name = clear_key(schema.get("title", root_name))
             definitions = {
                 name: child
                 for key in ("$defs", "definitions")
@@ -135,10 +136,11 @@ def move_schema_refs(original: Any, *, root_name: str, components: dict[str, Any
                         child, root_ref, current_names, register=False
                     )
                     for name, child in definitions.items()
-                    if clear_key(local_names[name]) in known
+                    if clear_key(local_names[name]) == payload_name
+                    or clear_key(local_names[name]) in known
                 }
                 if not any(
-                    name in known and known[name] != child
+                    name == payload_name or known[name] != child
                     for name, child in candidates.items()
                 ):
                     break

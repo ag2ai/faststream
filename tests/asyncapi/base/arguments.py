@@ -144,6 +144,89 @@ class SerializerArgumentsTestcase(SpecificationFactory):
         })
 
     @pytest.mark.parametrize(
+        "metadata",
+        (
+            pytest.param(
+                msgspec.Meta(extra_json_schema={"title": "Value"}),
+                id="extra-title",
+            ),
+            pytest.param(
+                msgspec.Meta(title="Other", extra_json_schema={"title": "Value"}),
+                id="extra-overrides-title",
+            ),
+        ),
+    )
+    def test_msgspec_extra_schema_title(self, metadata: msgspec.Meta) -> None:
+        """https://github.com/ag2ai/faststream/pull/3334#discussion_r4769336476."""
+        broker = self.broker_class(serializer=MsgSpecSerializer())
+
+        @broker.subscriber("in")
+        async def handle(value: Annotated[str, metadata]) -> None: ...
+
+        assert self.get_spec(broker).to_jsonable()["components"]["schemas"]["Value"] == {
+            "title": "Value",
+            "type": "string",
+        }
+
+    def test_msgspec_payload_title_does_not_replace_item_schema(self) -> None:
+        """https://github.com/ag2ai/faststream/pull/3334#discussion_r4769352947."""
+
+        class Leaf(msgspec.Struct):
+            value: int
+
+        broker = self.broker_class(serializer=MsgSpecSerializer())
+
+        @broker.subscriber("in")
+        async def handle(
+            value: Annotated[list[Leaf], msgspec.Meta(title="Leaf")],
+        ) -> None: ...
+
+        document = self.get_spec(broker).to_jsonable()
+        schema = document["components"]["schemas"]["Leaf"]
+        assert (
+            schema["type"],
+            resolve_local_ref(document, schema["items"]["$ref"]),
+        ) == (
+            "array",
+            {
+                "title": "Leaf",
+                "type": "object",
+                "properties": {"value": {"type": "integer"}},
+                "required": ["value"],
+            },
+        )
+
+    def test_msgspec_root_constraint_does_not_change_recursive_children(self) -> None:
+        """https://github.com/ag2ai/faststream/pull/3334#discussion_r4769371519."""
+        broker = self.broker_class(serializer=MsgSpecSerializer())
+
+        @broker.subscriber("in")
+        async def handle(
+            value: Annotated[
+                Tree, msgspec.Meta(title="Tree", extra_json_schema={"minProperties": 1})
+            ],
+        ) -> None: ...
+
+        document = self.get_spec(broker).to_jsonable()
+        schema = document["components"]["schemas"]["Tree"]
+        reference = schema["allOf"][0]["properties"]["children"]["items"]["$ref"]
+        assert (schema["minProperties"], resolve_local_ref(document, reference)) == (
+            1,
+            {
+                "title": "Tree",
+                "type": "object",
+                "properties": {
+                    "children": {
+                        "type": "array",
+                        "items": {"$ref": reference},
+                        "default": [],
+                    },
+                },
+                "required": [],
+            },
+        )
+
+    @pytest.mark.parametrize(
         ("factory", "metadata"),
         (
             pytest.param(

@@ -25,32 +25,32 @@ def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
     if not binding.params:
         return {"title": "EmptyPayload", "type": "null"}
 
-    factory = call.serializer_cls
-    if factory is None:
+    serializer = call.serializer_cls
+    if serializer is None:
         msg = "AsyncAPI requires a serializer with JSON Schema support."
         raise SetupError(msg)
-    return _payload_schema(factory, list(binding.params), prefix)
+    return _payload_schema(serializer, list(binding.params), prefix)
 
 
 def payload_schema(
-    factory: "SerializerProto",
+    serializer: "SerializerProto",
     annotation: Any,
     prefix: str = "",
 ) -> dict[str, Any]:
     """Describe the declared payload type for the generic publisher encoder."""
-    return _payload_schema(factory, [OptionItem("payload", annotation)], prefix)
+    return _payload_schema(serializer, [OptionItem("payload", annotation)], prefix)
 
 
 def _payload_schema(
-    factory: "SerializerProto", options: list[OptionItem], prefix: str
+    serializer: "SerializerProto", options: list[OptionItem], prefix: str
 ) -> dict[str, Any]:
-    serializer = factory(
+    model_serializer = serializer(
         name=f"{prefix}:Payload",
         options=options,
         response_type=Parameter.empty,
     )
     single = options[0] if len(options) == 1 else None
-    document = serializer.get_schema()
+    document = model_serializer.get_schema()
     root = _schema_root(document)
     properties = root.get("properties", {})
     emitted_name = next(iter(properties)) if len(properties) == 1 else None
@@ -105,12 +105,12 @@ def prepare_payload(schema: dict[str, Any], *, prefix: str) -> dict[str, Any]:
                 body = {**deepcopy(target), **siblings}
     body.setdefault("title", f"{prefix}:Payload")
     for key, values in definitions.items():
-        # References to this component remain valid after its definition moves.
+        # Reuse the payload component only when its definition is unchanged.
         if isinstance(reference, str) and reference.startswith(f"#/{key}/"):
             name = (
                 unquote(reference[len(key) + 3 :]).replace("~1", "/").replace("~0", "~")
             )
-            if name == body["title"]:
+            if name == body["title"] and values.get(name) == body:
                 values.pop(name, None)
         if values:
             body[key] = values
@@ -154,6 +154,9 @@ def _field_title(parameter: "OptionItem") -> str | None:
         get_args(annotation)[1:] if get_origin(annotation) is Annotated else ()
     )
     for value in reversed((*metadata, parameter.default_value)):
+        extra = getattr(value, "extra_json_schema", None)
+        if isinstance(extra, dict) and isinstance(title := extra.get("title"), str):
+            return title
         if isinstance(title := getattr(value, "title", None), str):
             return title
     return None

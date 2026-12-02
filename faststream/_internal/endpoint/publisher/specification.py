@@ -43,33 +43,33 @@ class PublisherSpecification(
     def get_payloads(self) -> list[tuple[dict[str, Any], str]]:
         payloads: list[tuple[dict[str, Any], str]] = []
 
-        di_state = self._outer_config.fd_config
-        factory = di_state._serializer
+        fd_config = self._outer_config.fd_config
+        serializer = fd_config._serializer
         prefix = f"{self.name}:Message"
 
         if self.config.schema_ is not None:
-            if factory is None:
+            if serializer is None:
                 msg = "AsyncAPI requires a serializer with JSON Schema support."
                 raise SetupError(msg)
-            body = payload_schema(factory, self.config.schema_, prefix=prefix)
+            body = payload_schema(serializer, self.config.schema_, prefix=prefix)
             payloads.append((body, ""))
         else:
             for call in self.calls:
                 call_model = build_call_model(
                     call,
-                    dependency_provider=di_state.provider,
-                    serializer_cls=factory,
+                    dependency_provider=fd_config.provider,
+                    serializer_cls=serializer,
                 )
-                serializer = call_model.serializer
-                if serializer is None:
+                model_serializer = call_model.serializer
+                if model_serializer is None:
                     continue
-                response_type = serializer.response_option["return"].field_type
+                response_type = model_serializer.response_option["return"].field_type
                 if (
-                    factory is not None
+                    serializer is not None
                     and response_type is not None
                     and response_type is not Parameter.empty
                 ):
-                    body = payload_schema(factory, response_type, prefix=prefix)
+                    body = payload_schema(serializer, response_type, prefix=prefix)
                     payloads.append((body, to_camelcase(unwrap(call).__name__)))
 
         return payloads
