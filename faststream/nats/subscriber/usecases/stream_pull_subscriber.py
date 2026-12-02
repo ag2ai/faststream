@@ -214,6 +214,8 @@ class ConcurrentPullStreamSubscriber(PullStreamSubscriber):
                         (msg,) = await self.subscription.fetch(
                             batch=1,
                             timeout=self.pull_sub.timeout,
+                            min_pending=self.pull_sub.min_pending,
+                            min_ack_pending=self.pull_sub.min_ack_pending,
                         )
                     except (
                         TimeoutError,

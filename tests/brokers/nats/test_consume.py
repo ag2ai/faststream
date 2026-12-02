@@ -1150,7 +1150,6 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             msg1 = await sub.get_one(timeout=1.0)
             assert msg1 is None
 
-
             await publisher.publish("test-4")
             await publisher.publish("test-5")
 
@@ -1306,3 +1305,81 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             msg2 = await sub2.get_one(timeout=0.5)
 
             assert msg2 is not None
+
+    async def test_consumer_overflow_with_config(
+        self,
+        queue: str,
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        stream = JStream(queue, subjects=[f"{queue}.*"])
+
+        sub = broker.subscriber(
+            f"{queue}.*",
+            stream=stream,
+            config=ConsumerConfig(
+                priority_policy=PriorityPolicy.OVERFLOW,
+                priority_groups=["A"],
+            ),
+            priority_group="A",
+            pull_sub=PullSub(1, min_pending=5),
+        )
+
+        publisher = broker.publisher(f"{queue}.msg")
+
+        async with self.patch_broker(broker):
+            await broker.start()
+
+            await publisher.publish("test-1")
+            await publisher.publish("test-2")
+            await publisher.publish("test-3")
+
+            msg1 = await sub.get_one(timeout=1.0)
+            assert msg1 is None
+
+            await publisher.publish("test-4")
+            await publisher.publish("test-5")
+
+            msg2 = await sub.get_one(timeout=2.0)
+            assert msg2 is not None
+
+    async def test_min_pending_consumer_overflow_concurrent(
+        self,
+        queue: str,
+        event: asyncio.Event,
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        stream = JStream(queue, subjects=[f"{queue}.*"])
+
+        sub = broker.subscriber(
+            f"{queue}.*",
+            stream=stream,
+            priority_policy=PriorityPolicy.OVERFLOW,
+            priority_groups=["A"],
+            priority_group="A",
+            pull_sub=PullSub(1, min_pending=5),
+            max_workers=2,
+        )
+
+        publisher = broker.publisher(f"{queue}.msg")
+
+        @sub
+        async def handler(msg: Any) -> None:
+            event.set()
+
+        async with self.patch_broker(broker):
+            await broker.start()
+
+            await publisher.publish("test-1")
+            await publisher.publish("test-2")
+            await publisher.publish("test-3")
+
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(event.wait(), timeout=0.5)
+
+            assert not event.is_set()
+
+            await publisher.publish("test-4")
+            await publisher.publish("test-5")
+
+            await asyncio.wait_for(event.wait(), timeout=2.0)
+            assert event.is_set()

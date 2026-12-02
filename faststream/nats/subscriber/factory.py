@@ -133,7 +133,7 @@ def create_subscriber(
             "stream": stream.name,
         }
 
-        if priority_groups is not None:
+        if config.priority_groups is not None:
             extra_options.update({"priority_group": priority_group})
 
         if pull_sub is not None:
