@@ -7,9 +7,9 @@ import pytest
 from aiokafka import AIOKafkaConsumer, ConsumerRebalanceListener
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
-from faststream import AckPolicy
+from faststream import AckPolicy, Context
 from faststream.exceptions import AckMessage
-from faststream.kafka import KafkaBroker, KafkaMessage, TopicPartition
+from faststream.kafka import KafkaBroker, KafkaMessage, KafkaResponse, TopicPartition
 from faststream.kafka.helpers.rebalance_listener import _LoggingListener
 from tests.brokers.base.consume import BrokerRealConsumeTestcase
 from tests.tools import spy_decorator
@@ -546,6 +546,107 @@ class TestConsume(KafkaTestcaseConfig, BrokerRealConsumeTestcase):
                     timeout=10,
                 )
                 assert mock.mock.call_count == 2
+
+    @pytest.mark.parametrize("batch", (True, False))
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        (
+            (None, b"default"),
+            (b"", b""),
+            (b"custom", b"custom"),
+        ),
+    )
+    async def test_publish_key_override(
+        self,
+        queue: str,
+        mock: MagicMock,
+        key: bytes | None,
+        expected: bytes,
+        batch: bool,
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/3355."""
+        broker = self.get_broker(apply_types=True)
+        publisher = broker.publisher(queue, key=b"default", batch=True)
+
+        @broker.subscriber(queue)
+        async def handler(msg: Any = Context("message")) -> None:
+            mock(msg.raw_message.key())
+
+        @broker.subscriber(queue + "input")
+        @publisher
+        async def respond(body: str) -> KafkaResponse:
+            return KafkaResponse(body, key=key)
+
+        async with self.patch_broker(broker):
+            await publisher.publish("hello", key=key)
+
+        mock.assert_called_once_with(expected)
+
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        (
+            (None, b"default"),
+            (b"", b""),
+            (b"custom", b"custom"),
+        ),
+    )
+    async def test_publish_response_key_override(
+        self,
+        queue: str,
+        mock: MagicMock,
+        key: bytes | None,
+        expected: bytes,
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/3355."""
+        broker = self.get_broker(apply_types=True)
+        publisher = broker.publisher(queue, key=b"default")
+
+        @broker.subscriber(queue)
+        async def handler(msg: Any = Context("message")) -> None:
+            mock(msg.raw_message.key())
+
+        @broker.subscriber(queue + "input")
+        @publisher
+        async def respond(body: str) -> KafkaResponse:
+            return KafkaResponse(body, key=key)
+
+        async with self.patch_broker(broker):
+            await broker.publish("hello", queue + "input")
+
+        mock.assert_called_once_with(expected)
+
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        (
+            (None, b"default"),
+            (b"", b""),
+            (b"custom", b"custom"),
+        ),
+    )
+    async def test_request_key_override(
+        self,
+        queue: str,
+        mock: MagicMock,
+        key: bytes | None,
+        expected: bytes,
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/3355."""
+        broker = self.get_broker(apply_types=True)
+        publisher = broker.publisher(queue, key=b"default")
+
+        @broker.subscriber(queue)
+        async def handler(msg: Any = Context("message")) -> None:
+            mock(msg.raw_message.key())
+
+        @broker.subscriber(queue + "input")
+        @publisher
+        async def respond(body: str) -> KafkaResponse:
+            return KafkaResponse(body, key=key)
+
+        async with self.patch_broker(broker):
+            await publisher.request("hello", key=key)
+
+        mock.assert_called_once_with(expected)
 
 
 @pytest.mark.asyncio()
