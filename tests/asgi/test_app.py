@@ -16,8 +16,12 @@ from fast_depends import Depends, Provider
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from faststream._internal.context import Context
-from faststream.annotations import FastStream, Logger
+from faststream import FastStream
+from faststream._internal.context import Context, ContextRepo
+from faststream.annotations import (
+    FastStream as FastStreamAnnotation,
+    Logger,
+)
 from faststream.asgi import (
     AsgiFastStream,
     AsgiResponse,
@@ -147,7 +151,7 @@ def test_decorators(decorator: Callable[..., ASGIApp], client_method: str) -> No
 def test_context_injected(decorator: Callable[..., ASGIApp], client_method: str) -> None:
     @decorator
     async def some_handler(
-        request: Request, logger: Logger, app: FastStream
+        request: Request, logger: Logger, app: FastStreamAnnotation
     ) -> AsgiResponse:
         return AsgiResponse(
             body=f"{request.__class__.__name__} {logger.__class__.__name__} {app.__class__.__name__}".encode(),
@@ -255,6 +259,33 @@ def test_correct_encode_query_params(query: str, expected: dict[str, list[str]])
     response = client.get(f"/test?{query}")
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def test_dependency_provider_is_preserved() -> None:
+    """Fixes https://github.com/ag2ai/faststream/issues/3349."""
+    provider = Provider()
+    app = FastStream(provider=provider)
+    assert app.as_asgi().config.provider is provider
+
+
+def test_custom_context_is_preserved() -> None:
+    """Fixes https://github.com/ag2ai/faststream/issues/3349."""
+    context = ContextRepo()
+    context.set_global("key", "value")
+
+    @get
+    async def handler(key: Annotated[str, Context()]) -> AsgiResponse:
+        return AsgiResponse(key.encode())
+
+    app = FastStream(context=context)
+    client = TestClient(app.as_asgi(asgi_routes=[("/test", handler)]))
+    assert client.get("/test").text == "value"
+
+
+def test_disabled_serializer_is_preserved() -> None:
+    """Fixes https://github.com/ag2ai/faststream/issues/3349."""
+    app = FastStream(serializer=None)
+    assert app.as_asgi().config.serializer is None
 
 
 def test_unavailability_head_method_in_post_handler() -> None:
