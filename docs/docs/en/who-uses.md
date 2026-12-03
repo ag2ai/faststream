@@ -121,6 +121,7 @@ These packages provide broker implementations for **FastStream** and are maintai
 * [`faststream-stomp`](https://github.com/community-of-python/stompman/tree/HEAD/packages/faststream-stomp){.external-link target="_blank"} - STOMP broker adapter from the `stompman` project
 * [`faststream-azure-servicebus`](https://github.com/thomaslaich/faststream-azure-servicebus){.external-link target="_blank"} - community broker adapter for **Azure Service Bus** queues and topics
 * [`faststream-gcp-pubsub`](https://github.com/powersemmi/faststream-gcp-pubsub){.external-link target="_blank"} - community broker adapter for **Google Cloud Pub/Sub** topics and subscriptions
+* [`faststream-sqs-sns`](https://github.com/powersemmi/faststream-sqs-sns){.external-link target="_blank"} - community broker adapter for **Amazon SQS** queues with **SNS** topic publishing
 * [`faststream-mq`](https://github.com/davzucky/faststream-mq){.external-link target="_blank"} - standalone IBM MQ adapter
 * [`faststream-celery`](https://github.com/C3EQUALZz/faststream-celery){.external-link target="_blank"} - consumes tasks from **Celery** producers using Kombu transports
 * [`faststream-sqlbroker`](https://github.com/faststream-community/faststream-sqlbroker){.external-link target="_blank"} - SQL-backed broker for transactional outbox workflows
