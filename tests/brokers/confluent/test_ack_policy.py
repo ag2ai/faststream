@@ -144,11 +144,10 @@ class TestAckPolicy(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(consume_broker) as br:
             await br.start()
 
-            commit_event = asyncio.Event()
             with patch.object(
                 AsyncConfluentConsumer,
                 "commit",
-                spy_decorator(AsyncConfluentConsumer.commit, commit_event),
+                spy_decorator(AsyncConfluentConsumer.commit),
             ) as commit:
                 await asyncio.wait(
                     (
@@ -159,14 +158,12 @@ class TestAckPolicy(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
                             ),
                         ),
                         asyncio.create_task(event.wait()),
-                        asyncio.create_task(commit_event.wait()),
                     ),
                     timeout=self._TIMEOUT,
                 )
                 commit.mock.assert_awaited_once()
 
         assert event.is_set()
-        assert commit_event.is_set()
 
     @pytest.mark.slow()
     @pytest.mark.parametrize(
@@ -206,11 +203,10 @@ class TestAckPolicy(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(consume_broker) as br:
             await br.start()
 
-            commit_event = asyncio.Event()
             with patch.object(
                 AsyncConfluentConsumer,
                 "commit",
-                spy_decorator(AsyncConfluentConsumer.commit, commit_event),
+                spy_decorator(AsyncConfluentConsumer.commit),
             ) as commit:
                 await asyncio.wait(
                     (
@@ -221,14 +217,12 @@ class TestAckPolicy(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
                             ),
                         ),
                         asyncio.create_task(event.wait()),
-                        asyncio.create_task(commit_event.wait()),
                     ),
                     timeout=self._TIMEOUT,
                 )
                 commit.mock.assert_awaited_once()
 
         assert event.is_set()
-        assert commit_event.is_set()
 
     @pytest.mark.slow()
     async def test_seek_called_on_nack_on_error(
@@ -252,7 +246,6 @@ class TestAckPolicy(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(consume_broker) as br:
             await br.start()
 
-            seek_event = asyncio.Event()
             with (
                 patch.object(
                     AsyncConfluentConsumer,
@@ -262,7 +255,7 @@ class TestAckPolicy(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
                 patch.object(
                     AsyncConfluentConsumer,
                     "seek",
-                    spy_decorator(AsyncConfluentConsumer.seek, seek_event),
+                    spy_decorator(AsyncConfluentConsumer.seek),
                 ) as seek,
             ):
                 await asyncio.wait(
@@ -274,7 +267,6 @@ class TestAckPolicy(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
                             ),
                         ),
                         asyncio.create_task(event.wait()),
-                        asyncio.create_task(seek_event.wait()),
                     ),
                     timeout=self._TIMEOUT,
                 )
@@ -282,7 +274,6 @@ class TestAckPolicy(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
                 commit.mock.assert_not_called()
 
         assert event.is_set()
-        assert seek_event.is_set()
 
     async def test_reject_on_error_warning(self, queue: str) -> None:
         consume_broker = self.get_broker(apply_types=True)

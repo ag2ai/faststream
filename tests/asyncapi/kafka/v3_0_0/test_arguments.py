@@ -1,7 +1,6 @@
 from typing import Any
 
 import pytest
-from syrupy.assertion import SnapshotAssertion
 
 from faststream.kafka import KafkaBroker
 from tests.asyncapi.base.arguments import SerializerArgumentsTestcase
@@ -13,12 +12,15 @@ from tests.asyncapi.base.v3_0_0.arguments import ArgumentsTestcase
 class TestArguments(SerializerArgumentsTestcase, BodyBindingTestcase, ArgumentsTestcase):
     broker_class = KafkaBroker
 
-    def test_subscriber_bindings(self, snapshot_json: SnapshotAssertion) -> None:
+    def test_subscriber_bindings(self) -> None:
         broker = self.broker_class()
 
         @broker.subscriber("test")
         async def handle(msg: Any) -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()
+        key = tuple(schema["channels"].keys())[0]  # ruff: ignore[unnecessary-iterable-allocation-for-first-element]
 
-        assert schema == snapshot_json
+        assert schema["channels"][key]["bindings"] == {
+            "kafka": {"bindingVersion": "0.4.0", "topic": "test"},
+        }

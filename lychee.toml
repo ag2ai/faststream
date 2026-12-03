@@ -31,6 +31,4 @@ exclude = [
     '^https://t\.me/',
     # answers 503 from behind Cloudflare to requests that are not a browser
     '^https://(www\.)?pepy\.tech/',
-    # GitHub answers 503 to the link checker for the librdkafka configuration reference
-    '^https://github\.com/confluentinc/',
 ]

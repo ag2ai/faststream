@@ -63,7 +63,7 @@ __all__ = (
 
 @dataclass(kw_only=True)
 class Entry:
-    handler: "LogicSubscriber[Any, Any]"
+    handler: "LogicSubscriber"
     msg: Any
 
 
@@ -82,7 +82,7 @@ class PEL:
     def _put(
         self,
         msg: Any,
-        handler: "LogicSubscriber[Any, Any]",
+        handler: "LogicSubscriber",
         correlation_id: PELKey,
     ) -> None:
         self.entries.update({correlation_id: Entry(msg=msg, handler=handler)})
@@ -176,8 +176,8 @@ class TestRedisBroker(
         self,
         broker: RedisBroker,
         publisher: "LogicPublisher",
-    ) -> tuple["LogicSubscriber[Any, Any]", bool]:
-        sub: LogicSubscriber[Any, Any] | None = None
+    ) -> tuple["LogicSubscriber", bool]:
+        sub: LogicSubscriber | None = None
 
         named_property = publisher.subscriber_property(name_only=True)
         visitors = (ChannelVisitor(), ListVisitor(), StreamVisitor())
@@ -185,7 +185,7 @@ class TestRedisBroker(
         for handler in (
             s for b in self.brokers for s in b.subscribers
         ):  # pragma: no branch
-            handler = cast("LogicSubscriber[Any, Any]", handler)
+            handler = cast("LogicSubscriber", handler)
             for visitor in visitors:
                 if visitor.visit(**named_property, sub=handler):
                     sub = handler
@@ -255,12 +255,8 @@ class FakeProducer(RedisFastProducer):
         self.pel = pel or PEL()
 
     @property
-    def subscribers(self) -> "Iterable[LogicSubscriber[Any, Any]]":
-        return (
-            cast("LogicSubscriber[Any, Any]", s)
-            for b in self.brokers
-            for s in b.subscribers
-        )
+    def subscribers(self) -> "Iterable[LogicSubscriber]":
+        return (cast("LogicSubscriber", s) for b in self.brokers for s in b.subscribers)
 
     @override
     def _build_child(self, **kwargs: Any) -> "FakeProducer":
@@ -353,7 +349,7 @@ class FakeProducer(RedisFastProducer):
             cmd=cmd,
             session_id=session_id,
         ):
-            casted_handler = cast("_ListHandlerMixin[Any, Any]", handler)
+            casted_handler = cast("_ListHandlerMixin", handler)
 
             messages = [data_to_send] if casted_handler.list_sub.batch else data_to_send
             for body in messages:
@@ -370,7 +366,7 @@ class FakeProducer(RedisFastProducer):
     async def _execute_handler(
         self,
         msg: Any,
-        handler: "LogicSubscriber[Any, Any]",
+        handler: "LogicSubscriber",
         session_id: uuid.UUID,
     ) -> "PubSubMessage":
         result = await handler.process_message(msg)
@@ -395,7 +391,7 @@ class FakeProducer(RedisFastProducer):
         visitors: "Sequence[Visitor]",
         cmd: "RedisPublishCommand",
         session_id: uuid.UUID,
-    ) -> "Iterator[tuple[Visitor, str, LogicSubscriber[Any, Any]]]":
+    ) -> "Iterator[tuple[Visitor, str, LogicSubscriber]]":
         published_groups: set[tuple[str, str]] = set()
 
         for handler in self.subscribers:  # pragma: no branch
@@ -416,7 +412,7 @@ class FakeProducer(RedisFastProducer):
 
     def _return_handlers(
         self,
-        handler: "LogicSubscriber[Any, Any]",
+        handler: "LogicSubscriber",
         visited_ch: str,
         published_groups: set[tuple[str, str]],
         cmd: "RedisPublishCommand",
@@ -439,7 +435,7 @@ class FakeProducer(RedisFastProducer):
 
     def _check_pel(
         self,
-        handler: "LogicSubscriber[Any, Any]",
+        handler: "LogicSubscriber",
         cmd: "RedisPublishCommand",
         session_id: uuid.UUID,
     ) -> Optional["Entry"]:
@@ -453,7 +449,7 @@ class FakeProducer(RedisFastProducer):
 
     def _put_pel(
         self,
-        handler: "LogicSubscriber[Any, Any]",
+        handler: "LogicSubscriber",
         msg: Any,
         cmd: "RedisPublishCommand",
         session_id: uuid.UUID,
@@ -472,7 +468,7 @@ class FakeProducer(RedisFastProducer):
     def _remove_pel(
         self,
         result: "Response",
-        handler: "LogicSubscriber[Any, Any]",
+        handler: "LogicSubscriber",
         session_id: uuid.UUID,
     ) -> None:
         if result.correlation_id and not _handler_no_ack(handler):
@@ -512,12 +508,10 @@ class Visitor(Protocol):
         channel: str | None,
         list: str | None,
         stream: str | None,
-        sub: "LogicSubscriber[Any, Any]",
+        sub: "LogicSubscriber",
     ) -> str | None: ...
 
-    def get_message(
-        self, channel: str, body: Any, sub: "LogicSubscriber[Any, Any]"
-    ) -> Any: ...
+    def get_message(self, channel: str, body: Any, sub: "LogicSubscriber") -> Any: ...
 
 
 class ChannelVisitor(Visitor):
@@ -525,7 +519,7 @@ class ChannelVisitor(Visitor):
     def visit(
         self,
         *,
-        sub: "LogicSubscriber[Any, Any]",
+        sub: "LogicSubscriber",
         channel: str | None = None,
         list: str | None = None,
         stream: str | None = None,
@@ -538,8 +532,7 @@ class ChannelVisitor(Visitor):
         if (
             sub_channel.pattern
             and bool(
-                re.fullmatch(
-                    # Real Redis globs match the whole channel name, not a prefix.
+                re.match(
                     # Escaped wholesale and then opened back up at the wildcard,
                     # the way `REDIS_ADDRESS_SYNTAX` does it: a Broker address may
                     # hold a literal brace, and `{2}` left bare is a quantifier.
@@ -577,7 +570,7 @@ class ListVisitor(Visitor):
     def visit(
         self,
         *,
-        sub: "LogicSubscriber[Any, Any]",
+        sub: "LogicSubscriber",
         channel: str | None = None,
         list: str | None = None,
         stream: str | None = None,
@@ -595,7 +588,7 @@ class ListVisitor(Visitor):
         self,
         channel: str,
         body: Any,
-        sub: "_ListHandlerMixin[Any, Any]",
+        sub: "_ListHandlerMixin",
     ) -> Any:
         if sub.list_sub.batch:
             return BatchListMessage(
@@ -616,7 +609,7 @@ class StreamVisitor(Visitor):
     def visit(
         self,
         *,
-        sub: "LogicSubscriber[Any, Any]",
+        sub: "LogicSubscriber",
         channel: str | None = None,
         list: str | None = None,
         stream: str | None = None,
@@ -634,7 +627,7 @@ class StreamVisitor(Visitor):
         self,
         channel: str,
         body: Any,
-        sub: "_StreamHandlerMixin[Any, Any]",
+        sub: "_StreamHandlerMixin",
     ) -> Any:
         message: BatchStreamMessage | DefaultStreamMessage
         if sub.stream_sub.batch:
@@ -682,17 +675,17 @@ def _make_destination_kwargs(cmd: RedisPublishCommand) -> _DestinationKwargs:
     return destination
 
 
-def _handler_group(handler: "LogicSubscriber[Any, Any]") -> str | None:
+def _handler_group(handler: "LogicSubscriber") -> str | None:
     if isinstance(handler, _StreamHandlerMixin):
         return handler.stream_sub.group
     return None
 
 
-def _handler_no_ack(handler: "LogicSubscriber[Any, Any]") -> bool:
+def _handler_no_ack(handler: "LogicSubscriber") -> bool:
     return isinstance(handler, _StreamHandlerMixin) and handler.stream_sub.no_ack
 
 
-def _handler_min_idle_time(handler: "LogicSubscriber[Any, Any]") -> int | None:
+def _handler_min_idle_time(handler: "LogicSubscriber") -> int | None:
     if isinstance(handler, _StreamHandlerMixin):
         return handler.stream_sub.min_idle_time
     return None

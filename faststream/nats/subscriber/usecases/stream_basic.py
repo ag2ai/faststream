@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional
 
 from nats.errors import ConnectionClosedError, TimeoutError
 from typing_extensions import override
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class StreamSubscriber(DefaultSubscriber["Msg"]):
-    __slots__ = ("queue", "stream")
+    __slots__ = ()
 
     _fetch_sub: Optional["JetStreamContext.PullSubscription"]
 
@@ -94,17 +94,15 @@ class StreamSubscriber(DefaultSubscriber["Msg"]):
         context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
-        return cast(
-            "NatsMessage",
-            await process_msg(
-                msg=raw_message,
-                middlewares=(
-                    m(raw_message, context=context) for m in self._broker_middlewares
-                ),
-                parser=async_parser,
-                decoder=async_decoder,
+        msg: NatsMessage = await process_msg(  # type: ignore[assignment]
+            msg=raw_message,
+            middlewares=(
+                m(raw_message, context=context) for m in self._broker_middlewares
             ),
+            parser=async_parser,
+            decoder=async_decoder,
         )
+        return msg
 
     @override
     async def __aiter__(self) -> AsyncIterator["NatsMessage"]:
@@ -139,14 +137,12 @@ class StreamSubscriber(DefaultSubscriber["Msg"]):
                 )
             )[0]
 
-            yield cast(
-                "NatsMessage",
-                await process_msg(
-                    msg=raw_message,
-                    middlewares=(
-                        m(raw_message, context=context) for m in self._broker_middlewares
-                    ),
-                    parser=async_parser,
-                    decoder=async_decoder,
+            msg: NatsMessage = await process_msg(  # type: ignore[assignment]
+                msg=raw_message,
+                middlewares=(
+                    m(raw_message, context=context) for m in self._broker_middlewares
                 ),
+                parser=async_parser,
+                decoder=async_decoder,
             )
+            yield msg

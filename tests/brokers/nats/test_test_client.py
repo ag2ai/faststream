@@ -47,66 +47,6 @@ class TestTestclient(NatsMemoryTestcaseConfig, BrokerTestclientTestcase):
             await br.publish("Hi!", queue, stream="test")
             m.mock.assert_called_once_with("Hi!")
 
-    async def test_publish_batch(self, queue: str) -> None:
-        broker = self.get_broker()
-        received: list[Any] = []
-
-        @broker.subscriber(queue, stream=JStream(queue, allow_atomic=True))
-        async def handler(msg: Any) -> None:
-            received.append(msg)
-
-        async with self.patch_broker(broker) as br:
-            ack = await br.publish_batch(1, "hi", {"n": 2}, subject=queue, stream=queue)
-
-        assert received == [1, "hi", {"n": 2}]
-        assert (ack.stream, ack.seq) == (queue, 3)
-
-    async def test_increment_counter(self, queue: str) -> None:
-        broker = self.get_broker()
-        received: list[Any] = []
-
-        @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
-        async def handler(msg: Any) -> None:
-            received.append(msg)
-
-        async with self.patch_broker(broker) as br:
-            values = [
-                await br.increment_counter(queue),
-                await br.increment_counter(queue, 5),
-                await br.increment_counter(queue, -2),
-            ]
-
-        assert values == [1, 6, 4]
-        assert received == [{"val": "1"}, {"val": "6"}, {"val": "4"}]
-
-    async def test_increment_counter_reaches_other_broker(self, queue: str) -> None:
-        broker = self.get_broker()
-        broker2 = self.get_broker()
-        received: list[Any] = []
-
-        @broker2.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
-        async def handler(msg: Any) -> None:
-            received.append(msg)
-
-        async with self.patch_broker(broker, broker2) as (br, _):
-            value = await br.increment_counter(queue, 2)
-
-        assert value == 2
-        assert received == [{"val": "2"}]
-
-    async def test_brokers_share_counter_values(self, queue: str) -> None:
-        broker = self.get_broker()
-        broker2 = self.get_broker()
-
-        async with self.patch_broker(broker, broker2) as (br, br2):
-            values = [
-                await br.increment_counter(queue),
-                await br2.increment_counter(queue, 2),
-                await br.increment_counter(queue, -1),
-            ]
-
-        assert values == [1, 3, 2]
-
     @pytest.mark.asyncio()
     async def test_wrong_stream_publish(
         self,

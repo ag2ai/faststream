@@ -1,24 +1,17 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, Optional, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Optional, Protocol
 
 from typing_extensions import override
 
 from faststream._internal._compat import dump_json, json_loads
 from faststream._internal.basic_types import DecodedMessage
 from faststream._internal.constants import EMPTY, ContentTypes
-from faststream._internal.types import StreamMsgType
 from faststream._internal.utils.path import match_path
 from faststream.message import decode_message, gen_cor_id
 from faststream.redis.message import (
     FAKE_CONSUMER,
-    BaseRedisMsgType,
-    BatchListMessage,
-    BatchStreamMessage,
     ConsumerProtocol,
-    DefaultListMessage,
-    DefaultStreamMessage,
-    PubSubMessage,
     RedisBatchListMessage,
     RedisBatchStreamMessage,
     RedisChannelMessage,
@@ -30,6 +23,8 @@ from faststream.redis.message import (
 
 if TYPE_CHECKING:
     from re import Pattern
+
+    from faststream.message import StreamMessage
 
     from .message import MessageFormat
 
@@ -46,13 +41,13 @@ class SimpleParserConfig:
     message_format: type["MessageFormat"]
 
 
-class SimpleParser(Generic[BaseRedisMsgType, StreamMsgType]):
+class SimpleParser:
     __slots__ = (
         "config",
         "pattern",
     )
 
-    msg_class: type["StreamMsgType"]
+    msg_class: type["StreamMessage[Any]"]
 
     def __init__(
         self,
@@ -64,8 +59,8 @@ class SimpleParser(Generic[BaseRedisMsgType, StreamMsgType]):
 
     async def parse_message(
         self,
-        message: BaseRedisMsgType,
-    ) -> "StreamMsgType":
+        message: Mapping[str, Any],
+    ) -> "StreamMessage[Mapping[str, Any]]":
         data, headers, batch_headers = self._parse_data(message)
 
         id_ = gen_cor_id()
@@ -90,7 +85,7 @@ class SimpleParser(Generic[BaseRedisMsgType, StreamMsgType]):
         self,
         *args: Any,
         **kwargs: Any,
-    ) -> "StreamMsgType":
+    ) -> "StreamMessage[Mapping[str, Any]]":
         return self.msg_class(*args, **kwargs)
 
     def _parse_data(
@@ -101,24 +96,24 @@ class SimpleParser(Generic[BaseRedisMsgType, StreamMsgType]):
 
     async def decode_message(  # ruff: ignore[no-self-use]
         self,
-        msg: "StreamMsgType",
+        msg: "StreamMessage[Any]",
     ) -> DecodedMessage:
         return decode_message(msg)
 
 
-class RedisPubSubParser(SimpleParser[PubSubMessage, RedisChannelMessage]):
+class RedisPubSubParser(SimpleParser):
     __slots__ = ()
 
     msg_class = RedisChannelMessage
 
 
-class RedisListParser(SimpleParser[DefaultListMessage, RedisListMessage]):
+class RedisListParser(SimpleParser):
     __slots__ = ()
 
     msg_class = RedisListMessage
 
 
-class RedisBatchListParser(SimpleParser[BatchListMessage, RedisBatchListMessage]):
+class RedisBatchListParser(SimpleParser):
     __slots__ = ()
 
     msg_class = RedisBatchListMessage
@@ -147,15 +142,10 @@ class RedisBatchListParser(SimpleParser[BatchListMessage, RedisBatchListMessage]
         )
 
 
-_RawStreamT = TypeVar("_RawStreamT", bound=DefaultStreamMessage | BatchStreamMessage)
-_RedisStreamT = TypeVar("_RedisStreamT", bound="_RedisStreamMessageMixin[Any]")
-
-
-class _StreamParser(
-    SimpleParser[_RawStreamT, _RedisStreamT],
-    Generic[_RawStreamT, _RedisStreamT],
-):
+class _StreamParser(SimpleParser):
     __slots__ = ("consumer", "group")
+
+    msg_class: type["_RedisStreamMessageMixin[Any]"]
 
     def __init__(
         self,
@@ -171,11 +161,13 @@ class _StreamParser(
         self.group = group
 
     @override
-    def _build_message(self, *args: Any, **kwargs: Any) -> _RedisStreamT:
+    def _build_message(
+        self, *args: Any, **kwargs: Any
+    ) -> "StreamMessage[Mapping[str, Any]]":
         return self.msg_class(*args, consumer=self.consumer, group=self.group, **kwargs)
 
 
-class RedisStreamParser(_StreamParser[DefaultStreamMessage, RedisStreamMessage]):
+class RedisStreamParser(_StreamParser):
     __slots__ = ()
 
     msg_class = RedisStreamMessage
@@ -191,7 +183,7 @@ class RedisStreamParser(_StreamParser[DefaultStreamMessage, RedisStreamMessage])
         )
 
 
-class RedisBatchStreamParser(_StreamParser[BatchStreamMessage, RedisBatchStreamMessage]):
+class RedisBatchStreamParser(_StreamParser):
     __slots__ = ()
 
     msg_class = RedisBatchStreamMessage

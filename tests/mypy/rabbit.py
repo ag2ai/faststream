@@ -79,11 +79,11 @@ RabbitBroker(decoder=custom_decoder)
 
 
 def sync_parser(msg: IncomingMessage) -> RabbitMessage:
-    raise NotImplementedError
+    return ""  # type: ignore[return-value]
 
 
 async def async_parser(msg: IncomingMessage) -> RabbitMessage:
-    raise NotImplementedError
+    return ""  # type: ignore[return-value]
 
 
 async def custom_parser(

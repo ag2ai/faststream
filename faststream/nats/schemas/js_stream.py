@@ -57,8 +57,6 @@ class JStream(NameRequired):
         allow_direct: bool | None = None,
         mirror_direct: bool | None = None,
         allow_msg_schedules: bool | None = None,
-        allow_atomic: bool | None = None,
-        allow_msg_counter: bool | None = None,
         declare: bool = True,
     ) -> None:
         """Initialized JSrream.
@@ -133,11 +131,6 @@ class JStream(NameRequired):
                 Should direct mirror requests be allowed
             allow_msg_schedules:
                 Should allow message schedules.
-            allow_atomic:
-                Should allow atomic batch publish. Requires NATS server 2.12 or later.
-            allow_msg_counter:
-                Should make the stream a distributed counter. The stream then accepts
-                only counter increments. Requires NATS server 2.12 or later.
             declare:
                 Whether to create stream automatically or just connect to it.
         """
@@ -173,8 +166,6 @@ class JStream(NameRequired):
             allow_direct=allow_direct,
             mirror_direct=mirror_direct,
             allow_msg_schedules=allow_msg_schedules,
-            allow_atomic=allow_atomic,
-            allow_msg_counter=allow_msg_counter,
             subjects=[],  # use subjects from builder in declaration
         )
 

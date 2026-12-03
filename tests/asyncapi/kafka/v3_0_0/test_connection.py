@@ -1,5 +1,4 @@
 import pytest
-from syrupy.assertion import SnapshotAssertion
 
 from faststream.kafka import KafkaBroker
 from faststream.specification import Tag
@@ -7,7 +6,7 @@ from tests.asyncapi.base.v3_0_0 import get_3_0_0_schema
 
 
 @pytest.mark.kafka()
-def test_base(snapshot_json: SnapshotAssertion) -> None:
+def test_base() -> None:
     schema = get_3_0_0_schema(
         KafkaBroker(
             "kafka:9092",
@@ -18,20 +17,56 @@ def test_base(snapshot_json: SnapshotAssertion) -> None:
         ),
     )
 
-    assert schema == snapshot_json
+    assert schema == {
+        "asyncapi": "3.0.0",
+        "channels": {},
+        "operations": {},
+        "components": {"messages": {}, "schemas": {}},
+        "defaultContentType": "application/json",
+        "info": {"title": "FastStream", "version": "0.1.0"},
+        "servers": {
+            "development": {
+                "description": "Test description",
+                "protocol": "plaintext",
+                "protocolVersion": "0.9.0",
+                "tags": [{"description": "experimental", "name": "some-tag"}],
+                "host": "kafka:9092",
+                "pathname": "",
+            },
+        },
+    }
 
 
 @pytest.mark.kafka()
-def test_multi(snapshot_json: SnapshotAssertion) -> None:
-    schema = get_3_0_0_schema(
-        KafkaBroker(["kafka:9092", "kafka:9093"]),
-    )
+def test_multi() -> None:
+    schema = get_3_0_0_schema(KafkaBroker(["kafka:9092", "kafka:9093"]))
 
-    assert schema == snapshot_json
+    assert schema == {
+        "asyncapi": "3.0.0",
+        "channels": {},
+        "operations": {},
+        "components": {"messages": {}, "schemas": {}},
+        "defaultContentType": "application/json",
+        "info": {"title": "FastStream", "version": "0.1.0"},
+        "servers": {
+            "Server1": {
+                "protocol": "kafka",
+                "protocolVersion": "auto",
+                "host": "kafka:9092",
+                "pathname": "",
+            },
+            "Server2": {
+                "protocol": "kafka",
+                "protocolVersion": "auto",
+                "host": "kafka:9093",
+                "pathname": "",
+            },
+        },
+    }
 
 
 @pytest.mark.kafka()
-def test_custom(snapshot_json: SnapshotAssertion) -> None:
+def test_custom() -> None:
     schema = get_3_0_0_schema(
         KafkaBroker(
             ["kafka:9092", "kafka:9093"],
@@ -39,4 +74,25 @@ def test_custom(snapshot_json: SnapshotAssertion) -> None:
         ),
     )
 
-    assert schema == snapshot_json
+    assert schema == {
+        "asyncapi": "3.0.0",
+        "channels": {},
+        "operations": {},
+        "components": {"messages": {}, "schemas": {}},
+        "defaultContentType": "application/json",
+        "info": {"title": "FastStream", "version": "0.1.0"},
+        "servers": {
+            "Server1": {
+                "protocol": "kafka",
+                "protocolVersion": "auto",
+                "host": "kafka:9094",
+                "pathname": "",
+            },
+            "Server2": {
+                "protocol": "kafka",
+                "protocolVersion": "auto",
+                "host": "kafka:9095",
+                "pathname": "",
+            },
+        },
+    }

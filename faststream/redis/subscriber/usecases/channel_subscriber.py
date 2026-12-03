@@ -7,6 +7,7 @@ from redis.asyncio.client import (
 )
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber.mixins import ConcurrentMixin
 from faststream._internal.endpoint.utils import process_msg
 from faststream.redis.message import (
     PubSubMessage,
@@ -32,14 +33,14 @@ TopicName: TypeAlias = bytes
 Offset: TypeAlias = bytes
 
 
-class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
+class ChannelSubscriber(LogicSubscriber):
     __slots__ = ()
 
     def __init__(
         self,
-        config: "RedisSubscriberConfig[PubSubMessage, RedisChannelMessage]",
+        config: "RedisSubscriberConfig",
         specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[PubSubMessage, RedisChannelMessage]",
+        calls: "CallsCollection[Any]",
     ) -> None:
         assert config.channel_sub
         parser = RedisPubSubParser(config, pattern=config.channel_sub.path_regex)
@@ -77,14 +78,11 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
 
         await super().start(psub)
 
-    @override
-    async def _stop_receiving(self) -> None:
+    async def stop(self) -> None:
+        await super().stop()
+
         if self.subscription is not None:
             await self.subscription.unsubscribe()
-
-    @override
-    async def _close_transport(self) -> None:
-        if self.subscription is not None:
             await self.subscription.aclose()  # type: ignore[attr-defined]
             self.subscription = None
 
@@ -110,7 +108,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
         context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
-        msg: RedisChannelMessage | None = await process_msg(
+        msg: RedisChannelMessage | None = await process_msg(  # type: ignore[assignment]
             msg=raw_message,
             middlewares=(
                 m(raw_message, context=context) for m in self._broker_middlewares
@@ -173,4 +171,18 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
 
     async def _get_msgs(self, psub: RPubSub) -> None:
         if msg := await self._get_message(psub):
-            await self.consume_dispatcher.dispatch(msg)
+            await self.consume_one(msg)
+
+
+class ChannelConcurrentSubscriber(
+    ConcurrentMixin["BrokerStreamMessage[Any]"],
+    ChannelSubscriber,
+):
+    __slots__ = ()
+
+    async def start(self) -> None:
+        await super().start()
+        self.start_consume_task()
+
+    async def consume_one(self, msg: "BrokerStreamMessage[Any]") -> None:
+        await self._put_msg(msg)

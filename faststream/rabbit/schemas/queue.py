@@ -74,7 +74,7 @@ class RabbitQueue(NameRequired):
         )
 
     def __hash__(self) -> int:
-        """Return a hash based on declaration settings."""
+        """Supports hash to store real objects in declarer."""
 
         def _hash_dict(d: Any) -> Any:
             if isinstance(d, dict):

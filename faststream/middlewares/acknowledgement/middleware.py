@@ -1,42 +1,33 @@
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar
-
-from typing_extensions import ParamSpec
+from typing import TYPE_CHECKING, Any, Optional
 
 from faststream._internal.middlewares import BaseMiddleware
-from faststream._internal.types import MiddlewareMsgType
 from faststream.exceptions import (
     AckMessage,
     HandlerException,
     NackMessage,
     RejectMessage,
 )
-from faststream.response.response import PublishCommand
 
 from .config import AckPolicy
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
     from types import TracebackType
 
-    from faststream._internal.basic_types import AsyncFuncAny
+    from faststream._internal.basic_types import AsyncFunc, AsyncFuncAny
     from faststream._internal.context.repository import ContextRepo
     from faststream._internal.logger import LoggerState
-    from faststream._internal.types import Parser
+    from faststream._internal.types import AsyncCallable
     from faststream.message import StreamMessage
 
 
-_CallParams = ParamSpec("_CallParams")
-_ReturnT = TypeVar("_ReturnT")
-
-
-class AcknowledgementMiddleware(Generic[MiddlewareMsgType]):
+class AcknowledgementMiddleware:
     def __init__(
         self,
         logger: "LoggerState",
         ack_policy: "AckPolicy",
-        fallback_parser: "Parser[MiddlewareMsgType, StreamMessage[Any]]",
+        fallback_parser: "AsyncCallable",
     ) -> None:
         self.ack_policy = ack_policy
         self.logger = logger
@@ -44,9 +35,9 @@ class AcknowledgementMiddleware(Generic[MiddlewareMsgType]):
 
     def __call__(
         self,
-        msg: MiddlewareMsgType | None,
+        msg: Any | None,
         context: "ContextRepo",
-    ) -> "_AcknowledgementMiddleware[MiddlewareMsgType]":
+    ) -> "_AcknowledgementMiddleware":
         return _AcknowledgementMiddleware(
             msg,
             logger=self.logger,
@@ -56,22 +47,19 @@ class AcknowledgementMiddleware(Generic[MiddlewareMsgType]):
         )
 
 
-class _AcknowledgementMiddleware(
-    BaseMiddleware[PublishCommand, MiddlewareMsgType | None],
-    Generic[MiddlewareMsgType],
-):
+class _AcknowledgementMiddleware(BaseMiddleware):
     __slots__ = ("ack_policy", "fallback_parser", "logger", "message")
 
     def __init__(
         self,
-        msg: MiddlewareMsgType | None,
+        msg: Any | None,
         /,
         *,
         logger: "LoggerState",
         context: "ContextRepo",
         # can't be created with AckPolicy.MANUAL
         ack_policy: AckPolicy,
-        fallback_parser: "Parser[MiddlewareMsgType, StreamMessage[Any]]",
+        fallback_parser: "AsyncCallable",
     ) -> None:
         super().__init__(msg, context=context)
 
@@ -135,12 +123,8 @@ class _AcknowledgementMiddleware(
         return False
 
     async def __do_with_logging(
-        self,
-        func: "Callable[_CallParams, Awaitable[_ReturnT]]",
-        /,
-        *args: _CallParams.args,
-        **kwargs: _CallParams.kwargs,
-    ) -> _ReturnT | None:
+        self, func: "AsyncFunc", /, *args: Any, **kwargs: Any
+    ) -> Any:
         try:
             return await func(*args, **kwargs)
         except Exception as er:
@@ -149,11 +133,9 @@ class _AcknowledgementMiddleware(
         return None
 
     async def __resolve_message(self) -> "StreamMessage[Any] | None":
-        if self.message is not None:
-            return self.message
-        if self.msg is None:
-            return None
-        return await self.__do_with_logging(self.fallback_parser, self.msg)
+        return self.message or await self.__do_with_logging(
+            self.fallback_parser, self.msg
+        )
 
     async def __ack(self, **exc_extra_options: Any) -> None:
         if message := await self.__resolve_message():

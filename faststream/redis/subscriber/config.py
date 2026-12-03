@@ -1,12 +1,11 @@
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Generic
+from typing import TYPE_CHECKING
 
 from faststream._internal.configs import (
     SubscriberSpecificationConfig,
     SubscriberUsecaseConfig,
 )
 from faststream._internal.constants import EMPTY
-from faststream._internal.types import MsgType, StreamMsgType
 from faststream.middlewares.acknowledgement.config import AckPolicy
 from faststream.redis.configs import RedisBrokerConfig
 from faststream.redis.schemas import ListSub, PubSub, StreamSub
@@ -20,10 +19,7 @@ class RedisSubscriberSpecificationConfig(SubscriberSpecificationConfig):
 
 
 @dataclass(kw_only=True)
-class RedisSubscriberConfig(
-    SubscriberUsecaseConfig[MsgType, StreamMsgType],
-    Generic[MsgType, StreamMsgType],
-):
+class RedisSubscriberConfig(SubscriberUsecaseConfig):
     _outer_config: RedisBrokerConfig
 
     list_sub: ListSub | None = field(default=None, repr=False)

@@ -1,4 +1,3 @@
-from collections import defaultdict
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING, Any, Optional, cast, overload
@@ -17,8 +16,6 @@ from faststream.message import gen_cor_id
 from faststream.nats.broker import NatsBroker
 from faststream.nats.parser import NatsParser
 from faststream.nats.publisher.producer import NatsFastProducer
-from faststream.nats.response import NatsPublishIncrementCommand
-from faststream.nats.schemas import PubAck
 from faststream.nats.schemas.js_stream import is_subject_match_wildcard
 
 if TYPE_CHECKING:
@@ -90,9 +87,6 @@ class TestNatsBroker(
             with_real=with_real,
             connect_only=connect_only,
         )
-        # The values of the distributed counters, by subject.
-        # All the brokers of this client share them, as on a real server.
-        self.counters: defaultdict[str, int] = defaultdict(int)
 
     def create_publisher_fake_subscriber(
         self,
@@ -122,7 +116,7 @@ class TestNatsBroker(
 
     @contextmanager
     def _patch_producer(self, broker: NatsBroker) -> Generator[None, None, None]:
-        fake_producer = FakeProducer(broker, self.brokers, self.counters)
+        fake_producer = FakeProducer(broker, self.brokers)
 
         with ExitStack() as es:
             es.enter_context(change_producer(broker.config, fake_producer))
@@ -149,12 +143,9 @@ class FakeProducer(NatsFastProducer):
         self,
         broker: NatsBroker,
         brokers: Sequence[NatsBroker],
-        counters: defaultdict[str, int] | None = None,
     ) -> None:
         self.broker = broker
         self.brokers = brokers
-        # The values of the distributed counters, by subject
-        self.counters = defaultdict(int) if counters is None else counters
 
         default = NatsParser(pattern="", is_ack_disabled=True)
         self._parser = ParserComposition(broker._parser, default.parse_message)
@@ -168,28 +159,9 @@ class FakeProducer(NatsFastProducer):
         )
 
     @override
-    async def publish(self, cmd: "NatsPublishCommand") -> PubAck | None:
-        if not isinstance(cmd, NatsPublishIncrementCommand):
-            await self._publish_body(cmd.body, cmd)
-            return None
-
-        # A counter stream stores the new value of the counter in the message body
-        self.counters[cmd.destination] += cmd.value
-        value = self.counters[cmd.destination]
-        await self._publish_body({"val": str(value)}, cmd)
-        return PubAck(stream=cmd.stream or "", seq=0, val=str(value))
-
-    @override
-    async def publish_batch(self, cmd: "NatsPublishCommand") -> PubAck:
-        for body in cmd.batch_bodies:
-            await self._publish_body(body, cmd)
-
-        # The acknowledgement that a new stream sends for this batch
-        return PubAck(stream=cmd.stream or "", seq=len(cmd.batch_bodies))
-
-    async def _publish_body(self, body: Any, cmd: "NatsPublishCommand") -> None:
+    async def publish(self, cmd: "NatsPublishCommand") -> None:
         incoming = await build_message(
-            message=body,
+            message=cmd.body,
             subject=cmd.destination,
             headers=cmd.headers,
             correlation_id=cmd.correlation_id,

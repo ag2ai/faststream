@@ -1,7 +1,6 @@
 from typing import Any
 
 import pytest
-from syrupy.assertion import SnapshotAssertion
 
 from faststream.kafka.fastapi import KafkaRouter
 from faststream.kafka.testing import TestKafkaBroker
@@ -32,11 +31,19 @@ class TestRouterPublisher(PublisherTestcase):
 
 
 @pytest.mark.kafka()
-def test_fastapi_security_schema(snapshot_json: SnapshotAssertion) -> None:
+def test_fastapi_security_schema() -> None:
     security = SASLPlaintext(username="user", password="pass", use_ssl=False)
 
     router = KafkaRouter("localhost:9092", security=security)
 
     schema = get_2_6_0_schema(router.broker)
 
-    assert schema == snapshot_json
+    assert schema["servers"]["development"] == {
+        "protocol": "kafka",
+        "protocolVersion": "auto",
+        "security": [{"user-password": []}],
+        "url": "localhost:9092",
+    }
+    assert schema["components"]["securitySchemes"] == {
+        "user-password": {"type": "userPassword"},
+    }

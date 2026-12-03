@@ -101,15 +101,6 @@ repos:
         verbose: true
         pass_filenames: false
 
-    - id: ty
-      name: ty
-      entry: just ty
-      language: python
-      types: [python]
-      require_serial: true
-      verbose: true
-      pass_filenames: false
-
     -   id: bandit
         name: bandit
         entry: just bandit

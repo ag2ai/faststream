@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import time
@@ -11,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
-    from faststream._internal.configs import BrokerConfig
+    from faststream._internal.endpoint.subscriber.mixins import TasksMixin
 
 
 class _SupervisorCache(UserDict[int, float]):
@@ -53,12 +52,11 @@ class TaskCallbackSupervisor:
 
     __slots__ = (
         "args",
-        "broker_config",
         "func",
         "ignored_exceptions",
         "kwargs",
         "restart_on_failure",
-        "tasks_supervisor",
+        "subscriber",
     )
 
     # stores hash identifier of exceptions which whose info was printed
@@ -69,14 +67,12 @@ class TaskCallbackSupervisor:
         func: Callable[..., Coroutine[Any, Any, Any]],
         func_args: tuple[Any] | None,
         func_kwargs: dict[str, Any] | None,
-        tasks_supervisor: TasksSupervisor,
-        broker_config: BrokerConfig,
+        subscriber: TasksMixin,
         *,
         ignored_exceptions: tuple[type[BaseException], ...] = (CancelledError,),
         restart_on_failure: bool = True,
     ) -> None:
-        self.tasks_supervisor = tasks_supervisor
-        self.broker_config = broker_config
+        self.subscriber = subscriber
         self.func = func
         self.args = func_args or ()
         self.kwargs = func_kwargs or {}
@@ -103,7 +99,9 @@ class TaskCallbackSupervisor:
         return bool(int(os.getenv("FASTSTREAM_SUPERVISOR_DISABLED", "0")))
 
     def __call__(self, task: Task[Any]) -> None:
-        self.broker_config.logger.log(
+        logger = self.subscriber._outer_config.logger
+
+        logger.log(
             f"callback for {task.get_name()} is being executed...",
             log_level=logging.INFO,
         )
@@ -112,7 +110,7 @@ class TaskCallbackSupervisor:
             return
 
         # `stop()` forgot this task: a restart would outlive the subscriber
-        if task not in self.tasks_supervisor.tasks:
+        if task not in self.subscriber.tasks:
             return
 
         if (exc := task.exception()) and not isinstance(exc, self.ignored_exceptions):
@@ -133,47 +131,7 @@ class TaskCallbackSupervisor:
                         f"{task.get_name()} raised an exception and won't be restarted."
                     )
 
-                self.broker_config.logger.log(
-                    message, exc_info=exc, log_level=logging.ERROR
-                )
+                logger.log(message, exc_info=exc, log_level=logging.ERROR)
 
             if self.restart_on_failure:
-                self.tasks_supervisor.add_task(self.func, self.args, self.kwargs)
-
-
-class TasksSupervisor:
-    __slots__ = ("broker_config", "tasks")
-
-    def __init__(self, broker_config: BrokerConfig) -> None:
-        self.tasks: list[asyncio.Task[Any]] = []
-        self.broker_config = broker_config
-
-    def add_task(
-        self,
-        func: Callable[..., Coroutine[Any, Any, Any]],
-        func_args: tuple[Any, ...] | None = None,
-        func_kwargs: dict[str, Any] | None = None,
-        *,
-        restart_on_failure: bool = True,
-    ) -> None:
-        args = func_args or ()
-        kwargs = func_kwargs or {}
-        task = asyncio.create_task(func(*args, **kwargs))
-        callback = TaskCallbackSupervisor(
-            func,
-            func_args,
-            func_kwargs,
-            self,
-            self.broker_config,
-            restart_on_failure=restart_on_failure,
-        )
-        task.add_done_callback(callback)
-        self.tasks.append(task)
-
-    async def stop(self) -> None:
-        """Clean up handler subscription, cancel consume task in graceful mode."""
-        for task in self.tasks:
-            if not task.done():
-                task.cancel()
-
-        self.tasks.clear()
+                self.subscriber.add_task(self.func, self.args, self.kwargs)

@@ -1,17 +1,14 @@
-from abc import abstractmethod
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias
+from typing import TYPE_CHECKING, Any, Optional, TypeAlias
 
 import anyio
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber.mixins import ConcurrentMixin
 from faststream._internal.endpoint.utils import process_msg
-from faststream._internal.types import StreamMsgType
 from faststream.redis.message import (
-    BaseRedisMsgType,
     BatchListMessage,
     DefaultListMessage,
-    RedisBatchListMessage,
     RedisListMessage,
 )
 from faststream.redis.parser import (
@@ -37,10 +34,7 @@ TopicName: TypeAlias = bytes
 Offset: TypeAlias = bytes
 
 
-class _ListHandlerMixin(
-    LogicSubscriber[BaseRedisMsgType, StreamMsgType],
-    Generic[BaseRedisMsgType, StreamMsgType],
-):
+class _ListHandlerMixin(LogicSubscriber):
     __slots__ = (
         "_list_sub",
         "_read_lock",
@@ -48,9 +42,9 @@ class _ListHandlerMixin(
 
     def __init__(
         self,
-        config: "RedisSubscriberConfig[BaseRedisMsgType, StreamMsgType]",
+        config: "RedisSubscriberConfig",
         specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[BaseRedisMsgType, StreamMsgType]",
+        calls: "CallsCollection[Any]",
     ) -> None:
         super().__init__(config, specification, calls)
         self._read_lock = anyio.Lock()
@@ -86,24 +80,17 @@ class _ListHandlerMixin(
         await super().start(self._client)
 
     @override
-    async def _stop_receiving(self) -> None:
-        timeout = self._outer_config.graceful_timeout
-        with anyio.move_on_after(timeout):
+    async def stop(self) -> None:
+        with anyio.move_on_after(self._outer_config.graceful_timeout):
             async with self._read_lock:
-                # A popped message has no ack, so handle the queued ones before `consume` skips them
-                await self.consume_dispatcher.drain(timeout)
-
-    @abstractmethod
-    def _wrap_raw(self, data: bytes) -> BaseRedisMsgType:
-        """Wrap a single popped list entry into this subscriber's raw message."""
-        raise NotImplementedError
+                await super().stop()
 
     @override
     async def get_one(
         self,
         *,
         timeout: float = 5.0,
-    ) -> "StreamMsgType | None":
+    ) -> "RedisListMessage | None":
         assert not self.calls, (
             "You can't use `get_one` method if subscriber has registered handlers."
         )
@@ -120,12 +107,16 @@ class _ListHandlerMixin(
         if raw_message is None:
             return None
 
-        redis_incoming_msg = self._wrap_raw(raw_message)
+        redis_incoming_msg = DefaultListMessage(
+            type="list",
+            data=raw_message,
+            channel=self.list_sub.name,
+        )
 
         context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
-        return await process_msg(
+        msg: RedisListMessage = await process_msg(  # type: ignore[assignment]
             msg=redis_incoming_msg,
             middlewares=(
                 m(redis_incoming_msg, context=context) for m in self._broker_middlewares
@@ -133,9 +124,10 @@ class _ListHandlerMixin(
             parser=async_parser,
             decoder=async_decoder,
         )
+        return msg
 
     @override
-    async def __aiter__(self) -> AsyncIterator["StreamMsgType"]:
+    async def __aiter__(self) -> AsyncIterator["RedisListMessage"]:
         assert not self.calls, (
             "You can't use iterator if subscriber has registered handlers."
         )
@@ -157,9 +149,13 @@ class _ListHandlerMixin(
             if raw_message is None:
                 continue
 
-            redis_incoming_msg = self._wrap_raw(raw_message)
+            redis_incoming_msg = DefaultListMessage(
+                type="list",
+                data=raw_message,
+                channel=self.list_sub.name,
+            )
 
-            msg = await process_msg(
+            msg: RedisListMessage = await process_msg(  # type: ignore[assignment]
                 msg=redis_incoming_msg,
                 middlewares=(
                     m(redis_incoming_msg, context=context)
@@ -168,32 +164,25 @@ class _ListHandlerMixin(
                 parser=async_parser,
                 decoder=async_decoder,
             )
-            assert msg
             yield msg
 
 
-class ListSubscriber(_ListHandlerMixin[DefaultListMessage, RedisListMessage]):
+class ListSubscriber(_ListHandlerMixin):
     __slots__ = ()
 
     def __init__(
         self,
-        config: "RedisSubscriberConfig[DefaultListMessage, RedisListMessage]",
+        config: "RedisSubscriberConfig",
         specification: "RedisSubscriberSpecification",
-        calls: "CallsCollection[DefaultListMessage, RedisListMessage]",
+        calls: "CallsCollection[Any]",
     ) -> None:
         parser = RedisListParser(config)
         config.parser = parser.parse_message
         config.decoder = parser.decode_message
         super().__init__(config, specification, calls)
 
-    @override
-    def _wrap_raw(self, data: bytes) -> DefaultListMessage:
-        return DefaultListMessage(type="list", data=data, channel=self.list_sub.name)
-
     async def _get_msgs(self, client: "Redis[bytes]") -> None:
         async with self._read_lock:
-            if not self.running:
-                return
             raw_msg = await client.blpop(
                 self.list_sub.name,
                 timeout=self.list_sub.polling_interval,
@@ -201,31 +190,32 @@ class ListSubscriber(_ListHandlerMixin[DefaultListMessage, RedisListMessage]):
 
             if raw_msg:
                 _, msg_data = raw_msg
-                await self.consume_dispatcher.dispatch(self._wrap_raw(msg_data))
+
+                msg = DefaultListMessage(
+                    type="list",
+                    data=msg_data,
+                    channel=self.list_sub.name,
+                )
+
+                await self.consume_one(msg)
 
 
-class ListBatchSubscriber(_ListHandlerMixin[BatchListMessage, RedisBatchListMessage]):
+class ListBatchSubscriber(_ListHandlerMixin):
     __slots__ = ()
 
     def __init__(
         self,
-        config: "RedisSubscriberConfig[BatchListMessage, RedisBatchListMessage]",
+        config: "RedisSubscriberConfig",
         specification: "RedisSubscriberSpecification",
-        calls: "CallsCollection[BatchListMessage, RedisBatchListMessage]",
+        calls: "CallsCollection[Any]",
     ) -> None:
         parser = RedisBatchListParser(config)
         config.parser = parser.parse_message
         config.decoder = parser.decode_message
         super().__init__(config, specification, calls)
 
-    @override
-    def _wrap_raw(self, data: bytes) -> BatchListMessage:
-        return BatchListMessage(type="blist", data=[data], channel=self.list_sub.name)
-
     async def _get_msgs(self, client: "Redis[bytes]") -> None:
         async with self._read_lock:
-            if not self.running:
-                return
             raw_msgs = await client.lpop(
                 name=self.list_sub.name,
                 count=self.list_sub.max_records,
@@ -238,7 +228,21 @@ class ListBatchSubscriber(_ListHandlerMixin[BatchListMessage, RedisBatchListMess
                     data=raw_msgs,
                 )
 
-                await self.consume_dispatcher.dispatch(msg)
+                await self.consume_one(msg)
 
         if not raw_msgs:
             await anyio.sleep(self.list_sub.polling_interval)
+
+
+class ListConcurrentSubscriber(
+    ConcurrentMixin["BrokerStreamMessage[Any]"],
+    ListSubscriber,
+):
+    __slots__ = ()
+
+    async def start(self) -> None:
+        await super().start()
+        self.start_consume_task()
+
+    async def consume_one(self, msg: "BrokerStreamMessage[Any]") -> None:
+        await self._put_msg(msg)

@@ -112,24 +112,27 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         if self.calls:
             self._consumer_tag = await self._queue_obj.consume(
                 # NOTE: aio-pika expects AbstractIncomingMessage, not IncomingMessage
-                self.consume_dispatcher.dispatch,  # type: ignore[arg-type]
+                self.consume,  # type: ignore[arg-type]
                 no_ack=self.__no_ack,
                 arguments=self.consume_args,
             )
 
         self._post_start()
 
-    @override
-    async def _stop_receiving(self) -> None:
-        self.running = False  # requeue messages dispatched awaiting cancelling queue
-        if self._queue_obj is not None and self._consumer_tag is not None:
-            if not self._queue_obj.channel.is_closed:
-                await self._queue_obj.cancel(self._consumer_tag)
-            self._consumer_tag = None
+    async def stop(self) -> None:
+        # Stop processing, then cancel the consumer before waiting for in-flight
+        # handlers, so RabbitMQ hands new messages to the other consumers of the
+        # queue meanwhile instead of parking them on this channel until it closes.
+        self.running = False
+        try:
+            if self._queue_obj is not None and self._consumer_tag is not None:
+                if not self._queue_obj.channel.is_closed:
+                    await self._queue_obj.cancel(self._consumer_tag)
+                self._consumer_tag = None
+        finally:
+            await super().stop()
 
-    @override
-    async def _close_transport(self) -> None:
-        self._queue_obj = None
+            self._queue_obj = None
 
     @override
     async def consume(self, msg: "IncomingMessage") -> Any:
@@ -197,18 +200,15 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
             async for raw_message in queue_iter:
                 raw_message = cast("IncomingMessage", raw_message)
 
-                yield cast(  # ruff: ignore[yield-in-context-manager-in-async-generator]
-                    "RabbitMessage",
-                    await process_msg(
-                        msg=raw_message,
-                        middlewares=(
-                            m(raw_message, context=context)
-                            for m in self._broker_middlewares
-                        ),
-                        parser=async_parser,
-                        decoder=async_decoder,
+                msg: RabbitMessage = await process_msg(  # type: ignore[assignment]
+                    msg=raw_message,
+                    middlewares=(
+                        m(raw_message, context=context) for m in self._broker_middlewares
                     ),
+                    parser=async_parser,
+                    decoder=async_decoder,
                 )
+                yield msg  # ruff: ignore[yield-in-context-manager-in-async-generator]
 
     def _make_response_publisher(
         self,

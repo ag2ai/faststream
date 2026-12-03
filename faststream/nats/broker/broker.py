@@ -32,7 +32,6 @@ from nats.js.errors import BadRequestError
 from typing_extensions import deprecated, overload, override
 
 from faststream.__about__ import SERVICE_NAME
-from faststream._internal._compat import json_loads
 from faststream._internal.broker import BrokerUsecase
 from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
@@ -46,7 +45,7 @@ from faststream.nats.publisher.producer import (
     NatsFastProducerImpl,
     NatsJSFastProducer,
 )
-from faststream.nats.response import NatsPublishCommand, NatsPublishIncrementCommand
+from faststream.nats.response import NatsPublishCommand
 from faststream.nats.security import (
     NatsCredentials,
     NatsJWT,
@@ -718,7 +717,7 @@ class NatsBroker(
                     subjects=list(subjects),
                 )
 
-            except BadRequestError as e:
+            except BadRequestError as e:  # ruff: ignore[try-except-in-loop]
                 self._setup_logger()
 
                 log_context = LogicSubscriber.build_log_context(
@@ -752,8 +751,9 @@ class NatsBroker(
                         exc_info=e,
                     )
 
-            # prevent from double declaration
-            stream.declare = False
+            finally:
+                # prevent from double declaration
+                stream.declare = False
 
         await super().start()
 
@@ -846,118 +846,6 @@ class NatsBroker(
         else:
             result = await super()._basic_publish(cmd, producer=self.config.producer)
         return result
-
-    async def publish_batch(  # type: ignore[override]
-        self,
-        *messages: "SendableMessage",
-        subject: str,
-        headers: dict[str, str] | None = None,
-        correlation_id: str | None = None,
-        stream: str | None = None,
-        timeout: float | None = None,
-        batch_id: str | None = None,
-    ) -> "PubAck":
-        """Publish many messages to JetStream as one atomic batch.
-
-        The stream stores all the messages or none of them.
-        The stream must have `allow_atomic=True`. NATS server 2.12 or later is necessary.
-
-        Args:
-            *messages:
-                Message bodies to send.
-                Can be any encodable object (native python types or `pydantic.BaseModel`).
-            subject:
-                NATS subject to send messages.
-            headers:
-                Message headers to store metainformation.
-                The broker adds them to each message of the batch.
-            correlation_id:
-                Manual message **correlation_id** setter.
-                All messages of the batch have the same **correlation_id**.
-            stream:
-                This option validates that the target subject is in presented stream.
-            timeout:
-                Timeout to wait for the acknowledgement of the batch.
-            batch_id:
-                Manual batch identifier setter. The server accepts 64 characters or less.
-                The broker uses `id_generator` if you do not set it.
-
-        Returns:
-            `faststream.nats.PubAck` of the last message of the batch.
-        """
-        if not messages:
-            msg = "Atomic batch publish needs at least one message."
-            raise ValueError(msg)
-
-        cmd = NatsPublishCommand(
-            *messages,
-            correlation_id=correlation_id or self.config.id_generator(),
-            subject=subject,
-            headers=headers,
-            stream=stream,
-            timeout=timeout or 0.5,
-            batch_id=batch_id or self.config.id_generator(),
-            _publish_type=PublishType.PUBLISH,
-        )
-
-        result: PubAck = await super()._basic_publish_batch(
-            cmd,
-            producer=self.config.js_producer,
-        )
-        return result
-
-    async def increment_counter(
-        self,
-        subject: str,
-        value: int = 1,
-        *,
-        timeout: float | None = None,
-    ) -> int:
-        """Add a value to a distributed counter.
-
-        The stream of the subject must have `allow_msg_counter=True`.
-        NATS server 2.12 or later is necessary.
-
-        Args:
-            subject:
-                NATS subject of the counter.
-            value:
-                Value to add to the counter. Use a negative value to decrease it.
-            timeout:
-                Timeout to wait for the acknowledgement.
-
-        Returns:
-            The value of the counter after the increment.
-        """
-        cmd = NatsPublishIncrementCommand(
-            value,
-            subject=subject,
-            timeout=timeout or 0.5,
-        )
-
-        ack: PubAck = await super()._basic_publish(
-            cmd,
-            producer=self.config.js_producer,
-        )
-        return int(cast("str", ack.val))
-
-    async def get_counter(self, subject: str, *, stream: str) -> int:
-        """Get the value of a distributed counter.
-
-        Args:
-            subject:
-                NATS subject of the counter.
-            stream:
-                Name of the stream that stores the counter.
-
-        Returns:
-            The value of the counter.
-
-        Raises:
-            nats.js.errors.NotFoundError: The counter has no value.
-        """
-        msg = await self.config.connection_state.stream.get_last_msg(stream, subject)
-        return int(json_loads(msg.data)["val"])
 
     @override
     async def request(  # type: ignore[override]

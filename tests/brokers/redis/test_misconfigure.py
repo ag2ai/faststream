@@ -5,7 +5,6 @@ from redis.asyncio.client import Pipeline, Redis
 
 from faststream import AckPolicy
 from faststream._internal._compat import ExceptionGroup
-from faststream._internal.endpoint.subscriber.dispatcher import ConcurrentDispatcher
 from faststream.exceptions import SetupError
 from faststream.nats import NatsRouter
 from faststream.redis import (
@@ -16,7 +15,7 @@ from faststream.redis import (
     TestRedisBroker,
     annotations,
 )
-from faststream.redis.subscriber.usecases import StreamSubscriber
+from faststream.redis.subscriber.usecases import StreamConcurrentSubscriber
 from tests.brokers.base.driver_annotations import DriverAnnotationTestcase
 
 from .basic import RedisMemoryTestcaseConfig
@@ -27,7 +26,7 @@ def test_manual_ack_with_max_workers() -> None:
     """`XACK` is per-entry, so acking manually from concurrent tasks cannot conflict.
 
     The combination used to raise on the direct argument only. Declaring the same
-    policy as a router default already reached a concurrent `StreamSubscriber`, because
+    policy as a router default already reached `StreamConcurrentSubscriber`, because
     `ack_policy` is still `EMPTY` when the subscriber is validated.
     """
     broker = RedisBroker()
@@ -40,8 +39,7 @@ def test_manual_ack_with_max_workers() -> None:
     async def handle(msg: str) -> None: ...
 
     (subscriber,) = broker.subscribers
-    assert isinstance(subscriber, StreamSubscriber)
-    assert isinstance(subscriber.consume_dispatcher, ConcurrentDispatcher)
+    assert isinstance(subscriber, StreamConcurrentSubscriber)
     assert subscriber.ack_policy is AckPolicy.MANUAL
 
 
@@ -60,8 +58,7 @@ def test_manual_ack_with_max_workers_via_router_default() -> None:
     broker.include_router(router)
 
     (subscriber,) = broker.subscribers
-    assert isinstance(subscriber, StreamSubscriber)
-    assert isinstance(subscriber.consume_dispatcher, ConcurrentDispatcher)
+    assert isinstance(subscriber, StreamConcurrentSubscriber)
     assert subscriber.ack_policy is AckPolicy.MANUAL
 
 

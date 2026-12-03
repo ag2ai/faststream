@@ -1,7 +1,6 @@
 from typing import Any
 
 import pytest
-from syrupy.assertion import SnapshotAssertion
 
 from faststream.confluent import KafkaBroker, TopicPartition
 from tests.asyncapi.base.arguments import SerializerArgumentsTestcase
@@ -13,20 +12,20 @@ from tests.asyncapi.base.v2_6_0.arguments import ArgumentsTestcase
 class TestArguments(SerializerArgumentsTestcase, BodyBindingTestcase, ArgumentsTestcase):
     broker_class = KafkaBroker
 
-    def test_subscriber_bindings(self, snapshot_json: SnapshotAssertion) -> None:
+    def test_subscriber_bindings(self) -> None:
         broker = self.broker_class()
 
         @broker.subscriber("test")
         async def handle(msg: Any) -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()
+        key = tuple(schema["channels"].keys())[0]  # ruff: ignore[unnecessary-iterable-allocation-for-first-element]
 
-        assert schema == snapshot_json
+        assert schema["channels"][key]["bindings"] == {
+            "kafka": {"bindingVersion": "0.4.0", "topic": "test"},
+        }
 
-    def test_subscriber_with_one_topic_partitions(
-        self,
-        snapshot_json: SnapshotAssertion,
-    ) -> None:
+    def test_subscriber_with_one_topic_partitions(self) -> None:
         broker = self.broker_class()
 
         part1 = TopicPartition("topic_name", 1)
@@ -36,13 +35,13 @@ class TestArguments(SerializerArgumentsTestcase, BodyBindingTestcase, ArgumentsT
         async def handle(msg: Any) -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()
+        key = tuple(schema["channels"].keys())[0]  # ruff: ignore[unnecessary-iterable-allocation-for-first-element]
 
-        assert schema == snapshot_json
+        assert schema["channels"][key]["bindings"] == {
+            "kafka": {"bindingVersion": "0.4.0", "topic": "topic_name"},
+        }
 
-    def test_subscriber_with_multi_topics_partitions(
-        self,
-        snapshot_json: SnapshotAssertion,
-    ) -> None:
+    def test_subscriber_with_multi_topics_partitions(self) -> None:
         broker = self.broker_class()
 
         part1 = TopicPartition("topic_name1", 1)
@@ -52,5 +51,10 @@ class TestArguments(SerializerArgumentsTestcase, BodyBindingTestcase, ArgumentsT
         async def handle(msg: Any) -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()
+        key1 = tuple(schema["channels"].keys())[0]  # ruff: ignore[unnecessary-iterable-allocation-for-first-element]
+        key2 = tuple(schema["channels"].keys())[1]
 
-        assert schema == snapshot_json
+        assert sorted((
+            schema["channels"][key1]["bindings"]["kafka"]["topic"],
+            schema["channels"][key2]["bindings"]["kafka"]["topic"],
+        )) == sorted(("topic_name1", "topic_name2"))

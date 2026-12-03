@@ -2,7 +2,6 @@ import asyncio
 from abc import abstractmethod
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Optional
-from uuid import uuid4
 
 import anyio
 import nats
@@ -54,8 +53,10 @@ class NatsFastProducer(ProducerProto[NatsPublishCommand]):
     @abstractmethod
     async def request(self, cmd: "NatsPublishCommand") -> "Msg": ...
 
-    @abstractmethod
-    async def publish_batch(self, cmd: "NatsPublishCommand") -> "PubAck": ...
+    @override
+    async def publish_batch(self, cmd: "NatsPublishCommand") -> None:
+        msg = "NATS doesn't support publishing in batches."
+        raise FeatureNotSupportedException(msg)
 
 
 class NatsFastProducerImpl(NatsFastProducer):
@@ -114,11 +115,6 @@ class NatsFastProducerImpl(NatsFastProducer):
             reply=cmd.reply_to,
             headers=headers_to_send,
         )
-
-    @override
-    async def publish_batch(self, cmd: "NatsPublishCommand") -> "PubAck":
-        msg = "NATS Core doesn't support publishing in batches. Use JetStream."
-        raise FeatureNotSupportedException(msg)
 
     @override
     async def request(self, cmd: "NatsPublishCommand") -> "Msg":
@@ -197,47 +193,6 @@ class NatsJSFastProducer(NatsFastProducer):
         )
 
     @override
-    async def publish_batch(self, cmd: "NatsPublishCommand") -> "PubAck":
-        """Publish all messages of the command as one atomic batch.
-
-        The stream stores all the messages or none of them.
-        The stream must have `allow_atomic=True`. NATS server 2.12 or later is necessary.
-        """
-        bodies = cmd.batch_bodies
-        batch_id = cmd.batch_id or uuid4().hex
-        headers = cmd.headers_to_publish(js=True)
-
-        for sequence, body in enumerate(bodies[:-1], start=1):
-            payload, content_type = await self.codec.encode(body, self.serializer)
-            await self.__state.connection._nc.publish(
-                subject=cmd.destination,
-                payload=payload,
-                headers={
-                    "content-type": content_type or "",
-                    **headers,
-                    "Nats-Batch-Id": batch_id,
-                    "Nats-Batch-Sequence": str(sequence),
-                },
-            )
-
-        # The server stores the batch when it gets the commit message.
-        # Its acknowledgement tells if the stream accepted the full batch.
-        payload, content_type = await self.codec.encode(bodies[-1], self.serializer)
-        return await self.__state.connection.publish(
-            subject=cmd.destination,
-            payload=payload,
-            headers={
-                "content-type": content_type or "",
-                **headers,
-                "Nats-Batch-Id": batch_id,
-                "Nats-Batch-Sequence": str(len(bodies)),
-                "Nats-Batch-Commit": "1",
-            },
-            stream=cmd.stream,
-            timeout=cmd.timeout,
-        )
-
-    @override
     async def request(self, cmd: "NatsPublishCommand") -> "Msg":
         payload, content_type = await self.codec.encode(cmd.body, self.serializer)
 
@@ -311,5 +266,6 @@ class FakeNatsFastProducer(NatsFastProducer):
         raise NotImplementedError
 
     @override
-    async def publish_batch(self, cmd: "NatsPublishCommand") -> "PubAck":
-        raise NotImplementedError
+    async def publish_batch(self, cmd: "NatsPublishCommand") -> None:
+        msg = "NATS doesn't support publishing in batches."
+        raise FeatureNotSupportedException(msg)

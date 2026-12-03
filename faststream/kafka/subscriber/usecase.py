@@ -2,7 +2,7 @@ import logging
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Callable, Sequence
 from itertools import chain
-from typing import TYPE_CHECKING, Any, Generic, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 import anyio
 from aiokafka import (
@@ -12,6 +12,7 @@ from aiokafka import (
 from aiokafka.errors import ConsumerStoppedError, KafkaError, UnsupportedCodecError
 from typing_extensions import overload, override
 
+from faststream._internal.endpoint.subscriber.mixins import ConcurrentMixin, TasksMixin
 from faststream._internal.endpoint.subscriber.usecase import SubscriberUsecase
 from faststream._internal.endpoint.subscriber.utils import default_filter
 from faststream._internal.endpoint.utils import process_msg
@@ -44,7 +45,7 @@ KAFKA_ADDRESS_SYNTAX = AddressSyntax(
 )
 
 
-class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
+class LogicSubscriber(TasksMixin, SubscriberUsecase[MsgType]):
     """A class to handle logic for consuming messages from Kafka."""
 
     __slots__ = (
@@ -257,10 +258,11 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
         self._post_start()
 
         if self.calls:
-            self.tasks_supervisor.add_task(self._run_consume_loop, (self.consumer,))
+            self.add_task(self._run_consume_loop, (self.consumer,))
 
-    @override
-    async def _close_transport(self) -> None:
+    async def stop(self) -> None:
+        await super().stop()
+
         if self.consumer is not None:
             await self.consumer.stop()
             self.consumer = None
@@ -312,17 +314,15 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
         async_parser, async_decoder = self._get_parser_and_decoder()
 
         async for raw_message in self.consumer:
-            yield cast(
-                "KafkaMessage",
-                await process_msg(
-                    msg=raw_message,
-                    middlewares=(
-                        m(raw_message, context=context) for m in self._broker_middlewares
-                    ),
-                    parser=async_parser,
-                    decoder=async_decoder,
+            msg: KafkaMessage = await process_msg(  # type: ignore[assignment]
+                msg=raw_message,
+                middlewares=(
+                    m(raw_message, context=context) for m in self._broker_middlewares
                 ),
+                parser=async_parser,
+                decoder=async_decoder,
             )
+            yield msg
 
     def _make_response_publisher(
         self,
@@ -373,7 +373,10 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
                     connected = True
 
                 if msg:
-                    await self.consume_dispatcher.dispatch(msg)
+                    await self.consume_one(msg)
+
+    async def consume_one(self, msg: MsgType) -> None:
+        await self.consume(msg)
 
     @property
     def topic_names(self) -> list[str]:
@@ -510,6 +513,17 @@ class BatchSubscriber(LogicSubscriber[tuple["ConsumerRecord", ...]]):
         )
 
 
+class ConcurrentDefaultSubscriber(ConcurrentMixin["ConsumerRecord"], DefaultSubscriber):
+    __slots__ = ()
+
+    async def start(self) -> None:
+        await super().start()
+        self.start_consume_task()
+
+    async def consume_one(self, msg: "ConsumerRecord") -> None:
+        await self._put_msg(msg)
+
+
 class ConcurrentBetweenPartitionsSubscriber(DefaultSubscriber):
     __slots__ = (
         "consumer_subgroup",
@@ -575,17 +589,17 @@ class ConcurrentBetweenPartitionsSubscriber(DefaultSubscriber):
 
         if self.calls:
             for c in self.consumer_subgroup:
-                self.tasks_supervisor.add_task(self._run_consume_loop, (c,))
+                self.add_task(self._run_consume_loop, (c,))
 
-    @override
-    async def _close_transport(self) -> None:
+    async def stop(self) -> None:
         if self.consumer_subgroup:
             async with anyio.create_task_group() as tg:
                 for consumer in self.consumer_subgroup:
                     _ = tg.start_soon(consumer.stop)
 
             self.consumer_subgroup = []
-            self.consumer = None
+
+        await super().stop()
 
     @override
     async def get_msg(self, consumer: "AIOKafkaConsumer") -> "KafkaRawMessage":
