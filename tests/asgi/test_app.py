@@ -255,3 +255,18 @@ def test_correct_encode_query_params(query: str, expected: dict[str, list[str]])
     response = client.get(f"/test?{query}")
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def test_unavailability_head_method_in_post_handler() -> None:
+    """Fixes https://github.com/ag2ai/faststream/issues/3348."""
+
+    @post
+    async def some_handler(scope: Scope) -> AsgiResponse:
+        return AsgiResponse(body=b"test", status_code=200)
+
+    app = AsgiFastStream(asgi_routes=[("/test", some_handler)])
+
+    client = TestClient(app)
+    response = client.head("/test")
+    assert response.status_code == 405
+    assert response.headers["Allow"] == "POST"
