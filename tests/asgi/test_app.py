@@ -8,11 +8,7 @@ behaviour (message delivery, healthchecks, try-it-out dispatch) lives in
 """
 
 from collections.abc import Callable
-<<<<<<< Updated upstream
 from typing import Annotated, Any, NewType
-=======
-from typing import Annotated, Any
->>>>>>> Stashed changes
 from unittest.mock import MagicMock
 
 import pytest
