@@ -26,7 +26,6 @@ from faststream.kafka.publisher import BatchPublisher, DefaultPublisher
 from faststream.kafka.subscriber.usecase import (
     BatchSubscriber,
     ConcurrentBetweenPartitionsSubscriber,
-    ConcurrentDefaultSubscriber,
     DefaultSubscriber,
 )
 
@@ -64,11 +63,11 @@ KafkaBroker(decoder=custom_decoder)
 
 
 def sync_parser(msg: ConsumerRecord[Any, Any]) -> KafkaMessage:
-    return ""  # type: ignore[return-value]
+    raise NotImplementedError
 
 
 async def async_parser(msg: ConsumerRecord[Any, Any]) -> KafkaMessage:
-    return ""  # type: ignore[return-value]
+    raise NotImplementedError
 
 
 async def custom_parser(
@@ -460,7 +459,7 @@ def check_subscriber_instance_type(
     assert_type(sub2, BatchSubscriber)
 
     sub3 = broker.subscriber("test", max_workers=2)
-    assert_type(sub3, ConcurrentDefaultSubscriber)
+    assert_type(sub3, DefaultSubscriber)
 
     sub4 = broker.subscriber("test", group_id="test", max_workers=2)
     assert_type(sub4, ConcurrentBetweenPartitionsSubscriber)
