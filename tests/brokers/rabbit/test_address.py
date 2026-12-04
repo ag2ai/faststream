@@ -90,9 +90,7 @@ class TestEndpointAddresses:
     ) -> None:
         queue = RabbitQueue("orders", routing_key="orders.created")
         endpoints = [
-            router.subscriber(queue)
-            if endpoint_kind == "subscriber"
-            else router.publisher(queue)
+            getattr(router, endpoint_kind)(queue)
             for router in (RabbitRouter(prefix="left."), RabbitRouter(prefix="right."))
         ]
 
