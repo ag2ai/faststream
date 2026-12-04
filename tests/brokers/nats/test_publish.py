@@ -8,6 +8,7 @@ import pytest
 from nats.js.errors import BadRequestError
 
 from faststream import Context
+from faststream.exceptions import FeatureNotSupportedException
 from faststream.nats import JStream, NatsBroker, NatsMessage, NatsResponse, Schedule
 from tests.brokers.base.publish import BrokerPublishTestcase
 
@@ -133,6 +134,25 @@ class TestPublish(NatsTestcaseConfig, BrokerPublishTestcase):
             assert stream_info.state.messages == 0
 
         assert event.is_set()
+
+    @pytest.mark.asyncio()
+    async def test_publish_with_message_ttl_not_js(
+        self,
+        queue: str,
+    ) -> None:
+        broker = self.get_broker()
+
+        async with self.patch_broker(broker):
+            await broker.start()
+            await broker._connection.jetstream().add_stream(
+                name=queue,
+                subjects=[f"{queue}.*"],
+                allow_msg_ttl=True
+            )
+            with pytest.raises(FeatureNotSupportedException):
+                await broker.publish(None, f"{queue}.msg", msg_ttl=1.0)
+
+
 
 
 @pytest.mark.asyncio()

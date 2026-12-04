@@ -828,6 +828,7 @@ class NatsBroker(
                 Schedule to publish message at a specific time.
             msg_ttl:
                 Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `None` if you publishes a regular message.
@@ -946,6 +947,7 @@ class NatsBroker(
                 Timeout to send message to NATS.
             msg_ttl:
                 Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `faststream.nats.message.NatsMessage` object as an outer subscriber response.

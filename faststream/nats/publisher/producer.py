@@ -101,6 +101,10 @@ class NatsFastProducerImpl(NatsFastProducer):
 
     @override
     async def publish(self, cmd: "NatsPublishCommand") -> None:
+        if cmd.msg_ttl:
+            msg = "NATS Core doesn't support publishing with msg_ttl. Use JetStream."
+            raise FeatureNotSupportedException(msg)
+
         payload, content_type = await self.codec.encode(cmd.body, self.serializer)
 
         headers_to_send = {
@@ -122,6 +126,10 @@ class NatsFastProducerImpl(NatsFastProducer):
 
     @override
     async def request(self, cmd: "NatsPublishCommand") -> "Msg":
+        if cmd.msg_ttl:
+            msg = "NATS Core doesn't support publishing with msg_ttl. Use JetStream."
+            raise FeatureNotSupportedException(msg)
+
         payload, content_type = await self.codec.encode(cmd.body, self.serializer)
 
         headers_to_send = {
