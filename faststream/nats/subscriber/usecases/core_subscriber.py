@@ -1,10 +1,9 @@
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from nats.errors import TimeoutError
 from typing_extensions import override
 
-from faststream._internal.endpoint.subscriber.mixins import ConcurrentMixin
 from faststream._internal.endpoint.utils import process_msg
 from faststream.nats.parser import NatsParser
 
@@ -22,6 +21,8 @@ if TYPE_CHECKING:
 
 
 class CoreSubscriber(DefaultSubscriber["Msg"]):
+    __slots__ = ("queue",)
+
     subscription: Optional["Subscription"]
     _fetch_sub: Optional["Subscription"]
 
@@ -67,19 +68,21 @@ class CoreSubscriber(DefaultSubscriber["Msg"]):
         except TimeoutError:
             return None
 
-        context = self._outer_config.fd_config.context
+        context = self._outer_config.context
 
         async_parser, async_decoder = self._get_parser_and_decoder()
 
-        msg: NatsMessage = await process_msg(  # type: ignore[assignment]
-            msg=raw_message,
-            middlewares=(
-                m(raw_message, context=context) for m in self._broker_middlewares
+        return cast(
+            "NatsMessage",
+            await process_msg(
+                msg=raw_message,
+                middlewares=(
+                    m(raw_message, context=context) for m in self._broker_middlewares
+                ),
+                parser=async_parser,
+                decoder=async_decoder,
             ),
-            parser=async_parser,
-            decoder=async_decoder,
         )
-        return msg
 
     @override
     async def __aiter__(self) -> AsyncIterator["NatsMessage"]:
@@ -96,19 +99,21 @@ class CoreSubscriber(DefaultSubscriber["Msg"]):
         else:
             fetch_sub = self._fetch_sub
 
-        context = self._outer_config.fd_config.context
+        context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
         async for raw_message in fetch_sub.messages:
-            msg: NatsMessage = await process_msg(  # type: ignore[assignment]
-                msg=raw_message,
-                middlewares=(
-                    m(raw_message, context=context) for m in self._broker_middlewares
+            yield cast(
+                "NatsMessage",
+                await process_msg(
+                    msg=raw_message,
+                    middlewares=(
+                        m(raw_message, context=context) for m in self._broker_middlewares
+                    ),
+                    parser=async_parser,
+                    decoder=async_decoder,
                 ),
-                parser=async_parser,
-                decoder=async_decoder,
             )
-            yield msg
 
     async def _create_subscription(self) -> None:
         """Create NATS subscription and start consume task."""
@@ -118,7 +123,7 @@ class CoreSubscriber(DefaultSubscriber["Msg"]):
         self.subscription = await self.connection.subscribe(
             subject=self.subject.broker_address,
             queue=self.queue,
-            cb=self.consume,
+            cb=self.consume_dispatcher.dispatch,
             **self.extra_options,
         )
 
@@ -135,21 +140,4 @@ class CoreSubscriber(DefaultSubscriber["Msg"]):
             message=message,
             subject=self.subject.template,
             queue=self.queue,
-        )
-
-
-class ConcurrentCoreSubscriber(ConcurrentMixin["Msg"], CoreSubscriber):
-    @override
-    async def _create_subscription(self) -> None:
-        """Create NATS subscription and start consume task."""
-        if self.subscription:
-            return
-
-        self.start_consume_task()
-
-        self.subscription = await self.connection.subscribe(
-            subject=self.subject.broker_address,
-            queue=self.queue,
-            cb=self._put_msg,
-            **self.extra_options,
         )

@@ -1,14 +1,14 @@
 import asyncio
 import logging
 import math
+from abc import abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional, TypeAlias
+from typing import TYPE_CHECKING, Any, Generic, NamedTuple, Optional, TypeAlias, TypeVar
 
 import anyio
 from redis.exceptions import ResponseError
 from typing_extensions import override
 
-from faststream._internal.endpoint.subscriber.mixins import ConcurrentMixin
 from faststream._internal.endpoint.utils import process_msg
 from faststream.redis.exceptions import (
     StreamClaimUnsupportedError,
@@ -17,6 +17,7 @@ from faststream.redis.exceptions import (
 from faststream.redis.message import (
     BatchStreamMessage,
     DefaultStreamMessage,
+    RedisBatchStreamMessage,
     RedisStreamMessage,
 )
 from faststream.redis.parser import (
@@ -34,7 +35,10 @@ if TYPE_CHECKING:
         CallsCollection,
     )
     from faststream.message import StreamMessage as BrokerStreamMessage
-    from faststream.redis.message import _StreamMessage
+    from faststream.redis.message import (
+        _StreamMessage,
+    )
+    from faststream.redis.parser.parsers import _StreamParser
     from faststream.redis.schemas import StreamSub
     from faststream.redis.subscriber.config import RedisSubscriberConfig
 
@@ -68,12 +72,35 @@ class ClaimMeta(NamedTuple):
     """Previous deliveries: 0 for a new entry, XPENDING's `times_delivered` - 1."""
 
 
-class _StreamHandlerMixin(LogicSubscriber):
+BaseStreamMsgType = TypeVar(
+    "BaseStreamMsgType", bound="BatchStreamMessage | DefaultStreamMessage"
+)
+BaseRedisStreamMsgType = TypeVar(
+    "BaseRedisStreamMsgType", bound="RedisStreamMessage | RedisBatchStreamMessage"
+)
+
+
+class _StreamHandlerMixin(
+    LogicSubscriber[BaseStreamMsgType, BaseRedisStreamMsgType],
+    Generic[BaseStreamMsgType, BaseRedisStreamMsgType],
+):
+    __slots__ = (
+        "_stream_sub",
+        "autoclaim_start_id",
+        "claim_min_idle_time",
+        "last_id",
+        "min_idle_time",
+        "parser",
+        "read_id",
+    )
+
+    parser: "_StreamParser[BaseStreamMsgType, BaseRedisStreamMsgType]"
+
     def __init__(
         self,
-        config: "RedisSubscriberConfig",
+        config: "RedisSubscriberConfig[BaseStreamMsgType, BaseRedisStreamMsgType]",
         specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[BaseStreamMsgType, BaseRedisStreamMsgType]",
     ) -> None:
         super().__init__(config, specification, calls)
 
@@ -107,8 +134,9 @@ class _StreamHandlerMixin(LogicSubscriber):
             try:
                 await self._get_msgs(*args)
 
-            except StreamClaimUnsupportedError:  # noqa: PERF203
-                raise
+            except StreamClaimUnsupportedError as e:  # ruff: ignore[try-except-in-loop]
+                await self._stop_on_terminal_error(e, str(e))
+                return
 
             except ResponseError as e:
                 if "NOGROUP" in str(e):
@@ -118,7 +146,8 @@ class _StreamHandlerMixin(LogicSubscriber):
                         "The stream was likely deleted or flushed. "
                         "Stopping subscriber — restart the application to recreate the group."
                     )
-                    raise StreamGroupNotFoundError(msg) from e
+                    await self._stop_on_terminal_error(StreamGroupNotFoundError(msg), msg)
+                    return
 
                 raise
 
@@ -134,16 +163,22 @@ class _StreamHandlerMixin(LogicSubscriber):
                 if not start_signal.is_set():
                     start_signal.set()
 
+    async def _stop_on_terminal_error(self, exc: Exception, msg: str) -> None:
+        # A terminal error: re-running the read cannot fix it, and raising it
+        # would make the task supervisor restart the read in a hot loop. Stop
+        # the subscriber for good and, if the broker runs inside an app, exit.
+        self._log(log_level=logging.CRITICAL, message=msg, exc_info=exc)
+        await self.stop(blocking=False)
+        if app := self._outer_config.fd_config.context.get("app"):
+            app.exit()
+
     @override
     async def start(self) -> None:
         client = self._client
 
-        self.extra_watcher_options.update(
-            redis=client,
-            group=self.stream_sub.group,
-        )
-
         stream = self.stream_sub
+
+        self.parser._setup(client, stream.group)
 
         read: ReadCallable
 
@@ -209,12 +244,23 @@ class _StreamHandlerMixin(LogicSubscriber):
 
         await super().start(read)
 
+    @abstractmethod
+    def _wrap_raw(
+        self,
+        channel: str,
+        message_id: bytes,
+        data: dict[bytes, bytes],
+        claim_meta: "ClaimMeta | None",
+    ) -> BaseStreamMsgType:
+        """Wrap a single read stream entry into this subscriber's raw message."""
+        raise NotImplementedError
+
     @override
     async def get_one(
         self,
         *,
         timeout: float = 5.0,
-    ) -> "RedisStreamMessage | None":
+    ) -> "BaseRedisStreamMsgType | None":
         assert not self.calls, (
             "You can't use `get_one` method if subscriber has registered handlers."
         )
@@ -225,6 +271,7 @@ class _StreamHandlerMixin(LogicSubscriber):
                 stream_message = await self._xreadgroup(
                     count=1,
                     block=math.ceil(timeout * 1000),
+                    noack=self.stream_sub.no_ack,
                 )
                 if not stream_message:
                     return None
@@ -260,18 +307,14 @@ class _StreamHandlerMixin(LogicSubscriber):
 
         self.last_id = message_id.decode()
 
-        redis_incoming_msg = DefaultStreamMessage(
-            type="stream",
-            channel=stream_name.decode(),
-            message_ids=[message_id],
-            data=raw_message,
+        redis_incoming_msg = self._wrap_raw(
+            stream_name.decode(), message_id, raw_message, claim_meta
         )
-        _attach_claim_metadata(redis_incoming_msg, [claim_meta])
 
-        context = self._outer_config.fd_config.context
+        context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
-        msg: RedisStreamMessage = await process_msg(  # type: ignore[assignment]
+        return await process_msg(
             msg=redis_incoming_msg,
             middlewares=(
                 m(redis_incoming_msg, context=context) for m in self._broker_middlewares
@@ -279,17 +322,16 @@ class _StreamHandlerMixin(LogicSubscriber):
             parser=async_parser,
             decoder=async_decoder,
         )
-        return msg
 
     @override
-    async def __aiter__(self) -> AsyncIterator["RedisStreamMessage"]:
+    async def __aiter__(self) -> AsyncIterator["BaseRedisStreamMsgType"]:
         assert not self.calls, (
             "You can't use iterator if subscriber has registered handlers."
         )
 
         timeout = 5
 
-        context = self._outer_config.fd_config.context
+        context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
         claim_meta: ClaimMeta | None
@@ -302,6 +344,7 @@ class _StreamHandlerMixin(LogicSubscriber):
                     stream_message = await self._xreadgroup(
                         count=1,
                         block=math.ceil(timeout * 1000),
+                        noack=self.stream_sub.no_ack,
                     )
                     if not stream_message:
                         continue
@@ -339,15 +382,11 @@ class _StreamHandlerMixin(LogicSubscriber):
 
             self.last_id = message_id.decode()
 
-            redis_incoming_msg = DefaultStreamMessage(
-                type="stream",
-                channel=stream_name.decode(),
-                message_ids=[message_id],
-                data=raw_message,
+            redis_incoming_msg = self._wrap_raw(
+                stream_name.decode(), message_id, raw_message, claim_meta
             )
-            _attach_claim_metadata(redis_incoming_msg, [claim_meta])
 
-            msg: RedisStreamMessage = await process_msg(  # type: ignore[assignment]
+            msg = await process_msg(
                 msg=redis_incoming_msg,
                 middlewares=(
                     m(redis_incoming_msg, context=context)
@@ -356,6 +395,7 @@ class _StreamHandlerMixin(LogicSubscriber):
                 parser=async_parser,
                 decoder=async_decoder,
             )
+            assert msg
             yield msg
 
     async def _xreadgroup(
@@ -427,17 +467,36 @@ class _StreamHandlerMixin(LogicSubscriber):
         raise ValueError(msg)
 
 
-class StreamSubscriber(_StreamHandlerMixin):
+class StreamSubscriber(_StreamHandlerMixin[DefaultStreamMessage, RedisStreamMessage]):
+    __slots__ = ()
+
     def __init__(
         self,
-        config: "RedisSubscriberConfig",
+        config: "RedisSubscriberConfig[DefaultStreamMessage, RedisStreamMessage]",
         specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[DefaultStreamMessage, RedisStreamMessage]",
     ) -> None:
-        parser = RedisStreamParser(config)
-        config.decoder = parser.decode_message
-        config.parser = parser.parse_message
+        self.parser = RedisStreamParser(config)
+        config.decoder = self.parser.decode_message
+        config.parser = self.parser.parse_message
         super().__init__(config, specification, calls)
+
+    @override
+    def _wrap_raw(
+        self,
+        channel: str,
+        message_id: bytes,
+        data: dict[bytes, bytes],
+        claim_meta: "ClaimMeta | None",
+    ) -> DefaultStreamMessage:
+        msg = DefaultStreamMessage(
+            type="stream",
+            channel=channel,
+            message_ids=[message_id],
+            data=data,
+        )
+        _attach_claim_metadata(msg, [claim_meta])
+        return msg
 
     async def _get_msgs(
         self,
@@ -450,28 +509,45 @@ class StreamSubscriber(_StreamHandlerMixin):
                 for entry in msgs:
                     message_id, raw_msg, claim_meta = self._parse_stream_entry(entry)
 
-                    msg = DefaultStreamMessage(
-                        type="stream",
-                        channel=stream_name.decode(),
-                        message_ids=[message_id],
-                        data=raw_msg,
+                    await self.consume_dispatcher.dispatch(
+                        self._wrap_raw(
+                            stream_name.decode(), message_id, raw_msg, claim_meta
+                        )
                     )
-                    _attach_claim_metadata(msg, [claim_meta])
-
-                    await self.consume_one(msg)
 
 
-class StreamBatchSubscriber(_StreamHandlerMixin):
+class StreamBatchSubscriber(
+    _StreamHandlerMixin[BatchStreamMessage, RedisBatchStreamMessage]
+):
+    __slots__ = ()
+
     def __init__(
         self,
-        config: "RedisSubscriberConfig",
+        config: "RedisSubscriberConfig[BatchStreamMessage, RedisBatchStreamMessage]",
         specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[BatchStreamMessage, RedisBatchStreamMessage]",
     ) -> None:
-        parser = RedisBatchStreamParser(config)
-        config.decoder = parser.decode_message
-        config.parser = parser.parse_message
+        self.parser = RedisBatchStreamParser(config)
+        config.decoder = self.parser.decode_message
+        config.parser = self.parser.parse_message
         super().__init__(config, specification, calls)
+
+    @override
+    def _wrap_raw(
+        self,
+        channel: str,
+        message_id: bytes,
+        data: dict[bytes, bytes],
+        claim_meta: "ClaimMeta | None",
+    ) -> BatchStreamMessage:
+        msg = BatchStreamMessage(
+            type="bstream",
+            channel=channel,
+            message_ids=[message_id],
+            data=[data],
+        )
+        _attach_claim_metadata(msg, [claim_meta])
+        return msg
 
     async def _get_msgs(
         self,
@@ -498,19 +574,7 @@ class StreamBatchSubscriber(_StreamHandlerMixin):
                 )
                 _attach_claim_metadata(msg, claim_metas)
 
-                await self.consume_one(msg)
-
-
-class StreamConcurrentSubscriber(
-    ConcurrentMixin["BrokerStreamMessage[Any]"],
-    StreamSubscriber,
-):
-    async def start(self) -> None:
-        await super().start()
-        self.start_consume_task()
-
-    async def consume_one(self, msg: "BrokerStreamMessage[Any]") -> None:
-        await self._put_msg(msg)
+                await self.consume_dispatcher.dispatch(msg)
 
 
 def _attach_claim_metadata(

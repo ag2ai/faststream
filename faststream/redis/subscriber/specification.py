@@ -18,6 +18,8 @@ if TYPE_CHECKING:
 class RedisSubscriberSpecification(
     SubscriberSpecification[RedisBrokerConfig, RedisSubscriberSpecificationConfig],
 ):
+    __slots__ = ()
+
     def get_schema(self) -> dict[str, SubscriberSpec]:
         payloads = self.get_payloads()
 
@@ -52,11 +54,13 @@ class RedisSubscriberSpecification(
 
 
 class ChannelSubscriberSpecification(RedisSubscriberSpecification):
+    __slots__ = ("channel",)
+
     def __init__(
         self,
         _outer_config: "RedisBrokerConfig",
         specification_config: "RedisSubscriberSpecificationConfig",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[Any, Any]",
         channel: PubSub,
     ) -> None:
         super().__init__(_outer_config, specification_config, calls)
@@ -77,11 +81,13 @@ class ChannelSubscriberSpecification(RedisSubscriberSpecification):
 
 
 class ListSubscriberSpecification(RedisSubscriberSpecification):
+    __slots__ = ("list_sub",)
+
     def __init__(
         self,
         _outer_config: "RedisBrokerConfig",
         specification_config: "RedisSubscriberSpecificationConfig",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[Any, Any]",
         list_sub: ListSub,
     ) -> None:
         super().__init__(_outer_config, specification_config, calls)
@@ -100,11 +106,13 @@ class ListSubscriberSpecification(RedisSubscriberSpecification):
 
 
 class StreamSubscriberSpecification(RedisSubscriberSpecification):
+    __slots__ = ("stream_sub",)
+
     def __init__(
         self,
         _outer_config: "RedisBrokerConfig",
         specification_config: "RedisSubscriberSpecificationConfig",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[Any, Any]",
         stream_sub: StreamSub,
     ) -> None:
         super().__init__(_outer_config, specification_config, calls)

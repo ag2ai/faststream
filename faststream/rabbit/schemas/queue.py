@@ -42,9 +42,9 @@ class RabbitQueue(NameRequired):
         "arguments",
         "auto_delete",
         "bind_arguments",
+        "declare",
         "durable",
         "exclusive",
-        "name",
         "robust",
         "routing_address",
         "timeout",
@@ -74,7 +74,7 @@ class RabbitQueue(NameRequired):
         )
 
     def __hash__(self) -> int:
-        """Supports hash to store real objects in declarer."""
+        """Return a hash based on declaration settings."""
 
         def _hash_dict(d: Any) -> Any:
             if isinstance(d, dict):

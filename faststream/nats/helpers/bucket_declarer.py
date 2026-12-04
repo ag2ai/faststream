@@ -11,6 +11,11 @@ if TYPE_CHECKING:
 
 
 class KVBucketDeclarer:
+    __slots__ = (
+        "__state",
+        "buckets",
+    )
+
     buckets: dict[str, "KeyValue"]
 
     def __init__(self) -> None:
@@ -23,6 +28,7 @@ class KVBucketDeclarer:
 
     def disconnect(self) -> None:
         self.__state = EmptyConnectionState()
+        self.buckets.clear()
 
     async def create_key_value(
         self,

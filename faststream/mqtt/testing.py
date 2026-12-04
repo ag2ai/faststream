@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from faststream._internal.basic_types import SendableMessage
     from faststream._internal.parser import CodecProto
     from faststream.mqtt.publisher.usecase import MQTTPublisher
-    from faststream.mqtt.subscriber.usecase import MQTTBaseSubscriber
+    from faststream.mqtt.subscriber.usecase import MQTTSubscriber
 
 __all__ = ("TestMQTTBroker",)
 
@@ -44,7 +44,7 @@ class _BlockingSubscription:
     async def start(self) -> None:
         pass
 
-    async def stop(self) -> None:
+    async def stop(self, blocking: bool = True) -> None:
         pass
 
     def __aiter__(self) -> "_BlockingSubscription":
@@ -64,7 +64,10 @@ def _broker_version(broker: MQTTBroker) -> MQTTVersion:
     return getattr(broker.config.broker_config, "version", "5.0")
 
 
-class TestMQTTBroker(TestBroker[MQTTBroker, EnterType]):
+class TestMQTTBroker(
+    TestBroker[MQTTBroker, EnterType],
+    broker=MQTTBroker,
+):
     """In-memory test double for MQTTBroker.
 
     Routes published messages to matching subscribers without a real
@@ -113,10 +116,10 @@ class TestMQTTBroker(TestBroker[MQTTBroker, EnterType]):
         self,
         broker: MQTTBroker,
         publisher: "MQTTPublisher",
-    ) -> tuple["MQTTBaseSubscriber", bool]:
-        sub: MQTTBaseSubscriber | None = None
+    ) -> tuple["MQTTSubscriber", bool]:
+        sub: MQTTSubscriber | None = None
         for handler in (s for b in self.brokers for s in b.subscribers):
-            handler = cast("MQTTBaseSubscriber", handler)
+            handler = cast("MQTTSubscriber", handler)
             if mqtt_topic_matches(handler.topic, publisher.topic):
                 sub = handler
                 break
@@ -137,7 +140,7 @@ class TestMQTTBroker(TestBroker[MQTTBroker, EnterType]):
         # Ensure all pre-existing subscribers use the version-correct parser
         # (preserving each subscriber's own path_regex) before patch_broker_calls
         # builds the fastdepends model.
-        for sub in cast("list[MQTTBaseSubscriber]", broker.subscribers):
+        for sub in cast("list[MQTTSubscriber]", broker.subscribers):
             parser = sub._build_parser()
             sub._parser = parser.parse_message
             sub._decoder = parser.decode_message
@@ -149,6 +152,7 @@ class TestMQTTBroker(TestBroker[MQTTBroker, EnterType]):
         with change_producer(broker.config.broker_config, fake_producer):
             yield
 
+    @override
     async def _fake_connect(  # type: ignore[override]
         self,
         broker: MQTTBroker,
@@ -186,10 +190,8 @@ class FakeProducer(ZmqttBaseProducer):
         self.codec = broker.config.broker_codec or DefaultCodec()
 
     @property
-    def subscribers(self) -> Iterable["MQTTBaseSubscriber"]:
-        return (
-            cast("MQTTBaseSubscriber", s) for b in self.brokers for s in b.subscribers
-        )
+    def subscribers(self) -> Iterable["MQTTSubscriber"]:
+        return (cast("MQTTSubscriber", s) for b in self.brokers for s in b.subscribers)
 
     @property
     def _version(self) -> MQTTVersion:

@@ -15,8 +15,25 @@ def broker_queue(config: "RabbitBrokerConfig", queue: "RabbitQueue") -> "RabbitQ
     return queue.add_prefix(config.prefix)
 
 
-def broker_exchange(
+def broker_queue_routing_key(
     config: "RabbitBrokerConfig",
+    queue: "RabbitQueue",
+) -> str:
+    """Return the compiled queue routing key with a literal Router prefix."""
+    # Routing has always treated the prefix literally, unlike queue bindings (PR #3109).
+    return f"{config.prefix}{queue.routing()}"
+
+
+def broker_queue_routing_template(
+    config: "RabbitBrokerConfig",
+    queue: "RabbitQueue",
+) -> str:
+    """Return the queue routing template with a literal Router prefix."""
+    return f"{config.prefix}{queue.routing_template()}"
+
+
+def broker_exchange(
+    config: "RabbitBrokerConfig",  # ruff: ignore[unused-function-argument]
     exchange: "RabbitExchange",
 ) -> "RabbitExchange":
     """Return the exchange as it reaches the broker; the Router prefix never applies."""
@@ -33,6 +50,6 @@ def broker_routing_key(config: "RabbitBrokerConfig", routing_address: "Address")
     return f"{config.prefix}{routing_key}"
 
 
-def as_declared(config: "RabbitBrokerConfig", address: T) -> T:
+def as_declared(config: "RabbitBrokerConfig", address: T) -> T:  # ruff: ignore[unused-function-argument]
     """Return an address as the endpoint declared it, without the Router prefix."""
     return address

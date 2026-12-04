@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 class RabbitSubscriberSpecification(
     SubscriberSpecification[RabbitBrokerConfig, RabbitSubscriberSpecificationConfig],
 ):
+    __slots__ = ()
+
     @property
     def queue(self) -> "RabbitQueue":
         return broker_queue(self._outer_config, self.config.queue)

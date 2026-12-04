@@ -29,11 +29,13 @@ T_BrokerConfig = TypeVar313("T_BrokerConfig", bound=BrokerConfig, default=Broker
 class SubscriberSpecification(
     EndpointSpecification[T_BrokerConfig, T_SpecificationConfig],
 ):
+    __slots__ = ("calls",)
+
     def __init__(
         self,
         _outer_config: "T_BrokerConfig",
         specification_config: "T_SpecificationConfig",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[Any, Any]",
     ) -> None:
         super().__init__(_outer_config, specification_config)
         self.calls = calls

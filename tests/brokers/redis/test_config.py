@@ -1,16 +1,19 @@
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from redis.asyncio import BlockingConnectionPool
 
 from faststream import AckPolicy
 from faststream._internal.constants import EMPTY
 from faststream.redis import ListSub, PubSub, RedisBroker, RedisRouter, StreamSub
+from faststream.redis.configs import RedisConnectionState
 from faststream.redis.subscriber.config import RedisSubscriberConfig
 
 
 @pytest.mark.redis()
 def test_channel_sub() -> None:
-    config = RedisSubscriberConfig(
+    config = RedisSubscriberConfig[Any, Any](
         _outer_config=MagicMock(),
         channel_sub=PubSub("test_channel"),
     )
@@ -19,7 +22,7 @@ def test_channel_sub() -> None:
 
 @pytest.mark.redis()
 def test_list_sub() -> None:
-    config = RedisSubscriberConfig(
+    config = RedisSubscriberConfig[Any, Any](
         _outer_config=MagicMock(),
         list_sub=ListSub("test_list"),
     )
@@ -28,7 +31,7 @@ def test_list_sub() -> None:
 
 @pytest.mark.redis()
 def test_stream_sub() -> None:
-    config = RedisSubscriberConfig(
+    config = RedisSubscriberConfig[Any, Any](
         _outer_config=MagicMock(),
         stream_sub=StreamSub("test_stream"),
     )
@@ -37,7 +40,7 @@ def test_stream_sub() -> None:
 
 @pytest.mark.redis()
 def test_stream_with_group() -> None:
-    config = RedisSubscriberConfig(
+    config = RedisSubscriberConfig[Any, Any](
         _outer_config=MagicMock(ack_policy=EMPTY),
         stream_sub=StreamSub(
             "test_stream",
@@ -54,7 +57,7 @@ def test_stream_sub_with_no_ack_group() -> None:
         RuntimeWarning,
         match="`no_ack` is not supported by consumer group with last_id other than `>`",
     ):
-        config = RedisSubscriberConfig(
+        config = RedisSubscriberConfig[Any, Any](
             _outer_config=MagicMock(),
             stream_sub=StreamSub(
                 "test_stream",
@@ -69,7 +72,7 @@ def test_stream_sub_with_no_ack_group() -> None:
 
 @pytest.mark.redis()
 def test_stream_with_group_and_min_idle_time() -> None:
-    config = RedisSubscriberConfig(
+    config = RedisSubscriberConfig[Any, Any](
         _outer_config=MagicMock(ack_policy=EMPTY),
         stream_sub=StreamSub(
             "test_stream",
@@ -108,6 +111,7 @@ def test_router_ack_policy() -> None:
     assert sub.ack_policy is AckPolicy.ACK
 
 
+@pytest.mark.redis()
 @pytest.mark.rabbit()
 def test_broker_ack_policy_without_router() -> None:
     broker = RedisBroker(ack_policy=AckPolicy.ACK)
@@ -158,3 +162,19 @@ def test_sub_overrides_broker_and_router() -> None:
         ack_policy=AckPolicy.ACK_FIRST,
     )
     assert sub.ack_policy is AckPolicy.ACK_FIRST
+
+
+@pytest.mark.redis()
+@pytest.mark.asyncio()
+async def test_connection_pool_class() -> None:
+    broker = RedisBroker(max_connections=2, connection_pool_class=BlockingConnectionPool)
+    connection = broker.config.broker_config.connection
+    assert isinstance(connection, RedisConnectionState)
+
+    client = await connection.connect()
+    try:
+        pool = client.connection_pool
+        assert isinstance(pool, BlockingConnectionPool)
+        assert pool.max_connections == 2
+    finally:
+        await connection.disconnect()

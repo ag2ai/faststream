@@ -2,7 +2,7 @@ import logging
 from abc import abstractmethod
 from collections.abc import Sequence
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any, Optional, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, cast
 
 import anyio
 from typing_extensions import override
@@ -11,10 +11,8 @@ from faststream._internal.endpoint.subscriber import (
     SubscriberSpecification,
     SubscriberUsecase,
 )
-from faststream._internal.endpoint.subscriber.mixins import ConcurrentMixin, TasksMixin
-from faststream.redis.message import (
-    UnifyRedisDict,
-)
+from faststream._internal.types import StreamMsgType
+from faststream.redis.message import BaseRedisMsgType
 from faststream.redis.publisher.fake import RedisFakePublisher
 
 if TYPE_CHECKING:
@@ -38,16 +36,21 @@ Offset: TypeAlias = bytes
 CONSUME_ERROR_BACKOFF_SECONDS = 5
 
 
-class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
+class LogicSubscriber(
+    SubscriberUsecase[BaseRedisMsgType, StreamMsgType],
+    Generic[BaseRedisMsgType, StreamMsgType],
+):
     """A class to represent a Redis handler."""
+
+    __slots__ = ("config",)
 
     _outer_config: "RedisBrokerConfig"
 
     def __init__(
         self,
-        config: "RedisSubscriberConfig",
+        config: "RedisSubscriberConfig[BaseRedisMsgType, StreamMsgType]",
         specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[BaseRedisMsgType, StreamMsgType]",
     ) -> None:
         super().__init__(config, specification, calls)
         self.config = config
@@ -58,7 +61,7 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
 
     def _make_response_publisher(
         self,
-        message: "BrokerStreamMessage[UnifyRedisDict]",
+        message: StreamMsgType,
     ) -> Sequence["PublisherProto"]:
         return (
             RedisFakePublisher(
@@ -80,7 +83,9 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
         start_signal = anyio.Event()
 
         if self.calls:
-            self.add_task(self._consume, args, {"start_signal": start_signal})
+            self.tasks_supervisor.add_task(
+                self._consume, args, {"start_signal": start_signal}
+            )
 
             with anyio.fail_after(3.0):
                 await start_signal.wait()
@@ -89,28 +94,17 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
             start_signal.set()
 
     async def _consume(self, *args: Any, start_signal: anyio.Event) -> None:
-        connected = True
-
         while self.running:
             try:
                 await self._get_msgs(*args)
 
-            except Exception as e:  # noqa: PERF203
+            except Exception as e:  # ruff: ignore[try-except-in-loop]
                 self._log(
                     log_level=logging.ERROR,
                     message="Message fetch error",
                     exc_info=e,
                 )
-
-                if connected:
-                    connected = False
-
                 await anyio.sleep(CONSUME_ERROR_BACKOFF_SECONDS)
-
-            else:
-                if not connected:
-                    connected = True
-
             finally:
                 if not start_signal.is_set():
                     with suppress(Exception):
@@ -129,27 +123,3 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
             "channel": channel,
             "message_id": getattr(message, "message_id", ""),
         }
-
-    async def consume_one(self, msg: Any) -> None:
-        await self.consume(msg)
-
-
-class ConcurrentSubscriber(
-    ConcurrentMixin["BrokerStreamMessage[Any]"],
-    LogicSubscriber,
-):
-    def __init__(
-        self,
-        config: "RedisSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[Any]",
-        max_workers: int,
-    ) -> None:
-        super().__init__(config, specification, calls, max_workers=max_workers)
-
-    async def start(self) -> None:
-        await super().start()
-        self.start_consume_task()
-
-    async def consume_one(self, msg: "BrokerStreamMessage[Any]") -> None:
-        await self._put_msg(msg)

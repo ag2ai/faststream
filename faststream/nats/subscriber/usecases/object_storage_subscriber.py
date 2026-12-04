@@ -7,7 +7,6 @@ from nats.errors import TimeoutError
 from nats.js.api import ObjectInfo
 from typing_extensions import override
 
-from faststream._internal.endpoint.subscriber.mixins import TasksMixin
 from faststream._internal.endpoint.utils import process_msg
 from faststream.nats.parser import (
     ObjParser,
@@ -34,9 +33,10 @@ OBJECT_STORAGE_CONTEXT_KEY = "__object_storage"
 
 
 class ObjStoreWatchSubscriber(
-    TasksMixin,
     LogicSubscriber[ObjectInfo],
 ):
+    __slots__ = ("bucket", "obj_watch", "obj_watch_conn")
+
     subscription: Optional["UnsubscribeAdapter[ObjectStore.ObjectWatcher]"]
     _fetch_sub: UnsubscribeAdapter["ObjectStore.ObjectWatcher"] | None
 
@@ -82,12 +82,12 @@ class ObjStoreWatchSubscriber(
         msg = None
         sleep_interval = timeout / 10
         with anyio.move_on_after(timeout):
-            while (  # noqa: ASYNC110
+            while (  # ruff: ignore[async-busy-wait]
                 msg := await fetch_sub.obj.updates(timeout)  # type: ignore[no-untyped-call]
             ) is None:
                 await anyio.sleep(sleep_interval)
 
-        context = self._outer_config.fd_config.context
+        context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
         return cast(
@@ -126,13 +126,13 @@ class ObjStoreWatchSubscriber(
         timeout = 5
         sleep_interval = timeout / 10
 
-        context = self._outer_config.fd_config.context
+        context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
         while True:
             msg = None
             with anyio.move_on_after(timeout):
-                while (  # noqa: ASYNC110
+                while (  # ruff: ignore[async-busy-wait]
                     msg := await fetch_sub.obj.updates(timeout)  # type: ignore[no-untyped-call]
                 ) is None:
                     await anyio.sleep(sleep_interval)
@@ -162,7 +162,7 @@ class ObjStoreWatchSubscriber(
             declare=self.obj_watch.declare,
         )
 
-        self.add_task(self.__consume_watch)
+        self.tasks_supervisor.add_task(self.__consume_watch)
 
     async def __consume_watch(self) -> None:
         # Should be created inside task to avoid nats-py lock
@@ -174,7 +174,7 @@ class ObjStoreWatchSubscriber(
 
         self.subscription = UnsubscribeAdapter["ObjectStore.ObjectWatcher"](obj_watch)
 
-        context = self._outer_config.fd_config.context
+        context = self._outer_config.context
 
         while self.running:
             with suppress(TimeoutError):
@@ -185,8 +185,9 @@ class ObjStoreWatchSubscriber(
 
                 if message:
                     with context.scope(OBJECT_STORAGE_CONTEXT_KEY, self.bucket):
-                        await self.consume(message)
+                        await self.consume_dispatcher.dispatch(message)
 
+    @override
     def _make_response_publisher(
         self,
         message: "StreamMessage[ObjectInfo]",

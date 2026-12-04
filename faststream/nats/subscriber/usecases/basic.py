@@ -6,6 +6,8 @@ from typing import (
     Optional,
 )
 
+from typing_extensions import override
+
 from faststream._internal.endpoint.subscriber.usecase import SubscriberUsecase
 from faststream._internal.types import MsgType
 from faststream._internal.utils.path import Address
@@ -29,6 +31,8 @@ if TYPE_CHECKING:
 
 class LogicSubscriber(SubscriberUsecase[MsgType]):
     """Basic class for all NATS Subscriber types (KeyValue, ObjectStorage, Core & JetStream)."""
+
+    __slots__ = ("_fetch_sub", "_subject", "config", "extra_options", "subscription")
 
     subscription: Unsubscriptable | None
     _fetch_sub: Unsubscriptable | None
@@ -79,10 +83,9 @@ class LogicSubscriber(SubscriberUsecase[MsgType]):
 
         self._post_start()
 
-    async def stop(self) -> None:
+    @override
+    async def _close_transport(self) -> None:
         """Clean up handler subscription, cancel consume task in graceful mode."""
-        await super().stop()
-
         if self.subscription is not None:
             await self.subscription.unsubscribe()
             self.subscription = None
@@ -119,6 +122,8 @@ class LogicSubscriber(SubscriberUsecase[MsgType]):
 
 class DefaultSubscriber(LogicSubscriber[MsgType]):
     """Basic class for Core & JetStream Subscribers."""
+
+    __slots__ = ()
 
     def _make_response_publisher(
         self,

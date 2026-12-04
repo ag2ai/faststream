@@ -19,11 +19,9 @@ from faststream.nats.opentelemetry import NatsTelemetryMiddleware
 from faststream.nats.prometheus import NatsPrometheusMiddleware
 from faststream.nats.publisher.usecase import LogicPublisher
 from faststream.nats.schemas import ObjWatch, PullSub
-from faststream.nats.subscriber.usecases import (
+from faststream.nats.subscriber import (
     BatchPullStreamSubscriber,
-    ConcurrentCoreSubscriber,
     ConcurrentPullStreamSubscriber,
-    ConcurrentPushStreamSubscriber,
     CoreSubscriber,
     KeyValueWatchSubscriber,
     ObjStoreWatchSubscriber,
@@ -65,11 +63,11 @@ NatsBroker(decoder=custom_decoder)
 
 
 def sync_parser(msg: Msg) -> NatsMessage:
-    return ""  # type: ignore[return-value]
+    raise NotImplementedError
 
 
 async def async_parser(msg: Msg) -> NatsMessage:
-    return ""  # type: ignore[return-value]
+    raise NotImplementedError
 
 
 async def custom_parser(
@@ -452,6 +450,10 @@ async def check_object_store_watch_subscriber_message_type(
         assert_type(msg, NatsObjMessage)
 
 
+def fake_bool() -> bool:
+    return True
+
+
 def check_subscriber_instance_type(
     broker: NatsBroker | FastAPIRouter | NatsRouter,
 ) -> None:
@@ -466,22 +468,45 @@ def check_subscriber_instance_type(
         stream="stream",
         pull_sub=PullSub(batch=True),
     )
-    assert_type(sub3, BatchPullStreamSubscriber | PullStreamSubscriber)
+    assert_type(sub3, BatchPullStreamSubscriber)
+
+    sub3_plain = broker.subscriber("test", stream="stream", pull_sub=PullSub())
+    assert_type(sub3_plain, PullStreamSubscriber)
+
+    sub3_unknown = broker.subscriber(
+        "test",
+        stream="stream",
+        pull_sub=PullSub(batch=fake_bool()),
+    )
+    assert_type(sub3_unknown, BatchPullStreamSubscriber | PullStreamSubscriber)
 
     sub4 = broker.subscriber("test", stream="stream", pull_sub=True, max_workers=2)
     assert_type(sub4, ConcurrentPullStreamSubscriber)
+
+    sub4_plain = broker.subscriber(
+        "test", stream="stream", pull_sub=PullSub(), max_workers=2
+    )
+    assert_type(sub4_plain, ConcurrentPullStreamSubscriber)
+
+    sub4_single = broker.subscriber("test", stream="stream", pull_sub=True, max_workers=1)
+    assert_type(sub4_single, PullStreamSubscriber)
+
+    sub4_plain_single = broker.subscriber(
+        "test", stream="stream", pull_sub=PullSub(), max_workers=1
+    )
+    assert_type(sub4_plain_single, PullStreamSubscriber)
 
     sub5 = broker.subscriber("test", stream="stream", pull_sub=True)
     assert_type(sub5, PullStreamSubscriber)
 
     sub6 = broker.subscriber("test", stream="stream", max_workers=2)
-    assert_type(sub6, ConcurrentPushStreamSubscriber)
+    assert_type(sub6, PushStreamSubscriber)
 
     sub7 = broker.subscriber("test", stream="stream")
     assert_type(sub7, PushStreamSubscriber)
 
     sub8 = broker.subscriber("test", max_workers=2)
-    assert_type(sub8, ConcurrentCoreSubscriber)
+    assert_type(sub8, CoreSubscriber)
 
     sub9 = broker.subscriber("test")
     assert_type(sub9, CoreSubscriber)
@@ -501,3 +526,9 @@ NatsBroker().include_routers(NatsRouter())
 NatsRouter(routers=[NatsRouter()])
 NatsRouter().include_router(NatsRouter())
 NatsRouter().include_routers(NatsRouter())
+
+FastAPIRouter().include_router(NatsRouter())
+
+
+@NatsBroker().subscriber("test", stream="stream", pull_sub=PullSub(batch=True))
+async def handle_pull_batch() -> None: ...

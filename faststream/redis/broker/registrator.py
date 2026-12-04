@@ -1,5 +1,5 @@
-from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Any, Optional, Union, cast
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, Literal, Optional, Union, cast
 
 from typing_extensions import overload, override
 
@@ -10,11 +10,12 @@ from faststream.middlewares import AckPolicy
 from faststream.redis.configs import RedisBrokerConfig
 from faststream.redis.message import UnifyRedisDict
 from faststream.redis.publisher.factory import create_publisher
-from faststream.redis.subscriber.factory import create_subscriber
+from faststream.redis.subscriber.factory import SubscriberType, create_subscriber
 
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
 
+    from faststream._internal.endpoint.subscriber import SubscriberUsecase
     from faststream._internal.parser import CodecProto
     from faststream._internal.types import (
         BrokerMiddleware,
@@ -30,14 +31,10 @@ if TYPE_CHECKING:
     )
     from faststream.redis.schemas import ListSub, PubSub, StreamSub
     from faststream.redis.subscriber.usecases import (
-        ChannelConcurrentSubscriber,
         ChannelSubscriber,
         ListBatchSubscriber,
-        ListConcurrentSubscriber,
         ListSubscriber,
-        LogicSubscriber,
         StreamBatchSubscriber,
-        StreamConcurrentSubscriber,
         StreamSubscriber,
     )
 
@@ -48,195 +45,12 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
     @overload  # type: ignore[override]
     def subscriber(
         self,
-        channel: Union["PubSub", str] = ...,
+        channel: Union["PubSub", str],
         *,
         list: None = None,
         stream: None = None,
         # broker arguments
-        dependencies: Iterable["Dependant"] = (),
-        parser: Optional["CustomCallable"] = None,
-        decoder: Optional["CustomCallable"] = None,
-        codec: Optional["CodecProto"] = None,
-        ack_policy: AckPolicy = EMPTY,
-        no_reply: bool = False,
-        message_format: type["MessageFormat"] | None = None,
-        persistent: bool = True,
-        # AsyncAPI information
-        title: str | None = None,
-        description: str | None = None,
-        include_in_schema: bool = True,
-        max_workers: None = None,
-    ) -> "ChannelSubscriber": ...
-
-    @overload
-    def subscriber(
-        self,
-        channel: Union["PubSub", str] = ...,
-        *,
-        list: None = None,
-        stream: None = None,
-        # broker arguments
-        dependencies: Iterable["Dependant"] = (),
-        parser: Optional["CustomCallable"] = None,
-        decoder: Optional["CustomCallable"] = None,
-        codec: Optional["CodecProto"] = None,
-        ack_policy: AckPolicy = EMPTY,
-        no_reply: bool = False,
-        message_format: type["MessageFormat"] | None = None,
-        persistent: bool = True,
-        # AsyncAPI information
-        title: str | None = None,
-        description: str | None = None,
-        include_in_schema: bool = True,
-        max_workers: int = ...,
-    ) -> "ChannelConcurrentSubscriber": ...
-
-    @overload
-    def subscriber(
-        self,
-        channel: None = None,
-        *,
-        list: str = ...,
-        stream: None = None,
-        # broker arguments
-        dependencies: Iterable["Dependant"] = (),
-        parser: Optional["CustomCallable"] = None,
-        decoder: Optional["CustomCallable"] = None,
-        codec: Optional["CodecProto"] = None,
-        ack_policy: AckPolicy = EMPTY,
-        no_reply: bool = False,
-        message_format: type["MessageFormat"] | None = None,
-        # AsyncAPI information
-        title: str | None = None,
-        description: str | None = None,
-        include_in_schema: bool = True,
-        max_workers: None = None,
-    ) -> "ListSubscriber": ...
-
-    @overload
-    def subscriber(
-        self,
-        channel: None = None,
-        *,
-        list: Union["ListSub", str] = ...,
-        stream: None = None,
-        # broker arguments
-        dependencies: Iterable["Dependant"] = (),
-        parser: Optional["CustomCallable"] = None,
-        decoder: Optional["CustomCallable"] = None,
-        codec: Optional["CodecProto"] = None,
-        ack_policy: AckPolicy = EMPTY,
-        no_reply: bool = False,
-        message_format: type["MessageFormat"] | None = None,
-        persistent: bool = True,
-        # AsyncAPI information
-        title: str | None = None,
-        description: str | None = None,
-        include_in_schema: bool = True,
-        max_workers: None = None,
-    ) -> Union["ListSubscriber", "ListBatchSubscriber"]: ...
-
-    @overload
-    def subscriber(
-        self,
-        channel: None = None,
-        *,
-        list: Union["ListSub", str] = ...,
-        stream: None = None,
-        # broker arguments
-        dependencies: Iterable["Dependant"] = (),
-        parser: Optional["CustomCallable"] = None,
-        decoder: Optional["CustomCallable"] = None,
-        codec: Optional["CodecProto"] = None,
-        ack_policy: AckPolicy = EMPTY,
-        no_reply: bool = False,
-        message_format: type["MessageFormat"] | None = None,
-        persistent: bool = True,
-        # AsyncAPI information
-        title: str | None = None,
-        description: str | None = None,
-        include_in_schema: bool = True,
-        max_workers: int = ...,
-    ) -> "ListConcurrentSubscriber": ...
-
-    @overload
-    def subscriber(
-        self,
-        channel: None = None,
-        *,
-        list: None = None,
-        stream: str = ...,
-        # broker arguments
-        dependencies: Iterable["Dependant"] = (),
-        parser: Optional["CustomCallable"] = None,
-        decoder: Optional["CustomCallable"] = None,
-        codec: Optional["CodecProto"] = None,
-        ack_policy: AckPolicy = EMPTY,
-        no_reply: bool = False,
-        message_format: type["MessageFormat"] | None = None,
-        persistent: bool = True,
-        # AsyncAPI information
-        title: str | None = None,
-        description: str | None = None,
-        include_in_schema: bool = True,
-        max_workers: None = None,
-    ) -> "StreamSubscriber": ...
-
-    @overload
-    def subscriber(
-        self,
-        channel: None = None,
-        *,
-        list: None = None,
-        stream: Union["StreamSub", str] = ...,
-        # broker arguments
-        dependencies: Iterable["Dependant"] = (),
-        parser: Optional["CustomCallable"] = None,
-        decoder: Optional["CustomCallable"] = None,
-        codec: Optional["CodecProto"] = None,
-        ack_policy: AckPolicy = EMPTY,
-        no_reply: bool = False,
-        message_format: type["MessageFormat"] | None = None,
-        persistent: bool = True,
-        # AsyncAPI information
-        title: str | None = None,
-        description: str | None = None,
-        include_in_schema: bool = True,
-        max_workers: None = None,
-    ) -> Union["StreamSubscriber", "StreamBatchSubscriber"]: ...
-
-    @overload
-    def subscriber(
-        self,
-        channel: None = None,
-        *,
-        list: None = None,
-        stream: Union["StreamSub", str] = ...,
-        # broker arguments
-        dependencies: Iterable["Dependant"] = (),
-        parser: Optional["CustomCallable"] = None,
-        decoder: Optional["CustomCallable"] = None,
-        codec: Optional["CodecProto"] = None,
-        ack_policy: AckPolicy = EMPTY,
-        no_reply: bool = False,
-        message_format: type["MessageFormat"] | None = None,
-        persistent: bool = True,
-        # AsyncAPI information
-        title: str | None = None,
-        description: str | None = None,
-        include_in_schema: bool = True,
-        max_workers: int = ...,
-    ) -> "StreamConcurrentSubscriber": ...
-
-    @overload
-    def subscriber(
-        self,
-        channel: Union["PubSub", str, None] = None,
-        *,
-        list: Union["ListSub", str, None] = None,
-        stream: Union["StreamSub", str, None] = None,
-        # broker arguments
-        dependencies: Iterable["Dependant"] = (),
+        dependencies: Sequence["Dependant"] = (),
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         codec: Optional["CodecProto"] = None,
@@ -249,7 +63,216 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
-    ) -> "LogicSubscriber": ...
+    ) -> "ChannelSubscriber": ...
+
+    @overload
+    def subscriber(
+        self,
+        channel: None = None,
+        *,
+        list: Union[str, "ListSub[Literal[False]]"],
+        stream: None = None,
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> "ListSubscriber": ...
+
+    @overload
+    def subscriber(
+        self,
+        channel: None = None,
+        *,
+        list: "ListSub[Literal[True]]",
+        stream: None = None,
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> "ListBatchSubscriber": ...
+
+    @overload
+    def subscriber(
+        self,
+        channel: None = None,
+        *,
+        list: Union["ListSub", str],
+        stream: None = None,
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> Union["ListSubscriber", "ListBatchSubscriber"]: ...
+
+    @overload
+    def subscriber(
+        self,
+        channel: None = None,
+        *,
+        list: None = None,
+        stream: Union[str, "StreamSub[Literal[False]]"],
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> "StreamSubscriber": ...
+
+    @overload
+    def subscriber(
+        self,
+        channel: None = None,
+        *,
+        list: None = None,
+        stream: "StreamSub[Literal[True]]",
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> "StreamBatchSubscriber": ...
+
+    @overload
+    def subscriber(
+        self,
+        channel: None = None,
+        *,
+        list: None = None,
+        stream: Union["StreamSub", str],
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> Union["StreamSubscriber", "StreamBatchSubscriber"]: ...
+
+    # Destinations known only at runtime. Each form still names one of them:
+    # a call without any raises `SetupError`, so no overload accepts it.
+    @overload
+    def subscriber(
+        self,
+        channel: Union["PubSub", str, None],
+        *,
+        list: Union["ListSub", str, None] = None,
+        stream: Union["StreamSub", str, None] = None,
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> SubscriberType: ...
+
+    @overload
+    def subscriber(
+        self,
+        channel: None = None,
+        *,
+        list: Union["ListSub", str, None],
+        stream: Union["StreamSub", str, None] = None,
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> SubscriberType: ...
+
+    @overload
+    def subscriber(
+        self,
+        channel: None = None,
+        *,
+        list: None = None,
+        stream: Union["StreamSub", str, None],
+        # broker arguments
+        dependencies: Sequence["Dependant"] = (),
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        codec: Optional["CodecProto"] = None,
+        ack_policy: AckPolicy = EMPTY,
+        no_reply: bool = False,
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        include_in_schema: bool = True,
+        max_workers: int | None = None,
+    ) -> SubscriberType: ...
 
     @override
     def subscriber(
@@ -259,7 +282,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         list: Union["ListSub", str, None] = None,
         stream: Union["StreamSub", str, None] = None,
         # broker arguments
-        dependencies: Iterable["Dependant"] = (),
+        dependencies: Sequence["Dependant"] = (),
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         codec: Optional["CodecProto"] = None,
@@ -272,7 +295,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
-    ) -> "LogicSubscriber":
+    ) -> SubscriberType:
         """Subscribe a handler to a RabbitMQ queue.
 
         Args:
@@ -311,7 +334,14 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
             include_in_schema=include_in_schema,
         )
 
-        super().subscriber(subscriber, persistent=persistent)
+        # TODO: when subscribers across all brokers are typed, change signature of base `Registrator`
+        # to accept concrete subscriber type instead of its generic params and account for their non-covariance
+        # (UnifyRedisDict is wrong but left for compatibility)
+        # so when `RedisRegistrator(Registrator[..., SubscriberType])` is used, this cast will be removed
+        super().subscriber(
+            cast("SubscriberUsecase[UnifyRedisDict, Any]", subscriber),
+            persistent=persistent,
+        )
 
         return subscriber.add_call(
             parser_=parser or self._parser,
@@ -326,7 +356,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         channel: None = None,
         *,
         list: None = None,
-        stream: Union["StreamSub", str] = ...,
+        stream: Union["StreamSub", str],
         headers: dict[str, Any] | None = None,
         reply_to: str = "",
         message_format: type["MessageFormat"] | None = None,
@@ -343,7 +373,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         self,
         channel: None = None,
         *,
-        list: str = ...,
+        list: Union[str, "ListSub[Literal[False]]"],
         stream: None = None,
         headers: dict[str, Any] | None = None,
         reply_to: str = "",
@@ -361,7 +391,25 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         self,
         channel: None = None,
         *,
-        list: Union["ListSub", str] = ...,
+        list: "ListSub[Literal[True]]",
+        stream: None = None,
+        headers: dict[str, Any] | None = None,
+        reply_to: str = "",
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        schema: Any | None = None,
+        include_in_schema: bool = True,
+    ) -> "ListBatchPublisher": ...
+
+    @overload
+    def publisher(
+        self,
+        channel: None = None,
+        *,
+        list: Union["ListSub", str],
         stream: None = None,
         headers: dict[str, Any] | None = None,
         reply_to: str = "",
@@ -377,7 +425,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
     @overload
     def publisher(
         self,
-        channel: Union["PubSub", str] = ...,
+        channel: Union["PubSub", str],
         *,
         list: None = None,
         stream: None = None,
@@ -392,13 +440,51 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         include_in_schema: bool = True,
     ) -> "ChannelPublisher": ...
 
+    # Destinations known only at runtime. Each form still names one of them:
+    # a call without any raises `SetupError`, so no overload accepts it.
     @overload
     def publisher(
         self,
-        channel: Union["PubSub", str, None] = None,
+        channel: Union["PubSub", str, None],
         *,
         list: Union["ListSub", str, None] = None,
         stream: Union["StreamSub", str, None] = None,
+        headers: dict[str, Any] | None = None,
+        reply_to: str = "",
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        schema: Any | None = None,
+        include_in_schema: bool = True,
+    ) -> "LogicPublisher": ...
+
+    @overload
+    def publisher(
+        self,
+        channel: None = None,
+        *,
+        list: Union["ListSub", str, None],
+        stream: Union["StreamSub", str, None] = None,
+        headers: dict[str, Any] | None = None,
+        reply_to: str = "",
+        message_format: type["MessageFormat"] | None = None,
+        persistent: bool = True,
+        # AsyncAPI information
+        title: str | None = None,
+        description: str | None = None,
+        schema: Any | None = None,
+        include_in_schema: bool = True,
+    ) -> "LogicPublisher": ...
+
+    @overload
+    def publisher(
+        self,
+        channel: None = None,
+        *,
+        list: None = None,
+        stream: Union["StreamSub", str, None],
         headers: dict[str, Any] | None = None,
         reply_to: str = "",
         message_format: type["MessageFormat"] | None = None,
@@ -473,7 +559,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         router: "RedisRegistrator",  # type: ignore[override]
         *,
         prefix: str = "",
-        dependencies: Iterable["Dependant"] = (),
+        dependencies: Sequence["Dependant"] = (),
         middlewares: Sequence["BrokerMiddleware[Any, Any]"] = (),
         include_in_schema: bool | None = None,
     ) -> None:

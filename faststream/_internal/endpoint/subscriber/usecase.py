@@ -1,6 +1,7 @@
+import asyncio
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
-from contextlib import AbstractContextManager, AsyncExitStack
+from contextlib import AbstractContextManager, AsyncExitStack, ExitStack, nullcontext
 from itertools import chain
 from types import TracebackType
 from typing import (
@@ -12,19 +13,25 @@ from typing import (
     Union,
     cast,
 )
+from weakref import ref
 
 from typing_extensions import Self, overload, override
 
+from faststream._internal.endpoint.subscriber.hints import (
+    check_context_annotations,
+)
 from faststream._internal.endpoint.usecase import Endpoint
 from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.parser import BatchCodecProto
 from faststream._internal.types import (
-    AsyncCallable,
+    Decoder,
     MsgType,
     P_HandlerParams,
+    Parser,
+    StreamMsgType,
     T_HandlerReturn,
 )
-from faststream._internal.utils.functions import FakeContext, to_async
+from faststream._internal.utils.functions import to_async
 from faststream.exceptions import StopConsume, SubscriberNotFound
 from faststream.middlewares import AcknowledgementMiddleware
 from faststream.middlewares.logging import CriticalLogMiddleware
@@ -34,6 +41,12 @@ from .call_item import (
     CallsCollection,
     HandlerItem,
 )
+from .dispatcher import (
+    ConcurrentDispatcher,
+    ConsumeDispatcherProto,
+    DirectDispatcher,
+)
+from .supervisor import TasksSupervisor
 from .utils import MultiLock, default_filter
 
 if TYPE_CHECKING:
@@ -50,7 +63,6 @@ if TYPE_CHECKING:
         CustomCallable,
         Filter,
     )
-    from faststream.message import StreamMessage
     from faststream.middlewares import BaseMiddleware
     from faststream.response import Response
     from faststream.specification.schema import SubscriberSpec
@@ -61,22 +73,38 @@ if TYPE_CHECKING:
 class _CallOptions(NamedTuple):
     parser: Optional["CustomCallable"]
     decoder: Optional["CustomCallable"]
-    dependencies: Iterable["Dependant"]
+    dependencies: Sequence["Dependant"]
     codec: Optional["CodecProto"] = None
 
 
-class SubscriberUsecase(Endpoint, Generic[MsgType]):
+class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
     """A class representing an asynchronous handler."""
 
+    __slots__ = (
+        "__auto_ack_disabled",
+        "_call_decorators",
+        "_call_options",
+        "_decoder",
+        "_no_reply",
+        "_parser",
+        "_stop_task",
+        "ack_policy",
+        "calls",
+        "consume_dispatcher",
+        "lock",
+        "running",
+        "specification",
+        "tasks_supervisor",
+    )
+
     lock: "AbstractContextManager[Any]"
-    extra_watcher_options: dict[str, Any]
     graceful_timeout: float | None
 
     def __init__(
         self,
-        config: "SubscriberUsecaseConfig",
+        config: "SubscriberUsecaseConfig[MsgType, StreamMsgType]",
         specification: "SubscriberSpecification",
-        calls: "CallsCollection[MsgType]",
+        calls: "CallsCollection[MsgType, StreamMsgType]",
     ) -> None:
         """Initialize a new instance of the class."""
         super().__init__(config._outer_config)
@@ -100,10 +128,25 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
 
         self._call_decorators: tuple[Decorator, ...] = ()
 
-        self.running = False
-        self.lock = FakeContext()
+        self.tasks_supervisor = TasksSupervisor(self._outer_config)
+        self_ref = ref(self)
 
-        self.extra_watcher_options = {}
+        async def consume_func(msg: MsgType) -> Any:
+            if (subscriber := self_ref()) is not None:
+                return await subscriber.consume(msg)
+            return None
+
+        self.consume_dispatcher: ConsumeDispatcherProto[MsgType] = (
+            DirectDispatcher(consume_func)
+            if config.max_workers <= 1
+            else ConcurrentDispatcher(
+                self.tasks_supervisor, config.max_workers, consume_func
+            )
+        )
+
+        self.running = False
+        self.lock = nullcontext()
+        self._stop_task: asyncio.Task[None] | None = None
 
     @property
     def _broker_middlewares(self) -> Sequence["BrokerMiddleware[MsgType]"]:
@@ -124,9 +167,10 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
     async def start(self) -> None:
         """Private method to start subscriber by broker."""
         self.lock = MultiLock()
+        self._stop_task = None
 
         self._build_fastdepends_model()
-
+        await self.consume_dispatcher.start()
         self._outer_config.logger.log(
             f"`{self.specification.call_name}` waiting for messages",
             extra=self.get_log_context(None),
@@ -136,7 +180,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
         self,
         item_parser: Optional["CustomCallable"] = None,
         item_decoder: Optional["CustomCallable"] = None,
-    ) -> tuple[AsyncCallable, AsyncCallable]:
+    ) -> tuple[Parser[MsgType, StreamMsgType], Decoder[StreamMsgType]]:
         """Method to resolve parsers with priority.
 
         First priority
@@ -158,7 +202,9 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
         if parser := (
             item_parser or self._call_options.parser or self._outer_config.broker_parser
         ):
-            async_parser: AsyncCallable = ParserComposition(parser, self._parser)
+            async_parser: Parser[MsgType, StreamMsgType] = ParserComposition(
+                parser, self._parser
+            )
         else:
             async_parser = self._parser
 
@@ -180,7 +226,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
         if codec:
             if is_batch:
                 if isinstance(codec, BatchCodecProto):
-                    async_decoder: AsyncCallable = codec.decode_batch
+                    async_decoder: Decoder[StreamMsgType] = codec.decode_batch
                 else:
                     msg = (
                         "Batch subscriber requires a codec implementing BatchCodecProto."
@@ -196,6 +242,14 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
         return async_parser, async_decoder
 
     def _build_fastdepends_model(self) -> None:
+        fd_config = self._outer_config.fd_config
+        # nothing is injected without FastDepends, and FastAPI builds its own model
+        driver_annotations = (
+            self._outer_config.resolved_underlying_driver_annotations
+            if fd_config.use_fastdepends and not fd_config.get_dependent
+            else {}
+        )
+
         for call in self.calls:
             async_parser, async_decoder = self._get_parser_and_decoder(
                 call.item_parser, call.item_decoder
@@ -204,35 +258,57 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
             call._setup(
                 parser=async_parser,
                 decoder=async_decoder,
-                config=self._outer_config.fd_config,
+                config=fd_config,
                 broker_dependencies=self._outer_config.broker_dependencies,
                 _call_decorators=self._call_decorators,
             )
+
+            if driver_annotations and call.dependant is not None:
+                check_context_annotations(call.dependant, driver_annotations)
 
             call.handler.refresh(with_mock=False)
 
     def _post_start(self) -> None:
         self.running = True
 
-    @abstractmethod
-    async def stop(self) -> None:
+    async def stop(self, blocking: bool = True) -> None:
         """Stop message consuming.
 
         Blocks event loop up to graceful_timeout seconds.
         """
-        # set running false before releasing to stop new message reading
-        self.running = False
+        if self._stop_task is None or self._stop_task.done():
+            self._stop_task = asyncio.create_task(self._stop())
+        if blocking:
+            await asyncio.shield(self._stop_task)
 
-        # Wait for already consumed messages to be processed
-        if isinstance(self.lock, MultiLock):
-            await self.lock.wait_release(self._outer_config.graceful_timeout)
+    async def _stop(self) -> None:
+        try:
+            await self._stop_receiving()
+        finally:
+            # set running false before releasing to stop new message reading
+            self.running = False
+
+            # Wait for already consumed messages to be processed
+            if isinstance(self.lock, MultiLock):
+                await self.lock.wait_release(self._outer_config.graceful_timeout)
+
+            await self.consume_dispatcher.stop()
+            await self.tasks_supervisor.stop()
+
+            await self._close_transport()
+
+    async def _stop_receiving(self) -> None:
+        """Hook on stop to stop receiving new messages before `consume` starts skipping them."""
+
+    async def _close_transport(self) -> None:
+        """Hook on stop to free resources after all tasks are done."""
 
     def add_call(
         self,
         *,
         parser_: Optional["CustomCallable"],
         decoder_: Optional["CustomCallable"],
-        dependencies_: Iterable["Dependant"],
+        dependencies_: Sequence["Dependant"],
         codec_: Optional["CodecProto"] = None,
     ) -> Self:
         self._call_options = _CallOptions(
@@ -251,7 +327,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
         filter: "Filter[Any]" = default_filter,
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
-        dependencies: Iterable["Dependant"] = (),
+        dependencies: Sequence["Dependant"] = (),
     ) -> "HandlerCallWrapper[P_HandlerParams, T_HandlerReturn]": ...
 
     @overload
@@ -262,7 +338,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
         filter: "Filter[Any]" = default_filter,
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
-        dependencies: Iterable["Dependant"] = (),
+        dependencies: Sequence["Dependant"] = (),
     ) -> Callable[
         [Callable[P_HandlerParams, T_HandlerReturn]],
         "HandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
@@ -276,7 +352,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
         filter: "Filter[Any]" = default_filter,
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
-        dependencies: Iterable["Dependant"] = (),
+        dependencies: Sequence["Dependant"] = (),
     ) -> Union[
         "HandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
         Callable[
@@ -286,7 +362,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
     ]:
         total_deps = (*self._call_options.dependencies, *dependencies)
         async_filter = cast(
-            "AsyncFilter[StreamMessage[MsgType]]",
+            "AsyncFilter[StreamMsgType]",
             to_async(filter),
         )
 
@@ -297,7 +373,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
             handler._subscribers.append(self)
 
             self.calls.add_call(
-                HandlerItem[MsgType](
+                HandlerItem[MsgType, StreamMsgType](
                     handler=handler,
                     filter=async_filter,
                     item_parser=parser,
@@ -322,40 +398,50 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
             return await self.process_message(msg)
 
         except StopConsume:
-            # Stop handler at StopConsume exception
-            await self.stop()
+            # Stop handler at StopConsume exception. Non-blocking because if block it
+            # always returns with CancellationError since _stop cancels all tasks including this one
+            await self.stop(blocking=False)
 
         except SystemExit:
             # Stop handler at `exit()` call
-            await self.stop()
+            await self.stop(blocking=False)
 
-            if app := self._outer_config.fd_config.context.get("app"):
+            if app := self._outer_config.context.get("app"):
                 app.exit()
 
-        except Exception:  # nosec B110
+        except Exception:  # nosec B110  # ruff: ignore[try-except-pass]
             # All other exceptions were logged by CriticalLogMiddleware
             pass
 
     async def process_message(self, msg: MsgType) -> "Response":
         """Execute all message processing stages."""
-        context = self._outer_config.fd_config.context
+        context = self._outer_config.context
         logger_state = self._outer_config.logger
 
         async with AsyncExitStack() as stack:
             stack.enter_context(self.lock)
 
             # Enter context before middlewares
-            stack.enter_context(context.scope("handler_", self))
-            stack.enter_context(context.scope("logger", logger_state.logger.logger))
-            for k, v in self._outer_config.extra_context.items():
-                stack.enter_context(context.scope(k, v))
+            stack.enter_context(
+                context.scopes(
+                    (
+                        ("handler_", self),
+                        ("logger", logger_state.logger.logger),
+                        *self._outer_config.extra_context.items(),
+                    ),
+                ),
+            )
+
+            # reserve place for context scope under the middlewares __aexit__
+            # because middlewares should be exited before context scope release
+            message_scope = stack.enter_context(ExitStack())
 
             # enter all middlewares
             middlewares: list[BaseMiddleware] = []
             for base_m in self.__build__middlewares_stack():
                 middleware = base_m(msg, context=context)
                 middlewares.append(middleware)
-                await middleware.__aenter__()
+                await stack.enter_async_context(middleware)
 
             cache: dict[Any, Any] = {}
             parsing_error: Exception | None = None
@@ -367,14 +453,14 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
                     break
 
                 if message is not None:
-                    stack.enter_context(
-                        context.scope("log_context", self.get_log_context(message)),
+                    message_scope.enter_context(
+                        context.scopes(
+                            (
+                                ("log_context", self.get_log_context(message)),
+                                ("message", message),
+                            ),
+                        ),
                     )
-                    stack.enter_context(context.scope("message", message))
-
-                    # Middlewares should be exited before scope release
-                    for m in middlewares:
-                        stack.push_async_exit(m.__aexit__)
 
                     result_msg = ensure_response(
                         await h.call(
@@ -404,10 +490,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
                     return result_msg
 
             # Suitable handler was not found or
-            # parsing/decoding exception occurred
-            for m in middlewares:
-                stack.push_async_exit(m.__aexit__)
-
+            # parsing/decoding exception occurred.
             # Reraise it to catch in tests
             if parsing_error:
                 raise parsing_error
@@ -432,7 +515,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
                 AcknowledgementMiddleware(
                     logger=logger_state,
                     ack_policy=self.ack_policy,
-                    extra_options=self.extra_watcher_options,
+                    fallback_parser=self._parser,
                 ),
                 CriticalLogMiddleware(logger_state),
                 *self._broker_middlewares,
@@ -442,7 +525,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
 
     def __get_response_publisher(
         self,
-        message: "StreamMessage[MsgType]",
+        message: StreamMsgType,
     ) -> Iterable["PublisherProto"]:
         if not message.reply_to or self._no_reply:
             return ()
@@ -452,25 +535,25 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
     @abstractmethod
     def _make_response_publisher(
         self,
-        message: "StreamMessage[MsgType]",
+        message: StreamMsgType,
     ) -> Iterable["PublisherProto"]:
         raise NotImplementedError
 
     @abstractmethod
-    async def get_one(self, *, timeout: float = 5) -> Optional["StreamMessage[MsgType]"]:
+    async def get_one(self, *, timeout: float = 5) -> StreamMsgType | None:
         raise NotImplementedError
 
     @abstractmethod
-    def __aiter__(self) -> AsyncIterator["StreamMessage[MsgType]"]:
+    def __aiter__(self) -> AsyncIterator[StreamMsgType]:
         # NOTE: not `async def` on purpose. Implementations are async generators,
         # so calling `__aiter__()` returns the iterator itself, not a coroutine.
         # Declaring it `async` here would type it as `Coroutine[..., AsyncIterator]`,
         # which the `async for` protocol does not accept.
         raise NotImplementedError
 
-    def get_log_context(
+    def get_log_context(  # ruff: ignore[no-self-use]
         self,
-        message: Optional["StreamMessage[MsgType]"],
+        message: StreamMsgType | None,
     ) -> dict[str, str]:
         """Generate log context."""
         return {

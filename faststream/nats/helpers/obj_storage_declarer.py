@@ -11,6 +11,11 @@ if TYPE_CHECKING:
 
 
 class OSBucketDeclarer:
+    __slots__ = (
+        "__state",
+        "buckets",
+    )
+
     buckets: dict[str, "ObjectStore"]
 
     def __init__(self) -> None:
@@ -23,6 +28,7 @@ class OSBucketDeclarer:
 
     def disconnect(self) -> None:
         self.__state = EmptyConnectionState()
+        self.buckets.clear()
 
     async def create_object_store(
         self,
