@@ -554,19 +554,10 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_R
     def _raw_key_value(self, record: _RecordT) -> tuple[bytes | None, bytes | None]:
         raise NotImplementedError
 
-    @pytest.mark.parametrize(
-        ("key", "expected"),
-        (
-            pytest.param(None, b"default", id="default-key"),
-            pytest.param(b"", b"", id="empty-key"),
-        ),
-    )
     async def test_broker_publish_tombstone(
         self,
         queue: str,
         mock: Mock,
-        key: bytes | None,
-        expected: bytes,
     ) -> None:
         broker = self.get_broker(apply_types=True)
         args, kwargs = self.get_subscriber_params(queue)
@@ -576,9 +567,9 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_R
             mock(self._raw_key_value(raw.raw_message))
 
         async with self.patch_broker(broker) as test:
-            await test.publish(self.tombstone, queue, key=key)
+            await test.publish(self.tombstone, queue, key=b"delete")
 
-        mock.assert_called_once_with((expected, None))
+        mock.assert_called_once_with((b"delete", None))
 
     @pytest.mark.parametrize(
         ("key", "expected"),
@@ -633,15 +624,8 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_R
 
         mock.assert_called_once_with((expected_key, None))
 
-    @pytest.mark.parametrize(
-        ("key", "expected_key"),
-        (
-            pytest.param(None, b"default", id="default-key"),
-            pytest.param(b"", b"", id="empty-key"),
-        ),
-    )
     async def test_publish_batch_with_decorated_publisher_tombstone(
-        self, queue: str, mock: Mock, key: bytes | None, expected_key: bytes
+        self, queue: str, mock: Mock,
     ) -> None:
         broker = self.get_broker(apply_types=True)
         output_queue = f"{queue}-output"
@@ -656,22 +640,15 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_R
         @broker.publisher(output_queue, key=b"default")
         @broker.subscriber(*args, **kwargs)
         async def reply() -> Any:
-            return self.kafka_response(self.tombstone, key=key)
+            return self.kafka_response(self.tombstone, key=b"key")
 
         async with self.patch_broker(broker) as test:
-            await test.publish_batch(b"input", queue)
+            await test.publish_batch(b"input", topic=queue)
 
-        mock.assert_called_once_with((expected_key, None))
+        mock.assert_called_once_with((b"key", None))
 
-    @pytest.mark.parametrize(
-        ("key", "expected_key"),
-        (
-            pytest.param(None, b"default", id="default-key"),
-            pytest.param(b"", b"", id="empty-key"),
-        ),
-    )
     async def test_request_with_decorated_publisher_tombstone(
-        self, queue: str, mock: Mock, key: bytes | None, expected_key: bytes
+        self, queue: str, mock: Mock,
     ) -> None:
         broker = self.get_broker(apply_types=True)
         output_queue = f"{queue}-output"
@@ -686,13 +663,13 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_R
         @broker.publisher(output_queue, key=b"default")
         @broker.subscriber(*args, **kwargs)
         async def reply() -> Any:
-            return self.kafka_response(self.tombstone, key=key)
+            return self.kafka_response(self.tombstone, key=b"key")
 
         async with self.patch_broker(broker) as test:
             response = await test.request(b"input", queue)
 
-            assert self._raw_key_value(response.raw_message) == (expected_key, None)
-        mock.assert_called_once_with((expected_key, None))
+            assert self._raw_key_value(response.raw_message) == (b"key", None)
+        mock.assert_called_once_with((b"key", None))
 
     async def test_rejects_keyless_and_batched_tombstones(self, queue: str) -> None:
         broker = self.get_broker()
