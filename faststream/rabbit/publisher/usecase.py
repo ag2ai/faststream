@@ -8,8 +8,8 @@ from faststream._internal.utils.data import filter_by_dict
 from faststream.rabbit.address import (
     broker_exchange,
     broker_queue,
-    broker_queue_routing_key,
     broker_routing_key,
+    publisher_routing_key,
 )
 from faststream.rabbit.response import RabbitPublishCommand
 from faststream.rabbit.schemas import RabbitExchange, RabbitQueue
@@ -97,16 +97,13 @@ class RabbitPublisher(PublisherUsecase):
         queue: Union["RabbitQueue", str, None] = None,
         routing_key: str = "",
     ) -> str:
-        if not routing_key:
-            if q := RabbitQueue.validate(queue):
-                routing_key = q.routing()
-            else:
-                routing_key = self.routing_key or broker_queue_routing_key(
-                    self._outer_config,
-                    self._queue,
-                )
-
-        return routing_key
+        return publisher_routing_key(
+            self._outer_config,
+            self._routing_address,
+            self._queue,
+            queue_override=queue,
+            routing_key_override=routing_key,
+        )
 
     async def start(self) -> None:
         if self.exchange is not None:

@@ -1,9 +1,11 @@
 from typing import TYPE_CHECKING, TypeVar
 
+from faststream.rabbit.schemas import RabbitQueue
+
 if TYPE_CHECKING:
     from faststream._internal.utils.path import Address
     from faststream.rabbit.configs import RabbitBrokerConfig
-    from faststream.rabbit.schemas import RabbitExchange, RabbitQueue
+    from faststream.rabbit.schemas import RabbitExchange
 
 T = TypeVar("T")
 
@@ -48,6 +50,38 @@ def broker_routing_key(config: "RabbitBrokerConfig", routing_address: "Address")
         return routing_key
 
     return f"{config.prefix}{routing_key}"
+
+
+def publish_routing_key(queue: RabbitQueue | str, routing_key: str) -> str:
+    """Resolve a call's literal key or queue address without a Router prefix."""
+    return routing_key or RabbitQueue.validate(queue).routing()
+
+
+def publisher_routing_key(
+    config: "RabbitBrokerConfig",
+    routing_address: "Address",
+    queue: RabbitQueue,
+    *,
+    queue_override: RabbitQueue | str | None = None,
+    routing_key_override: str = "",
+) -> str:
+    """Resolve a Publisher's call overrides, then its declared key or queue."""
+    if routing_key_override:
+        return publish_routing_key("", routing_key_override)
+    if q := RabbitQueue.validate(queue_override):
+        return publish_routing_key(q, "")
+    return broker_routing_key(config, routing_address) or broker_queue_routing_key(
+        config, queue
+    )
+
+
+def publisher_routing_template(
+    config: "RabbitBrokerConfig", routing_address: "Address", queue: RabbitQueue
+) -> str:
+    """Resolve a Publisher's declared key or queue template for the schema."""
+    return broker_routing_key(config, routing_address) or broker_queue_routing_template(
+        config, queue
+    )
 
 
 def as_declared(config: "RabbitBrokerConfig", address: T) -> T:  # ruff: ignore[unused-function-argument]
