@@ -16,14 +16,10 @@ from .specification import (
     StreamSubscriberSpecification,
 )
 from .usecases import (
-    ChannelConcurrentSubscriber,
     ChannelSubscriber,
     ListBatchSubscriber,
-    ListConcurrentSubscriber,
     ListSubscriber,
-    LogicSubscriber,
     StreamBatchSubscriber,
-    StreamConcurrentSubscriber,
     StreamSubscriber,
 )
 
@@ -31,7 +27,13 @@ if TYPE_CHECKING:
     from faststream.redis.configs import RedisBrokerConfig
     from faststream.redis.parser import MessageFormat
 
-SubscriberType: TypeAlias = LogicSubscriber
+SubscriberType: TypeAlias = (
+    ChannelSubscriber
+    | ListSubscriber
+    | ListBatchSubscriber
+    | StreamSubscriber
+    | StreamBatchSubscriber
+)
 
 
 def create_subscriber(
@@ -58,11 +60,12 @@ def create_subscriber(
         max_workers=max_workers,
     )
 
-    subscriber_config = RedisSubscriberConfig(
+    subscriber_config = RedisSubscriberConfig[Any, Any](
         channel_sub=PubSub.validate(channel),
         list_sub=ListSub.validate(list),
         stream_sub=StreamSub.validate(stream),
         no_reply=no_reply,
+        max_workers=max_workers,
         _outer_config=config,
         _ack_policy=ack_policy,
         _message_format=message_format,
@@ -74,7 +77,7 @@ def create_subscriber(
         include_in_schema=include_in_schema,
     )
 
-    calls = CallsCollection[Any]()
+    calls = CallsCollection[Any, Any]()
 
     specification: RedisSubscriberSpecification
     if subscriber_config.channel_sub:
@@ -86,15 +89,6 @@ def create_subscriber(
         )
 
         subscriber_config._ack_policy = AckPolicy.MANUAL
-
-        if max_workers > 1:
-            return ChannelConcurrentSubscriber(
-                subscriber_config,
-                specification,
-                calls,
-                max_workers=max_workers,
-            )
-
         return ChannelSubscriber(subscriber_config, specification, calls)
 
     if subscriber_config.stream_sub:
@@ -106,15 +100,8 @@ def create_subscriber(
         )
 
         if subscriber_config.stream_sub.batch:
+            subscriber_config.max_workers = 1
             return StreamBatchSubscriber(subscriber_config, specification, calls)
-
-        if max_workers > 1:
-            return StreamConcurrentSubscriber(
-                subscriber_config,
-                specification,
-                calls,
-                max_workers=max_workers,
-            )
 
         return StreamSubscriber(subscriber_config, specification, calls)
 
@@ -127,15 +114,8 @@ def create_subscriber(
         )
 
         if subscriber_config.list_sub.batch:
+            subscriber_config.max_workers = 1
             return ListBatchSubscriber(subscriber_config, specification, calls)
-
-        if max_workers > 1:
-            return ListConcurrentSubscriber(
-                subscriber_config,
-                specification,
-                calls,
-                max_workers=max_workers,
-            )
 
         return ListSubscriber(subscriber_config, specification, calls)
 
