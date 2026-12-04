@@ -3,14 +3,12 @@ from typing import Any, ClassVar
 
 from faststream._internal.constants import EMPTY
 from faststream._internal.testing.calls import (
-    BrokerFields,
-    CallAssertions,
-    ExpectedCall,
+    BrokerCallAssertions,
     FieldReader,
 )
 
 
-class KafkaCallAssertions(CallAssertions):
+class KafkaCallAssertions(BrokerCallAssertions):
     """The Call assertions of a Kafka endpoint: the message fields, `key` and `partition`."""
 
     __slots__ = ()
@@ -139,36 +137,4 @@ class KafkaCallAssertions(CallAssertions):
                 key=key,
                 partition=partition,
             )
-        )
-
-    def _expected_call(
-        self,
-        body: Any = EMPTY,
-        /,
-        *,
-        headers: Any = EMPTY,
-        correlation_id: Any = EMPTY,
-        reply_to: Any = EMPTY,
-        content_type: Any = EMPTY,
-        path: Any = EMPTY,
-        context: Mapping[str, Any] = EMPTY,
-        key: Any = EMPTY,
-        partition: Any = EMPTY,
-    ) -> ExpectedCall:
-        return ExpectedCall(
-            body=body,
-            headers=headers,
-            correlation_id=correlation_id,
-            reply_to=reply_to,
-            content_type=content_type,
-            path=path,
-            context=context,
-            broker_fields=BrokerFields(
-                {
-                    name: value
-                    for name, value in (("key", key), ("partition", partition))
-                    if value is not EMPTY
-                },
-                type(self)._read_field,
-            ),
         )

@@ -6,16 +6,14 @@ from aio_pika import IncomingMessage
 from faststream._internal.constants import EMPTY
 from faststream._internal.endpoint.call_wrapper import HandlerCallWrapper
 from faststream._internal.testing.calls import (
-    BrokerFields,
-    CallAssertions,
-    ExpectedCall,
+    BrokerCallAssertions,
     FieldReader,
     field_reader,
 )
 from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 
 
-class RabbitCallAssertions(CallAssertions):
+class RabbitCallAssertions(BrokerCallAssertions):
     """The Call assertions of a RabbitMQ endpoint: the message's address and identity."""
 
     __slots__ = ()
@@ -165,45 +163,6 @@ class RabbitCallAssertions(CallAssertions):
                 message_id=message_id,
                 priority=priority,
             )
-        )
-
-    def _expected_call(
-        self,
-        body: Any = EMPTY,
-        /,
-        *,
-        headers: Any = EMPTY,
-        correlation_id: Any = EMPTY,
-        reply_to: Any = EMPTY,
-        content_type: Any = EMPTY,
-        path: Any = EMPTY,
-        context: Mapping[str, Any] = EMPTY,
-        exchange: Any = EMPTY,
-        routing_key: Any = EMPTY,
-        message_id: Any = EMPTY,
-        priority: Any = EMPTY,
-    ) -> ExpectedCall:
-        return ExpectedCall(
-            body=body,
-            headers=headers,
-            correlation_id=correlation_id,
-            reply_to=reply_to,
-            content_type=content_type,
-            path=path,
-            context=context,
-            broker_fields=BrokerFields(
-                {
-                    name: value
-                    for name, value in (
-                        ("exchange", exchange),
-                        ("routing_key", routing_key),
-                        ("message_id", message_id),
-                        ("priority", priority),
-                    )
-                    if value is not EMPTY
-                },
-                type(self)._read_field,
-            ),
         )
 
 

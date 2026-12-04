@@ -6,16 +6,14 @@ import zmqtt
 from faststream._internal.constants import EMPTY
 from faststream._internal.endpoint.call_wrapper import HandlerCallWrapper
 from faststream._internal.testing.calls import (
-    BrokerFields,
-    CallAssertions,
-    ExpectedCall,
+    BrokerCallAssertions,
     FieldReader,
     field_reader,
 )
 from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 
 
-class MqttCallAssertions(CallAssertions):
+class MqttCallAssertions(BrokerCallAssertions):
     """The Call assertions of an MQTT endpoint: the message fields, `topic`, `qos`, `retain`."""
 
     __slots__ = ()
@@ -153,43 +151,6 @@ class MqttCallAssertions(CallAssertions):
                 qos=qos,
                 retain=retain,
             )
-        )
-
-    def _expected_call(
-        self,
-        body: Any = EMPTY,
-        /,
-        *,
-        headers: Any = EMPTY,
-        correlation_id: Any = EMPTY,
-        reply_to: Any = EMPTY,
-        content_type: Any = EMPTY,
-        path: Any = EMPTY,
-        context: Mapping[str, Any] = EMPTY,
-        topic: Any = EMPTY,
-        qos: Any = EMPTY,
-        retain: Any = EMPTY,
-    ) -> ExpectedCall:
-        return ExpectedCall(
-            body=body,
-            headers=headers,
-            correlation_id=correlation_id,
-            reply_to=reply_to,
-            content_type=content_type,
-            path=path,
-            context=context,
-            broker_fields=BrokerFields(
-                {
-                    name: value
-                    for name, value in (
-                        ("topic", topic),
-                        ("qos", qos),
-                        ("retain", retain),
-                    )
-                    if value is not EMPTY
-                },
-                type(self)._read_field,
-            ),
         )
 
 

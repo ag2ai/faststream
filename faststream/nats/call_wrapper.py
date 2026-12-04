@@ -8,9 +8,7 @@ from nats.js.kv import KeyValue
 from faststream._internal.constants import EMPTY
 from faststream._internal.endpoint.call_wrapper import HandlerCallWrapper
 from faststream._internal.testing.calls import (
-    BrokerFields,
-    CallAssertions,
-    ExpectedCall,
+    BrokerCallAssertions,
     FieldReader,
     field_reader,
 )
@@ -21,7 +19,7 @@ if TYPE_CHECKING:
     from faststream.message import StreamMessage
 
 
-class NatsCallAssertions(CallAssertions):
+class NatsCallAssertions(BrokerCallAssertions):
     """The Call assertions of a NATS endpoint: the message field `subject`."""
 
     __slots__ = ()
@@ -143,33 +141,6 @@ class NatsCallAssertions(CallAssertions):
                 context=context,
                 subject=subject,
             )
-        )
-
-    def _expected_call(
-        self,
-        body: Any = EMPTY,
-        /,
-        *,
-        headers: Any = EMPTY,
-        correlation_id: Any = EMPTY,
-        reply_to: Any = EMPTY,
-        content_type: Any = EMPTY,
-        path: Any = EMPTY,
-        context: Mapping[str, Any] = EMPTY,
-        subject: Any = EMPTY,
-    ) -> ExpectedCall:
-        return ExpectedCall(
-            body=body,
-            headers=headers,
-            correlation_id=correlation_id,
-            reply_to=reply_to,
-            content_type=content_type,
-            path=path,
-            context=context,
-            broker_fields=BrokerFields(
-                {} if subject is EMPTY else {"subject": subject},
-                type(self)._read_field,
-            ),
         )
 
 

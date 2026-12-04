@@ -1,7 +1,7 @@
 from collections.abc import Callable, Mapping
 from copy import copy
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias
 from unittest.mock import MagicMock
 
 from faststream._internal.constants import EMPTY
@@ -164,6 +164,45 @@ class CallAssertions:
             )
             raise SetupError(msg)
         return self._recorder
+
+
+class BrokerCallAssertions(CallAssertions):
+    """Build Call expectations with a broker's own fields and message reader."""
+
+    __slots__ = ()
+
+    _read_field: ClassVar[FieldReader]
+
+    def _expected_call(
+        self,
+        body: Any = EMPTY,
+        /,
+        *,
+        headers: Any = EMPTY,
+        correlation_id: Any = EMPTY,
+        reply_to: Any = EMPTY,
+        content_type: Any = EMPTY,
+        path: Any = EMPTY,
+        context: Mapping[str, Any] = EMPTY,
+        **broker_fields: Any,
+    ) -> "ExpectedCall":
+        return ExpectedCall(
+            body=body,
+            headers=headers,
+            correlation_id=correlation_id,
+            reply_to=reply_to,
+            content_type=content_type,
+            path=path,
+            context=context,
+            broker_fields=BrokerFields(
+                {
+                    name: value
+                    for name, value in broker_fields.items()
+                    if value is not EMPTY
+                },
+                type(self)._read_field,
+            ),
+        )
 
 
 class CallRecorder:

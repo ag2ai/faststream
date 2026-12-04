@@ -4,9 +4,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from faststream._internal.constants import EMPTY
 from faststream._internal.endpoint.call_wrapper import HandlerCallWrapper
 from faststream._internal.testing.calls import (
-    BrokerFields,
-    CallAssertions,
-    ExpectedCall,
+    BrokerCallAssertions,
     FieldReader,
     field_reader,
 )
@@ -17,7 +15,7 @@ if TYPE_CHECKING:
     from faststream.redis.message import UnifyRedisDict
 
 
-class RedisCallAssertions(CallAssertions):
+class RedisCallAssertions(BrokerCallAssertions):
     """The Call assertions of a Redis endpoint: its address as `channel`, `list` or `stream`."""
 
     __slots__ = ()
@@ -159,43 +157,6 @@ class RedisCallAssertions(CallAssertions):
                 list=list,
                 stream=stream,
             )
-        )
-
-    def _expected_call(
-        self,
-        body: Any = EMPTY,
-        /,
-        *,
-        headers: Any = EMPTY,
-        correlation_id: Any = EMPTY,
-        reply_to: Any = EMPTY,
-        content_type: Any = EMPTY,
-        path: Any = EMPTY,
-        context: Mapping[str, Any] = EMPTY,
-        channel: Any = EMPTY,
-        list: Any = EMPTY,
-        stream: Any = EMPTY,
-    ) -> ExpectedCall:
-        return ExpectedCall(
-            body=body,
-            headers=headers,
-            correlation_id=correlation_id,
-            reply_to=reply_to,
-            content_type=content_type,
-            path=path,
-            context=context,
-            broker_fields=BrokerFields(
-                {
-                    name: value
-                    for name, value in (
-                        ("channel", channel),
-                        ("list", list),
-                        ("stream", stream),
-                    )
-                    if value is not EMPTY
-                },
-                type(self)._read_field,
-            ),
         )
 
 
