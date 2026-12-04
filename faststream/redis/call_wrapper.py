@@ -22,7 +22,12 @@ class RedisCallAssertions(CallAssertions):
 
     __slots__ = ()
 
-    _read_field: ClassVar[FieldReader]
+    # Defer the helper lookup so it can follow the public classes.
+    _read_field: ClassVar[FieldReader] = field_reader(
+        "Redis",
+        dict,
+        lambda raw, name: _read_address(raw, name),  # ruff: ignore[unnecessary-lambda]
+    )
 
     async def assert_called_once_with(
         self,
@@ -222,5 +227,3 @@ class RedisHandlerCallWrapper(
     """The wrapper of a Redis handler: its Call assertions take `channel`, `list`, `stream`."""
 
     __slots__ = ()
-
-    _read_field = field_reader("Redis", dict, _read_address)

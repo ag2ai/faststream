@@ -32,7 +32,6 @@ class MQTTPublisher(MqttCallAssertions, PublisherUsecase):
 
     _outer_config: "MQTTBrokerConfig"
     _call_wrapper_class = MqttHandlerCallWrapper
-    _read_field = MqttHandlerCallWrapper._read_field
 
     def __init__(
         self,

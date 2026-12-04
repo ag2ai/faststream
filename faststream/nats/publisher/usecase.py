@@ -37,7 +37,6 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
 
     _outer_config: "NatsBrokerConfig"
     _call_wrapper_class = NatsHandlerCallWrapper
-    _read_field = NatsHandlerCallWrapper._read_field
 
     def __init__(
         self,

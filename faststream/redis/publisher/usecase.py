@@ -36,7 +36,6 @@ class LogicPublisher(RedisCallAssertions, PublisherUsecase):
     )
 
     _call_wrapper_class = RedisHandlerCallWrapper
-    _read_field = RedisHandlerCallWrapper._read_field
 
     def __init__(
         self,

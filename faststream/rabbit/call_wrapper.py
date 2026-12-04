@@ -20,7 +20,11 @@ class RabbitCallAssertions(CallAssertions):
 
     __slots__ = ()
 
-    _read_field: ClassVar[FieldReader]
+    # The test broker's PatchedMessage is an IncomingMessage subclass,
+    # so the same guard holds in memory and against a real broker.
+    _read_field: ClassVar[FieldReader] = field_reader(
+        "RabbitMQ", IncomingMessage, getattr
+    )
 
     async def assert_called_once_with(
         self,
@@ -210,7 +214,3 @@ class RabbitHandlerCallWrapper(
     """The wrapper of a RabbitMQ handler: its Call assertions take the Rabbit fields."""
 
     __slots__ = ()
-
-    # The test broker delivers a `PatchedMessage`, an `IncomingMessage` subclass,
-    # so the guard holds in memory as it does on the wire
-    _read_field = field_reader("RabbitMQ", IncomingMessage, getattr)

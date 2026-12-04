@@ -48,7 +48,6 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase):
 
     _outer_config: "RabbitBrokerConfig"
     _call_wrapper_class = RabbitHandlerCallWrapper
-    _read_field = RabbitHandlerCallWrapper._read_field
 
     def __init__(
         self,

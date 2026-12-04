@@ -26,8 +26,10 @@ class NatsCallAssertions(CallAssertions):
 
     __slots__ = ()
 
-    # Bound by the wrapper to `_read_subject`, which tells a store entry from a message
-    _read_field: ClassVar[FieldReader]
+    # Defer the helper lookup so it can follow the public classes.
+    _read_field: ClassVar[FieldReader] = lambda name, message: _read_subject(  # ruff: ignore[unnecessary-lambda]
+        name, message
+    )
 
     async def assert_called_once_with(
         self,
@@ -194,5 +196,3 @@ class NatsHandlerCallWrapper(
     """The wrapper of a NATS handler: its Call assertions take `subject`."""
 
     __slots__ = ()
-
-    _read_field = _read_subject

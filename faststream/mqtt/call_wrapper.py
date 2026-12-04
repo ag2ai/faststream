@@ -20,7 +20,8 @@ class MqttCallAssertions(CallAssertions):
 
     __slots__ = ()
 
-    _read_field: ClassVar[FieldReader]
+    # The message carries the concrete topic; path holds only the captures.
+    _read_field: ClassVar[FieldReader] = field_reader("MQTT", zmqtt.Message, getattr)
 
     async def assert_called_once_with(
         self,
@@ -199,6 +200,3 @@ class MqttHandlerCallWrapper(
     """The wrapper of an MQTT handler: its Call assertions take `topic`, `qos`, `retain`."""
 
     __slots__ = ()
-
-    # The message carries the concrete topic it arrived on; `path` holds only the captures
-    _read_field = field_reader("MQTT", zmqtt.Message, getattr)
