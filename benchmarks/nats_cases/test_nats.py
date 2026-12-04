@@ -46,10 +46,9 @@ class TestNatsTestCase:
                 "children": [{"name": "Mike", "age": 8, "fullname": "LongString" * 8}],
             }).encode("utf-8"),
         )
-        try:
-            yield start_time
-        finally:
-            await nc.close()
+        yield start_time  # ruff: ignore[fallible-context-manager]
+
+        await nc.close()
 
     async def test_consume_message(self) -> None:
         async with self.start():
