@@ -199,6 +199,15 @@ class RedisCallAssertions(CallAssertions):
         )
 
 
+class RedisHandlerCallWrapper(
+    RedisCallAssertions,
+    HandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
+):
+    """The wrapper of a Redis handler: its Call assertions take `channel`, `list`, `stream`."""
+
+    __slots__ = ()
+
+
 # The field each raw `type` answers; every kind stores its address under `channel`
 _FIELD_OF_TYPE = {
     "message": "channel",
@@ -218,12 +227,3 @@ def _read_address(raw: "UnifyRedisDict", name: str) -> str:
         raise SetupError(msg)
     # The subscriber already decoded the address to `str`, whatever the kind
     return raw["channel"]
-
-
-class RedisHandlerCallWrapper(
-    RedisCallAssertions,
-    HandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
-):
-    """The wrapper of a Redis handler: its Call assertions take `channel`, `list`, `stream`."""
-
-    __slots__ = ()

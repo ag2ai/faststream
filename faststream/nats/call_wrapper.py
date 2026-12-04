@@ -173,6 +173,15 @@ class NatsCallAssertions(CallAssertions):
         )
 
 
+class NatsHandlerCallWrapper(
+    NatsCallAssertions,
+    HandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
+):
+    """The wrapper of a NATS handler: its Call assertions take `subject`."""
+
+    __slots__ = ()
+
+
 def _read_subject(name: str, message: "StreamMessage[Any]") -> Any:
     """The subject a core or JetStream message arrived on; a store entry has none."""
     raw = message.raw_message
@@ -187,12 +196,3 @@ def _read_subject(name: str, message: "StreamMessage[Any]") -> Any:
 
 
 _read_core_field = field_reader("NATS", Msg, getattr)
-
-
-class NatsHandlerCallWrapper(
-    NatsCallAssertions,
-    HandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
-):
-    """The wrapper of a NATS handler: its Call assertions take `subject`."""
-
-    __slots__ = ()
