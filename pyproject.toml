@@ -228,6 +228,7 @@ module = [
     "tests.opentelemetry.basic",
     "tests.prometheus.basic",
     "tests.brokers.base.*",
+    "tests.brokers.redis.call_assertions",
     "tests.brokers.redis.stream_claim",
 ]
 disallow_untyped_decorators = false
