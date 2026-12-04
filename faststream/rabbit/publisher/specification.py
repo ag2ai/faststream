@@ -89,7 +89,7 @@ class RabbitPublisherSpecification(
         if self.config.title_:
             return self.config.title_
 
-        return f"{self.routing or '_'}:{self.exchange.name}:Publisher"
+        return f"{self.routing or '_'}:{self.exchange.name or '_'}:Publisher"
 
     def get_schema(self) -> dict[str, "PublisherSpec"]:
         payloads = self.get_payloads()

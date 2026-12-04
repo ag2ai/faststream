@@ -38,7 +38,7 @@ class RabbitSubscriberSpecification(
     @property
     def channel_labels(self) -> list[str]:
         """The queue and its exchange: both are needed to tell two subscribers apart."""
-        return [f"{self.queue.name}:{self.exchange.name}"]
+        return [f"{self.queue.name}:{self.exchange.name or '_'}"]
 
     @property
     def address(self) -> str | None:
