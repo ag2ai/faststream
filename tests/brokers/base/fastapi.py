@@ -3,7 +3,7 @@ from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Annotated, Any
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, Header, Security
@@ -278,6 +278,24 @@ class FastAPITestcase(BaseTestcaseConfig[Any]):
 @pytest.mark.asyncio()
 class KafkaTombstoneFastAPILocalTestcase(BaseTestcaseConfig[Any]):
     router_class: Any
+
+    async def test_tombstone_preserves_bytes_binding(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        class Model(BaseModel):
+            x: int
+
+        router = self.router_class()
+        args, kwargs = self.get_subscriber_params(queue)
+
+        @router.subscriber(*args, **kwargs)
+        async def handler(msg: bytes, model: Model | None = None) -> None:
+            mock(msg, model)
+
+        async with self.patch_broker(router.broker) as br:
+            await br.publish(TOMBSTONE, queue, key=b"key")
+
+        mock.assert_called_once_with(b"", None)
 
     @pytest.mark.parametrize(
         "embed", (pytest.param(False, id="direct"), pytest.param(True, id="embedded"))

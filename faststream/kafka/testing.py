@@ -26,6 +26,7 @@ from faststream._internal.testing.broker import (
 from faststream._internal.types import IdGenerator
 from faststream.exceptions import SubscriberNotFound
 from faststream.kafka import TopicPartition
+from faststream.kafka._constants import NULL_VALUE_SIZE
 from faststream.kafka.broker import KafkaBroker
 from faststream.kafka.message import KafkaMessage
 from faststream.kafka.parser import AioKafkaParser
@@ -351,7 +352,7 @@ async def build_message(
         partition=partition or 0,
         key=k,
         serialized_key_size=len(k),
-        serialized_value_size=-1 if msg is None else len(msg),
+        serialized_value_size=NULL_VALUE_SIZE if msg is None else len(msg),
         checksum=0 if msg is None else sum(msg),
         offset=0,
         headers=encode_headers(headers),

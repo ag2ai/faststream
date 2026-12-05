@@ -35,7 +35,7 @@ Extra pytest args pass through: `just test tests/brokers/kafka -vv`. Run pytest 
 
 1. `just linter` (alias `just lint`) runs `ruff format`, `ruff check --exit-non-zero-on-fix`, then codespell. Both Ruff steps can edit files. If the check applies a fix, it exits nonzero. Review the diff and rerun the recipe so the remaining checks finish.
 2. `just mypy` — strict mode over `faststream/` and all of `tests/`; `docs/docs_src/` with the annotation checks relaxed.
-3. `just static-analysis` — mypy + pyright + pyrefly + bandit + semgrep + import-linter + slotscheck (pyright and pyrefly read `tests/mypy` only: the public API has to type check under every checker a user may run; `just import-linter` alone for the import contracts; slotscheck checks that declared `__slots__` take effect); `just zizmor` (security) and `just actionlint` (syntax, expressions, shellcheck over `run:` scripts) separately for GitHub Actions workflows.
+3. `just static-analysis` — mypy + pyright + pyrefly + ty + bandit + semgrep + import-linter + slotscheck (pyright, pyrefly and ty read `tests/mypy` only: the public API has to type check under every checker a user may run; `just import-linter` alone for the import contracts; slotscheck checks that declared `__slots__` take effect); `just zizmor` (security) and `just actionlint` (syntax, expressions, shellcheck over `run:` scripts) separately for GitHub Actions workflows.
 4. `just pre-commit` — pre-commit hooks on modified files (`just pre-commit-all` for the whole tree).
 
 ## Docs recipes

@@ -50,7 +50,7 @@ class AsyncConfluentParser:
 
         return KafkaMessage(
             body=value or b"",
-            _no_body=value is None,
+            has_body=value is not None,
             headers=headers,
             reply_to=headers.get("reply_to", ""),
             content_type=headers.get("content-type"),

@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 from faststream._internal.kafka.decoder import decode_kafka_message
 from faststream._internal.utils.path import match_path
+from faststream.kafka._constants import NULL_VALUE_SIZE
 from faststream.kafka.message import (
     FAKE_CONSUMER,
     ConsumerProtocol,
@@ -52,10 +53,10 @@ class AioKafkaParser:
         }
 
         # aiokafka computes the wire size before calling a user deserializer.
-        tombstone = message.serialized_value_size == -1
+        has_body = message.serialized_value_size != NULL_VALUE_SIZE
         return self.msg_class(
             body=message.value or b"",
-            _no_body=tombstone,
+            has_body=has_body,
             headers=headers,
             reply_to=headers.get("reply_to", ""),
             content_type=headers.get("content-type"),
@@ -103,7 +104,7 @@ class AioKafkaBatchParser(AioKafkaParser):
             headers=headers,
             batch_headers=batch_headers,
             _batch_body_missing=tuple(
-                record.serialized_value_size == -1 for record in message
+                record.serialized_value_size == NULL_VALUE_SIZE for record in message
             ),
             reply_to=headers.get("reply_to", ""),
             content_type=headers.get("content-type"),
