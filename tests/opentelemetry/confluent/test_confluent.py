@@ -3,6 +3,7 @@ from typing import Any
 from unittest.mock import MagicMock, call
 
 import pytest
+from confluent_kafka import Message
 from dirty_equals import IsStr, IsUUID
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -11,6 +12,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.semconv.trace import SpanAttributes as SpanAttr
 from opentelemetry.trace import SpanKind
 
+from faststream.confluent import Topic
 from faststream.confluent.opentelemetry import KafkaTelemetryMiddleware
 from faststream.opentelemetry import Baggage, CurrentBaggage
 from faststream.opentelemetry.consts import (
@@ -23,6 +25,7 @@ from tests.opentelemetry.basic import (
     counter_point,
     histogram_point,
 )
+from tests.opentelemetry.kafka_destination import BatchDestinationCase
 
 
 @pytest.mark.connected()
@@ -50,6 +53,7 @@ class TestTelemetry(ConfluentTestcaseConfig, LocalTelemetryTestcase):
             assert attrs[SpanAttr.MESSAGING_DESTINATION_NAME] == queue
 
         if span.kind == SpanKind.CONSUMER and action in {Action.CREATE, Action.PROCESS}:
+            assert attrs[SpanAttr.MESSAGING_DESTINATION_NAME] == queue
             assert attrs[MESSAGING_DESTINATION_PUBLISH_NAME] == queue
             assert attrs[SpanAttr.MESSAGING_MESSAGE_ID] == IsStr(regex=r"0-.+")
             assert attrs[SpanAttr.MESSAGING_KAFKA_DESTINATION_PARTITION] == 0
@@ -115,6 +119,8 @@ class TestTelemetry(ConfluentTestcaseConfig, LocalTelemetryTestcase):
         metrics = self.get_metrics(metric_reader)
         spans = self.get_spans(trace_exporter)
         _, publish, create_process, process = spans
+
+        assert (process.attributes or {})[SpanAttr.MESSAGING_DESTINATION_NAME] == queue
 
         assert (publish.attributes or {})[
             SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT
@@ -254,7 +260,9 @@ class TestTelemetry(ConfluentTestcaseConfig, LocalTelemetryTestcase):
         metrics = self.get_metrics(metric_reader)
         proc_dur, proc_msg, pub_dur, pub_msg = metrics
         spans = self.get_spans(trace_exporter)
-        create_process = spans[-2]
+        create_process, process = spans[-2:]
+
+        assert (process.attributes or {})[SpanAttr.MESSAGING_DESTINATION_NAME] == queue
 
         assert len(spans) == expected_span_count
         assert len(create_process.links) == expected_link_count
@@ -269,3 +277,15 @@ class TestTelemetry(ConfluentTestcaseConfig, LocalTelemetryTestcase):
             baggage=expected_baggage,
             batch_size=expected_msg_count,
         )
+
+
+@pytest.mark.confluent()
+class TestBatchDestination(ConfluentTestcaseConfig, BatchDestinationCase):
+    telemetry_middleware_class = KafkaTelemetryMiddleware
+    topic_class = Topic
+
+    @staticmethod
+    def record_value(record: Message) -> bytes:
+        value = record.value()
+        assert isinstance(value, bytes)
+        return value
