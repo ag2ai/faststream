@@ -1,8 +1,8 @@
 import asyncio
 import gc
 import json
-from abc import abstractmethod
-from typing import Any
+from abc import ABC, abstractmethod
+from typing import Any, Generic, TypeVar
 from unittest.mock import Mock
 
 import anyio
@@ -542,18 +542,29 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
                 await publisher.assert_called_once_with({"name": "Jane", "age": 20})
 
 
+_RecordT = TypeVar("_RecordT")
+
+
 @pytest.mark.asyncio()
-class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase):
+class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_RecordT]):
     tombstone: bytes
     kafka_response: type[Any]
 
-    async def test_broker_publish_tombstone(self, queue: str, mock: Mock) -> None:
+    @abstractmethod
+    def _raw_key_value(self, record: _RecordT) -> tuple[bytes | None, bytes | None]:
+        raise NotImplementedError
+
+    async def test_broker_publish_tombstone(
+        self,
+        queue: str,
+        mock: Mock,
+    ) -> None:
         broker = self.get_broker(apply_types=True)
         args, kwargs = self.get_subscriber_params(queue)
 
         @broker.subscriber(*args, **kwargs)
         async def handler(raw: Any = Context("message")) -> None:
-            mock(_raw_key_value(raw.raw_message))
+            mock(self._raw_key_value(raw.raw_message))
 
         async with self.patch_broker(broker) as test:
             await test.publish(self.tombstone, queue, key=b"delete")
@@ -575,7 +586,7 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase):
 
         @broker.subscriber(*args, **kwargs)
         async def handler(raw: Any = Context("message")) -> None:
-            mock(_raw_key_value(raw.raw_message))
+            mock(self._raw_key_value(raw.raw_message))
 
         publisher = broker.publisher(queue, key=b"default")
         async with self.patch_broker(broker):
@@ -584,41 +595,85 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase):
         mock.assert_called_once_with((expected, None))
 
     @pytest.mark.parametrize(
-        ("operation", "key", "expected"),
+        ("key", "expected_key"),
         (
-            pytest.param("publish", None, b"default", id="publish-default-key"),
-            pytest.param("publish", b"", b"", id="publish-empty-key"),
-            pytest.param("batch", None, b"default", id="batch-default-key"),
-            pytest.param("request", b"", b"", id="request-empty-key"),
+            pytest.param(None, b"default", id="default-key"),
+            pytest.param(b"", b"", id="empty-key"),
         ),
     )
-    async def test_decorated_publisher_tombstone(
-        self, queue: str, mock: Mock, operation: str, key: bytes | None, expected: bytes
+    async def test_publish_with_decorated_publisher_tombstone(
+        self, queue: str, mock: Mock, key: bytes | None, expected_key: bytes
     ) -> None:
         broker = self.get_broker(apply_types=True)
-        output = f"{queue}-output"
+        output_queue = f"{queue}-output"
+
         args, kwargs = self.get_subscriber_params(queue)
-        output_args, output_kwargs = self.get_subscriber_params(output)
+        output_args, output_kwargs = self.get_subscriber_params(output_queue)
 
         @broker.subscriber(*output_args, **output_kwargs)
         async def receive(raw: Any = Context("message")) -> None:
-            mock(_raw_key_value(raw.raw_message))
+            mock(self._raw_key_value(raw.raw_message))
 
-        @broker.publisher(output, key=b"default")
+        @broker.publisher(output_queue, key=b"default")
         @broker.subscriber(*args, **kwargs)
         async def reply() -> Any:
             return self.kafka_response(self.tombstone, key=key)
 
         async with self.patch_broker(broker) as test:
-            if operation == "request":
-                response = await test.request(b"input", queue)
-                assert _raw_key_value(response.raw_message) == (expected, None)
-            elif operation == "batch":
-                await test.publish_batch(b"input", topic=queue)
-            else:
-                await test.publish(b"input", queue)
+            await test.publish(b"input", queue)
 
-        mock.assert_called_once_with((expected, None))
+        mock.assert_called_once_with((expected_key, None))
+
+    async def test_publish_batch_with_decorated_publisher_tombstone(
+        self,
+        queue: str,
+        mock: Mock,
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        output_queue = f"{queue}-output"
+
+        args, kwargs = self.get_subscriber_params(queue)
+        output_args, output_kwargs = self.get_subscriber_params(output_queue)
+
+        @broker.subscriber(*output_args, **output_kwargs)
+        async def receive(raw: Any = Context("message")) -> None:
+            mock(self._raw_key_value(raw.raw_message))
+
+        @broker.publisher(output_queue, key=b"default")
+        @broker.subscriber(*args, **kwargs)
+        async def reply() -> Any:
+            return self.kafka_response(self.tombstone, key=b"key")
+
+        async with self.patch_broker(broker) as test:
+            await test.publish_batch(b"input", topic=queue)
+
+        mock.assert_called_once_with((b"key", None))
+
+    async def test_request_with_decorated_publisher_tombstone(
+        self,
+        queue: str,
+        mock: Mock,
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        output_queue = f"{queue}-output"
+
+        args, kwargs = self.get_subscriber_params(queue)
+        output_args, output_kwargs = self.get_subscriber_params(output_queue)
+
+        @broker.subscriber(*output_args, **output_kwargs)
+        async def receive(raw: Any = Context("message")) -> None:
+            mock(self._raw_key_value(raw.raw_message))
+
+        @broker.publisher(output_queue, key=b"default")
+        @broker.subscriber(*args, **kwargs)
+        async def reply() -> Any:
+            return self.kafka_response(self.tombstone, key=b"key")
+
+        async with self.patch_broker(broker) as test:
+            response = await test.request(b"input", queue)
+
+            assert self._raw_key_value(response.raw_message) == (b"key", None)
+        mock.assert_called_once_with((b"key", None))
 
     async def test_rejects_keyless_and_batched_tombstones(self, queue: str) -> None:
         broker = self.get_broker()
@@ -627,10 +682,3 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase):
                 await test.publish(self.tombstone, queue)
             with pytest.raises(ValueError, match="requires single-record publishing"):
                 await test.publish_batch(b"keep", self.tombstone, topic=queue)
-
-
-def _raw_key_value(record: Any) -> tuple[bytes | None, bytes | None]:
-    return (
-        record.key() if callable(record.key) else record.key,
-        record.value() if callable(record.value) else record.value,
-    )

@@ -3,6 +3,8 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from confluent_kafka import Message
+from typing_extensions import override
 
 from faststream import AckPolicy, BaseMiddleware, Context
 from faststream.confluent import TOMBSTONE, KafkaResponse
@@ -19,9 +21,15 @@ from .basic import ConfluentMemoryTestcaseConfig
 
 @pytest.mark.confluent()
 @pytest.mark.asyncio()
-class TestTestclient(ConfluentMemoryTestcaseConfig, KafkaTombstoneTestclientTestcase):
+class TestTestclient(
+    ConfluentMemoryTestcaseConfig, KafkaTombstoneTestclientTestcase[Message]
+):
     tombstone = TOMBSTONE
     kafka_response = KafkaResponse
+
+    @override
+    def _raw_key_value(self, record: Message) -> tuple[bytes | None, bytes | None]:
+        return (record.key(), record.value())
 
     async def test_publish_none_tombstone(
         self,
