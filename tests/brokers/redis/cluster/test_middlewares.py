@@ -5,30 +5,27 @@ from tests.brokers.base.middlewares import (
     MiddlewareTestcase,
     MiddlewaresOrderTestcase,
 )
-from tests.brokers.redis.basic import (
+
+from .basic import (
     RedisClusterMemoryTestcaseConfig,
     RedisClusterTestcaseConfig,
 )
 
 
 @pytest.mark.redis_cluster()
-class TestClusterMiddlewaresOrder(
-    RedisClusterMemoryTestcaseConfig, MiddlewaresOrderTestcase
-):
+class TestMiddlewaresOrder(RedisClusterMemoryTestcaseConfig, MiddlewaresOrderTestcase):
     pass
 
 
 @pytest.mark.slow()
 @pytest.mark.connected()
 @pytest.mark.redis_cluster()
-class TestClusterMiddlewares(RedisClusterTestcaseConfig, MiddlewareTestcase):
+class TestMiddlewares(RedisClusterTestcaseConfig, MiddlewareTestcase):
     pass
 
 
 @pytest.mark.slow()
 @pytest.mark.connected()
 @pytest.mark.redis_cluster()
-class TestClusterExceptionMiddlewares(
-    RedisClusterTestcaseConfig, ExceptionMiddlewareTestcase
-):
+class TestExceptionMiddlewares(RedisClusterTestcaseConfig, ExceptionMiddlewareTestcase):
     pass
