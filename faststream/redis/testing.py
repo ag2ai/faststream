@@ -402,16 +402,16 @@ class FakeProducer(RedisFastProducer):
             subscribers_connection = b.config.broker_config.connection
             visitors = (
                 ChannelVisitor(
-                    channel_encoding,
-                    subscribers_connection.encoding,
-                    channel_encoding_errors,
-                    subscribers_connection.encoding_errors,
+                    channel_encoding=channel_encoding,
+                    pattern_encoding=subscribers_connection.encoding,
+                    channel_encoding_errors=channel_encoding_errors,
+                    pattern_encoding_errors=subscribers_connection.encoding_errors,
                 ),
                 ListVisitor(),
                 StreamVisitor(),
             )
             for handler in b.subscribers:
-                handler = cast("LogicSubscriber", handler)
+                handler = cast("LogicSubscriber[Any, Any]", handler)
                 for visitor in visitors:
                     visited_ch = visitor.visit(**destination, sub=handler)
                     if visited_ch is None:
@@ -516,6 +516,177 @@ async def build_message(
         serializer=serializer,
         codec=codec,
     )
+
+
+class Visitor(Protocol):
+    def visit(
+        self,
+        *,
+        channel: str | None,
+        list: str | None,
+        stream: str | None,
+        sub: "LogicSubscriber[Any, Any]",
+    ) -> str | None: ...
+
+    def get_message(
+        self, channel: str, body: Any, sub: "LogicSubscriber[Any, Any]"
+    ) -> Any: ...
+
+
+class ChannelVisitor(Visitor):
+    def __init__(
+        self,
+        *,
+        channel_encoding: str = "utf-8",
+        pattern_encoding: str = "utf-8",
+        channel_encoding_errors: str = "strict",
+        pattern_encoding_errors: str = "strict",
+    ) -> None:
+        self.channel_encoding = channel_encoding
+        self.pattern_encoding = pattern_encoding
+        self.channel_encoding_errors = channel_encoding_errors
+        self.pattern_encoding_errors = pattern_encoding_errors
+
+    @override
+    def visit(
+        self,
+        *,
+        sub: "LogicSubscriber[Any, Any]",
+        channel: str | None = None,
+        list: str | None = None,
+        stream: str | None = None,
+    ) -> str | None:
+        if channel is None or not isinstance(sub, ChannelSubscriber):
+            return None
+
+        sub_channel = sub.channel
+
+        if sub_channel.pattern:
+            # A pattern is a Redis PSUBSCRIBE glob, not a broker address
+            # template: it must not fall back to literal equality.
+            if _redis_glob_matches(
+                sub_channel.name,
+                channel,
+                self.pattern_encoding,
+                self.channel_encoding,
+                self.pattern_encoding_errors,
+                self.channel_encoding_errors,
+            ):
+                return channel
+            return None
+
+        if channel == sub_channel.name:
+            return channel
+
+        return None
+
+    @override
+    def get_message(  # type: ignore[override]
+        self,
+        channel: str,
+        body: Any,
+        sub: "ChannelSubscriber",
+    ) -> Any:
+        return PubSubMessage(
+            type="message",
+            data=body,
+            channel=channel,
+            # Real Redis reports the pattern it was psubscribed with; this keeps
+            # reporting the template, as it did before the two were split apart.
+            # Aligning it belongs with #2450, which gives the template a meaning.
+            pattern=sub.channel.address.template.encode()
+            if sub.channel.pattern
+            else None,
+        )
+
+
+class ListVisitor(Visitor):
+    @override
+    def visit(
+        self,
+        *,
+        sub: "LogicSubscriber[Any, Any]",
+        channel: str | None = None,
+        list: str | None = None,
+        stream: str | None = None,
+    ) -> str | None:
+        if list is None or not isinstance(sub, _ListHandlerMixin):
+            return None
+
+        if list == sub.list_sub.name:
+            return list
+
+        return None
+
+    @override
+    def get_message(  # type: ignore[override]
+        self,
+        channel: str,
+        body: Any,
+        sub: "_ListHandlerMixin[Any, Any]",
+    ) -> Any:
+        if sub.list_sub.batch:
+            return BatchListMessage(
+                type="blist",
+                channel=channel,
+                data=body if isinstance(body, list) else [body],
+            )
+
+        return DefaultListMessage(
+            type="list",
+            channel=channel,
+            data=body,
+        )
+
+
+class StreamVisitor(Visitor):
+    @override
+    def visit(
+        self,
+        *,
+        sub: "LogicSubscriber[Any, Any]",
+        channel: str | None = None,
+        list: str | None = None,
+        stream: str | None = None,
+    ) -> str | None:
+        if stream is None or not isinstance(sub, _StreamHandlerMixin):
+            return None
+
+        if stream == sub.stream_sub.name:
+            return stream
+
+        return None
+
+    @override
+    def get_message(  # type: ignore[override]
+        self,
+        channel: str,
+        body: Any,
+        sub: "_StreamHandlerMixin[Any, Any]",
+    ) -> Any:
+        message: BatchStreamMessage | DefaultStreamMessage
+        if sub.stream_sub.batch:
+            message = BatchStreamMessage(
+                type="bstream",
+                channel=channel,
+                data=[{bDATA_KEY: body}],
+                message_ids=[],
+            )
+        else:
+            message = DefaultStreamMessage(
+                type="stream",
+                channel=channel,
+                data={bDATA_KEY: body},
+                message_ids=[],
+            )
+
+        if sub.stream_sub.claim_min_idle_time is not None:
+            # The in-memory broker has no claiming: every delivery is a new
+            # message, so expose the new-message metadata values
+            message["idle_times"] = [0]
+            message["delivery_counts"] = [0]
+
+        return message
 
 
 def _signed_byte(value: int) -> int:
@@ -674,176 +845,6 @@ def _redis_glob_matches(
         pattern.encode(pattern_encoding, errors=pattern_encoding_errors),
         channel.encode(channel_encoding, errors=channel_encoding_errors),
     )
-
-
-class Visitor(Protocol):
-    def visit(
-        self,
-        *,
-        channel: str | None,
-        list: str | None,
-        stream: str | None,
-        sub: "LogicSubscriber[Any, Any]",
-    ) -> str | None: ...
-
-    def get_message(
-        self, channel: str, body: Any, sub: "LogicSubscriber[Any, Any]"
-    ) -> Any: ...
-
-
-class ChannelVisitor(Visitor):
-    def __init__(
-        self,
-        channel_encoding: str = "utf-8",
-        pattern_encoding: str = "utf-8",
-        channel_encoding_errors: str = "strict",
-        pattern_encoding_errors: str = "strict",
-    ) -> None:
-        self.channel_encoding = channel_encoding
-        self.pattern_encoding = pattern_encoding
-        self.channel_encoding_errors = channel_encoding_errors
-        self.pattern_encoding_errors = pattern_encoding_errors
-
-    @override
-    def visit(
-        self,
-        *,
-        sub: "LogicSubscriber[Any, Any]",
-        channel: str | None = None,
-        list: str | None = None,
-        stream: str | None = None,
-    ) -> str | None:
-        if channel is None or not isinstance(sub, ChannelSubscriber):
-            return None
-
-        sub_channel = sub.channel
-
-        if sub_channel.pattern:
-            # A pattern is a Redis PSUBSCRIBE glob, not a broker address
-            # template: it must not fall back to literal equality.
-            if _redis_glob_matches(
-                sub_channel.name,
-                channel,
-                self.pattern_encoding,
-                self.channel_encoding,
-                self.pattern_encoding_errors,
-                self.channel_encoding_errors,
-            ):
-                return channel
-            return None
-
-        if channel == sub_channel.name:
-            return channel
-
-        return None
-
-    @override
-    def get_message(  # type: ignore[override]
-        self,
-        channel: str,
-        body: Any,
-        sub: "ChannelSubscriber",
-    ) -> Any:
-        return PubSubMessage(
-            type="message",
-            data=body,
-            channel=channel,
-            # Real Redis reports the pattern it was psubscribed with; this keeps
-            # reporting the template, as it did before the two were split apart.
-            # Aligning it belongs with #2450, which gives the template a meaning.
-            pattern=sub.channel.address.template.encode()
-            if sub.channel.pattern
-            else None,
-        )
-
-
-class ListVisitor(Visitor):
-    @override
-    def visit(
-        self,
-        *,
-        sub: "LogicSubscriber[Any, Any]",
-        channel: str | None = None,
-        list: str | None = None,
-        stream: str | None = None,
-    ) -> str | None:
-        if list is None or not isinstance(sub, _ListHandlerMixin):
-            return None
-
-        if list == sub.list_sub.name:
-            return list
-
-        return None
-
-    @override
-    def get_message(  # type: ignore[override]
-        self,
-        channel: str,
-        body: Any,
-        sub: "_ListHandlerMixin[Any, Any]",
-    ) -> Any:
-        if sub.list_sub.batch:
-            return BatchListMessage(
-                type="blist",
-                channel=channel,
-                data=body if isinstance(body, list) else [body],
-            )
-
-        return DefaultListMessage(
-            type="list",
-            channel=channel,
-            data=body,
-        )
-
-
-class StreamVisitor(Visitor):
-    @override
-    def visit(
-        self,
-        *,
-        sub: "LogicSubscriber[Any, Any]",
-        channel: str | None = None,
-        list: str | None = None,
-        stream: str | None = None,
-    ) -> str | None:
-        if stream is None or not isinstance(sub, _StreamHandlerMixin):
-            return None
-
-        if stream == sub.stream_sub.name:
-            return stream
-
-        return None
-
-    @override
-    def get_message(  # type: ignore[override]
-        self,
-        channel: str,
-        body: Any,
-        sub: "_StreamHandlerMixin[Any, Any]",
-    ) -> Any:
-        message: BatchStreamMessage | DefaultStreamMessage
-        if sub.stream_sub.batch:
-            message = BatchStreamMessage(
-                type="bstream",
-                channel=channel,
-                data=[{bDATA_KEY: body}],
-                message_ids=[],
-            )
-        else:
-            message = DefaultStreamMessage(
-                type="stream",
-                channel=channel,
-                data={bDATA_KEY: body},
-                message_ids=[],
-            )
-
-        if sub.stream_sub.claim_min_idle_time is not None:
-            # The in-memory broker has no claiming: every delivery is a new
-            # message, so expose the new-message metadata values
-            message["idle_times"] = [0]
-            message["delivery_counts"] = [0]
-
-        return message
 
 
 class _DestinationKwargs(TypedDict, total=False):

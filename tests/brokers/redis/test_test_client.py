@@ -109,6 +109,7 @@ class TestTestclient(
             handler.mock.assert_called_once_with("1")
 
     async def test_pub_sub_question_mark_pattern(self) -> None:
+        """Regression for https://github.com/ag2ai/faststream/issues/3368."""
         broker = self.get_broker()
 
         @broker.subscriber(PubSub("logs.?", pattern=True))
@@ -121,6 +122,7 @@ class TestTestclient(
             handler.mock.assert_called_once_with("1")
 
     async def test_pub_sub_character_class_pattern(self) -> None:
+        """Regression for https://github.com/ag2ai/faststream/issues/3368."""
         broker = self.get_broker()
 
         @broker.subscriber(PubSub("logs.[ab]", pattern=True))
@@ -167,7 +169,13 @@ class TestTestclient(
             latin1_handler.mock.assert_not_called()
             latin1_ascii_handler.mock.assert_called_once_with("2")
 
-    @pytest.mark.parametrize("encoding_errors", ("replace", "ignore"))
+    @pytest.mark.parametrize(
+        "encoding_errors",
+        (
+            pytest.param("replace", id="replace-invalid-bytes"),
+            pytest.param("ignore", id="ignore-invalid-bytes"),
+        ),
+    )
     async def test_pub_sub_pattern_uses_broker_encoding_errors(
         self,
         encoding_errors: str,
