@@ -65,13 +65,25 @@ class StreamMessage(Generic[MsgType]):
 
         # Setup later
         self.__decoder: Decoder[Self] | None = None
+        self.__uses_default_decoder = False
         self.__decoded_caches: dict[
             Any,
             Any,
         ] = {}  # Cache values between filters and tests
 
+    @property
+    def uses_default_decoder(self) -> bool:
+        """Whether the active decoder is the subscriber's default."""
+        return self.__uses_default_decoder
+
     def set_decoder(self, decoder: "Decoder[Self]") -> None:
         self.__decoder = decoder
+        self.__uses_default_decoder = False
+
+    def set_default_decoder(self, decoder: "Decoder[Self]") -> None:
+        """Install the broker's decoder through the usual decoder hook."""
+        self.set_decoder(decoder)
+        self.__uses_default_decoder = True
 
     def clear_cache(self) -> None:
         self.__decoded_caches.clear()
