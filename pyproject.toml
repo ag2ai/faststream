@@ -121,6 +121,7 @@ lint = [
     "mypy==2.4.0",
     "pyright==1.1.414",
     "pyrefly==1.4.0",
+    "ty==1.0.0",
     # type checkers extensions
     "types-Deprecated",
     "types-PyYAML",
@@ -227,6 +228,7 @@ module = [
     "tests.opentelemetry.basic",
     "tests.prometheus.basic",
     "tests.brokers.base.*",
+    "tests.brokers.redis.call_assertions",
     "tests.brokers.redis.stream_claim",
 ]
 disallow_untyped_decorators = false
@@ -280,6 +282,16 @@ project-includes = ["tests/mypy"]
 python-version = "3.10"
 # the include is explicit; a checkout under an ignored path (a worktree) matches nothing otherwise
 use-ignore-files = false
+
+[tool.ty.src]
+include = ["tests/mypy"]
+respect-ignore-files = false
+
+[tool.ty.environment]
+python-version = "3.10"
+
+[tool.ty.rules]
+unused-ignore-comment = "error"
 
 [tool.pytest.ini_options]
 minversion = "7.0"

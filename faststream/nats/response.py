@@ -129,3 +129,25 @@ class NatsPublishCommand(BatchPublishCommand):
             f"publish_type={self.publish_type}",
         ))
         return f"{self.__class__.__name__}({', '.join(body)})"
+
+
+class NatsPublishIncrementCommand(NatsPublishCommand):
+    """A command that adds a value to a distributed counter."""
+
+    def __init__(
+        self,
+        value: int,
+        *,
+        subject: str,
+        timeout: float = 0.5,
+    ) -> None:
+        # A counter stream rejects a message that has a body
+        super().__init__(
+            b"",
+            subject=subject,
+            headers={"Nats-Incr": f"{value:+d}"},
+            timeout=timeout,
+            _publish_type=PublishType.PUBLISH,
+        )
+
+        self.value = value
