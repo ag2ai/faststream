@@ -77,18 +77,14 @@ async def encode_kafka_batch(
     codec: "CodecProto",
     serializer: "SerializerProto | None",
     key_for: Callable[[int], object],
-    partition: int | None,
-) -> Sequence[tuple[bytes | None, str | None]]:
+) -> tuple[Sequence[tuple[bytes | None, str | None]], bool]:
     encoded_inputs = [_batch_body(body) for body in bodies]
     has_tombstones = any(isinstance(body, Tombstone) for body in encoded_inputs)
     if isinstance(codec, BatchCodecProto):
         if has_tombstones:
             msg = "TOMBSTONE batches require per-record encoding, not BatchCodecProto"
             raise ValueError(msg)
-        return await codec.encode_batch(encoded_inputs, serializer)
-    if has_tombstones and partition is None:
-        msg = "TOMBSTONE batches require an explicit partition"
-        raise ValueError(msg)
+        return await codec.encode_batch(encoded_inputs, serializer), False
 
     return [
         await encode_or_tombstone(
@@ -99,7 +95,7 @@ async def encode_kafka_batch(
             none_is_tombstone=False,
         )
         for index, body in enumerate(encoded_inputs)
-    ]
+    ], has_tombstones
 
 
 def _batch_body(body: Any) -> Any:
