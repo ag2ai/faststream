@@ -1,7 +1,7 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, call
 
 import anyio
@@ -25,6 +25,9 @@ from tests.brokers.base.consume import BrokerRealConsumeTestcase
 
 from .basic import RedisClusterTestcaseConfig, assert_tasks_completed
 from .settings import SettingsCluster
+
+if TYPE_CHECKING:
+    from faststream.message import StreamMessage
 
 
 class Item(BaseModel):
@@ -406,7 +409,7 @@ class TestConsumeList(RedisClusterTestcaseConfig):
             await broker.start()
             await broker.publish("first", list=queue)
             await broker.publish("second", list=queue)
-            iterator = aiter(sub)
+            iterator: AsyncIterator[StreamMessage[Any]] = aiter(sub)
             with anyio.fail_after(self.timeout):
                 first = await anext(iterator)
                 second = await anext(iterator)
@@ -551,7 +554,7 @@ class TestConsumeStream(RedisClusterTestcaseConfig):
             await broker.start()
             await broker.publish("first", stream=queue)
             await broker.publish("second", stream=queue)
-            iterator = aiter(sub)
+            iterator: AsyncIterator[StreamMessage[Any]] = aiter(sub)
             with anyio.fail_after(self.timeout):
                 first = await anext(iterator)
                 second = await anext(iterator)

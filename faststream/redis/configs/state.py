@@ -2,9 +2,9 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeAlias, TypeVar, cast
 
-from redis.asyncio.client import Redis
+from redis.asyncio.client import PubSub, Redis
 from redis.asyncio.cluster import RedisCluster
 from redis.asyncio.connection import ConnectionPool
 from redis.asyncio.sentinel import Sentinel
@@ -68,6 +68,9 @@ class ConnectionState(ABC, Generic[ClientT]):
 
     def __bool__(self) -> bool:
         return self._connected
+
+    def pubsub(self) -> "RedisPubSub":
+        return cast("Redis[bytes]", self.client).pubsub()
 
     @abstractmethod
     async def connect(self) -> ClientT: ...
@@ -202,25 +205,17 @@ class RedisClusterConnectionState(ConnectionState["RedisCluster[bytes]"]):
         return await run_in_executor(self._thread_pool, sync.publish, channel, body)
 
     def pubsub(self) -> "_SyncPubSubProxy":
-        if self._thread_pool is not None:
-            pool = self._thread_pool
-        elif self._client is not None:
-            # Test mode: store the pool so disconnect() cleans it up
-            pool = self._thread_pool = ThreadPoolExecutor(max_workers=1)
-        else:
+        if not self._connected:
             msg = "Pub/Sub proxy is not available"
             raise IncorrectState(msg)
 
         sync = self._get_sync_cluster()
-        return _SyncPubSubProxy(sync, pool)
+        assert self._thread_pool is not None
+        return _SyncPubSubProxy(sync, self._thread_pool)
 
     def _get_sync_cluster(self) -> Any:
         if self._sync_cluster is not None:
             return self._sync_cluster
-
-        # Test mode: _client set by _fake_connect, _connected stays False
-        if not self._connected and self._client is not None:
-            return self._client
 
         raw = self._options
         nodes = [ClusterNode(n.host, n.port) for n in raw.get("startup_nodes", [])]
@@ -280,3 +275,6 @@ class _SyncPubSubProxy:
 
     async def aclose(self) -> None:
         await run_in_executor(self._pool, self._psub.close)
+
+
+RedisPubSub: TypeAlias = PubSub | _SyncPubSubProxy

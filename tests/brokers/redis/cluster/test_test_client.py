@@ -35,6 +35,21 @@ class TestTestclient(
         assert payload is not None
         assert BinaryMessageFormatV1.parse(payload)[0] == b"hello"
 
+    @pytest.mark.connected()
+    async def test_in_memory_context_restores_the_cluster_connection(
+        self, queue: str
+    ) -> None:
+        async with self.get_broker() as broker:
+            client = await broker.connect()
+
+            async with self.patch_broker(broker) as br:
+                await br.publish("in-memory", list=queue)
+
+            await broker.publish("on Redis", list=queue)
+            payload = await client.lpop(queue)
+            assert payload is not None
+            assert BinaryMessageFormatV1.parse(payload)[0] == b"on Redis"
+
     async def test_respect_middleware(self, queue: str, mock: MagicMock) -> None:
         class Middleware(BaseMiddleware):
             async def on_receive(self) -> None:
