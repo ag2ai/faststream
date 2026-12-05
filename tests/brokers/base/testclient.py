@@ -625,7 +625,9 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_R
         mock.assert_called_once_with((expected_key, None))
 
     async def test_publish_batch_with_decorated_publisher_tombstone(
-        self, queue: str, mock: Mock,
+        self,
+        queue: str,
+        mock: Mock,
     ) -> None:
         broker = self.get_broker(apply_types=True)
         output_queue = f"{queue}-output"
@@ -648,7 +650,9 @@ class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_R
         mock.assert_called_once_with((b"key", None))
 
     async def test_request_with_decorated_publisher_tombstone(
-        self, queue: str, mock: Mock,
+        self,
+        queue: str,
+        mock: Mock,
     ) -> None:
         broker = self.get_broker(apply_types=True)
         output_queue = f"{queue}-output"
