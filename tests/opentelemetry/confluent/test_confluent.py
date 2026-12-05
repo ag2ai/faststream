@@ -3,6 +3,7 @@ from typing import Any
 from unittest.mock import MagicMock, call
 
 import pytest
+from confluent_kafka import Message
 from dirty_equals import IsStr, IsUUID
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
@@ -11,8 +12,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.semconv.trace import SpanAttributes as SpanAttr
 from opentelemetry.trace import SpanKind
 
+from faststream.confluent import Topic
 from faststream.confluent.opentelemetry import KafkaTelemetryMiddleware
-from faststream.confluent.testing import MockConfluentMessage
 from faststream.opentelemetry import Baggage, CurrentBaggage
 from faststream.opentelemetry.consts import (
     MESSAGING_DESTINATION_PUBLISH_NAME,
@@ -279,18 +280,12 @@ class TestTelemetry(ConfluentTestcaseConfig, LocalTelemetryTestcase):
 
 
 @pytest.mark.confluent()
-class TestBatchDestination(BatchDestinationCase):
+class TestBatchDestination(ConfluentTestcaseConfig, BatchDestinationCase):
     telemetry_middleware_class = KafkaTelemetryMiddleware
+    topic_class = Topic
 
     @staticmethod
-    def make_record(topic: str, partition: int) -> MockConfluentMessage:
-        return MockConfluentMessage(
-            raw_msg=b"x",
-            topic=topic,
-            key=b"",
-            headers=(),
-            offset=0,
-            partition=partition,
-            timestamp_type=0,
-            timestamp_ms=0,
-        )
+    def record_value(record: Message) -> bytes:
+        value = record.value()
+        assert isinstance(value, bytes)
+        return value
