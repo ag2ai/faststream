@@ -1,29 +1,31 @@
 import logging
 from abc import abstractmethod
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any, Optional, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union, cast
 
 import anyio
-from typing_extensions import override
+from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import (
     SubscriberSpecification,
     SubscriberUsecase,
 )
-from faststream._internal.endpoint.subscriber.mixins import ConcurrentMixin, TasksMixin
-from faststream.redis.message import (
-    UnifyRedisDict,
-)
+from faststream._internal.endpoint.subscriber.utils import default_filter
+from faststream._internal.types import P_HandlerParams, StreamMsgType, T_HandlerReturn
+from faststream.redis.call_wrapper import RedisHandlerCallWrapper
+from faststream.redis.message import BaseRedisMsgType
 from faststream.redis.publisher.fake import RedisFakePublisher
 
 if TYPE_CHECKING:
+    from fast_depends.dependencies import Dependant
     from redis.asyncio.client import Redis
 
     from faststream._internal.endpoint.publisher import PublisherProto
     from faststream._internal.endpoint.subscriber.call_item import (
         CallsCollection,
     )
+    from faststream._internal.types import CustomCallable, Filter
     from faststream.message import StreamMessage as BrokerStreamMessage
     from faststream.redis.configs import RedisBrokerConfig
     from faststream.redis.subscriber.config import RedisSubscriberConfig
@@ -38,21 +40,80 @@ Offset: TypeAlias = bytes
 CONSUME_ERROR_BACKOFF_SECONDS = 5
 
 
-class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
+class LogicSubscriber(
+    SubscriberUsecase[BaseRedisMsgType, StreamMsgType],
+    Generic[BaseRedisMsgType, StreamMsgType],
+):
     """A class to represent a Redis handler."""
 
     __slots__ = ("config",)
 
     _outer_config: "RedisBrokerConfig"
+    _call_wrapper_class = RedisHandlerCallWrapper
 
     def __init__(
         self,
-        config: "RedisSubscriberConfig",
+        config: "RedisSubscriberConfig[BaseRedisMsgType, StreamMsgType]",
         specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[Any]",
+        calls: "CallsCollection[BaseRedisMsgType, StreamMsgType]",
     ) -> None:
         super().__init__(config, specification, calls)
         self.config = config
+
+    @overload
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn],
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]": ...
+
+    @overload
+    def __call__(
+        self,
+        func: None = None,
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> Callable[
+        [Callable[P_HandlerParams, T_HandlerReturn]],
+        "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+    ]: ...
+
+    @override
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn] | None = None,
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> Union[
+        "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+        Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+        ],
+    ]:
+        # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
+        return cast(
+            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
+            "[Callable[P_HandlerParams, T_HandlerReturn]], "
+            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            super().__call__(
+                func,
+                filter=filter,
+                parser=parser,
+                decoder=decoder,
+                dependencies=dependencies,
+            ),
+        )
 
     @property
     def _client(self) -> "Redis[bytes]":
@@ -60,7 +121,7 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
 
     def _make_response_publisher(
         self,
-        message: "BrokerStreamMessage[UnifyRedisDict]",
+        message: StreamMsgType,
     ) -> Sequence["PublisherProto"]:
         return (
             RedisFakePublisher(
@@ -82,7 +143,9 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
         start_signal = anyio.Event()
 
         if self.calls:
-            self.add_task(self._consume, args, {"start_signal": start_signal})
+            self.tasks_supervisor.add_task(
+                self._consume, args, {"start_signal": start_signal}
+            )
 
             with anyio.fail_after(3.0):
                 await start_signal.wait()
@@ -91,8 +154,6 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
             start_signal.set()
 
     async def _consume(self, *args: Any, start_signal: anyio.Event) -> None:
-        connected = True
-
         while self.running:
             try:
                 await self._get_msgs(*args)
@@ -103,16 +164,7 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
                     message="Message fetch error",
                     exc_info=e,
                 )
-
-                if connected:
-                    connected = False
-
                 await anyio.sleep(CONSUME_ERROR_BACKOFF_SECONDS)
-
-            else:
-                if not connected:
-                    connected = True
-
             finally:
                 if not start_signal.is_set():
                     with suppress(Exception):
@@ -131,29 +183,3 @@ class LogicSubscriber(TasksMixin, SubscriberUsecase[UnifyRedisDict]):
             "channel": channel,
             "message_id": getattr(message, "message_id", ""),
         }
-
-    async def consume_one(self, msg: Any) -> None:
-        await self.consume(msg)
-
-
-class ConcurrentSubscriber(
-    ConcurrentMixin["BrokerStreamMessage[Any]"],
-    LogicSubscriber,
-):
-    __slots__ = ()
-
-    def __init__(
-        self,
-        config: "RedisSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[Any]",
-        max_workers: int,
-    ) -> None:
-        super().__init__(config, specification, calls, max_workers=max_workers)
-
-    async def start(self) -> None:
-        await super().start()
-        self.start_consume_task()
-
-    async def consume_one(self, msg: "BrokerStreamMessage[Any]") -> None:
-        await self._put_msg(msg)

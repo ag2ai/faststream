@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -657,3 +658,56 @@ class BrokerPublishTestcase(BaseTestcaseConfig[Any]):
         assert event2.is_set()
         mock.assert_called_once_with("APP", "BROKER 1")
         mock2.assert_called_once_with("APP", "BROKER 2")
+
+
+publisher_key_cases = pytest.mark.parametrize(
+    ("key", "expected"),
+    (
+        pytest.param(None, b"default", id="publisher-default"),
+        pytest.param(b"", b"", id="empty-key"),
+        pytest.param(b"custom", b"custom", id="custom-key"),
+    ),
+)
+
+
+@pytest.mark.asyncio()
+@publisher_key_cases
+class KafkaPublisherKeyTestcase(BaseTestcaseConfig[Any]):
+    response_class: Callable[..., Response]
+
+    @pytest.mark.parametrize(
+        "batch", (pytest.param(False, id="single"), pytest.param(True, id="batch"))
+    )
+    async def test_response_key_override(
+        self, queue: str, key: bytes | None, expected: bytes, batch: bool
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/3355."""
+        broker = self.get_broker()
+
+        @broker.subscriber(queue + "-input")
+        @broker.publisher(queue, key=b"default", batch=batch)
+        async def respond(body: str) -> Response:
+            return self.response_class(body, key=key)
+
+        @broker.subscriber(queue)
+        async def receive(body: str) -> None:
+            pass
+
+        async with self.patch_broker(broker):
+            await broker.publish("hello", queue + "-input")
+            await receive.assert_called_once_with("hello", key=expected)
+
+    async def test_request_key_override(
+        self, queue: str, key: bytes | None, expected: bytes
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/3355."""
+        broker = self.get_broker()
+        publisher = broker.publisher(queue, key=b"default")
+
+        @broker.subscriber(queue)
+        async def receive(body: str) -> None:
+            pass
+
+        async with self.patch_broker(broker):
+            await publisher.request("hello", key=key)
+            await receive.assert_called_once_with("hello", key=expected)

@@ -13,17 +13,16 @@ from faststream.nats import (
     PubAck,
     TestNatsBroker,
 )
+from faststream.nats.call_wrapper import NatsHandlerCallWrapper
 from faststream.nats.fastapi import NatsRouter as FastAPIRouter
 from faststream.nats.message import NatsKvMessage, NatsObjMessage
 from faststream.nats.opentelemetry import NatsTelemetryMiddleware
 from faststream.nats.prometheus import NatsPrometheusMiddleware
 from faststream.nats.publisher.usecase import LogicPublisher
 from faststream.nats.schemas import ObjWatch, PullSub
-from faststream.nats.subscriber.usecases import (
+from faststream.nats.subscriber import (
     BatchPullStreamSubscriber,
-    ConcurrentCoreSubscriber,
     ConcurrentPullStreamSubscriber,
-    ConcurrentPushStreamSubscriber,
     CoreSubscriber,
     KeyValueWatchSubscriber,
     ObjStoreWatchSubscriber,
@@ -65,11 +64,11 @@ NatsBroker(decoder=custom_decoder)
 
 
 def sync_parser(msg: Msg) -> NatsMessage:
-    return ""  # type: ignore[return-value]
+    raise NotImplementedError
 
 
 async def async_parser(msg: Msg) -> NatsMessage:
-    return ""  # type: ignore[return-value]
+    raise NotImplementedError
 
 
 async def custom_parser(
@@ -485,17 +484,30 @@ def check_subscriber_instance_type(
     sub4 = broker.subscriber("test", stream="stream", pull_sub=True, max_workers=2)
     assert_type(sub4, ConcurrentPullStreamSubscriber)
 
+    sub4_plain = broker.subscriber(
+        "test", stream="stream", pull_sub=PullSub(), max_workers=2
+    )
+    assert_type(sub4_plain, ConcurrentPullStreamSubscriber)
+
+    sub4_single = broker.subscriber("test", stream="stream", pull_sub=True, max_workers=1)
+    assert_type(sub4_single, PullStreamSubscriber)
+
+    sub4_plain_single = broker.subscriber(
+        "test", stream="stream", pull_sub=PullSub(), max_workers=1
+    )
+    assert_type(sub4_plain_single, PullStreamSubscriber)
+
     sub5 = broker.subscriber("test", stream="stream", pull_sub=True)
     assert_type(sub5, PullStreamSubscriber)
 
     sub6 = broker.subscriber("test", stream="stream", max_workers=2)
-    assert_type(sub6, ConcurrentPushStreamSubscriber)
+    assert_type(sub6, PushStreamSubscriber)
 
     sub7 = broker.subscriber("test", stream="stream")
     assert_type(sub7, PushStreamSubscriber)
 
     sub8 = broker.subscriber("test", max_workers=2)
-    assert_type(sub8, ConcurrentCoreSubscriber)
+    assert_type(sub8, CoreSubscriber)
 
     sub9 = broker.subscriber("test")
     assert_type(sub9, CoreSubscriber)
@@ -506,6 +518,42 @@ def check_publisher_instance_type(
 ) -> None:
     publisher = broker.publisher("test")
     assert_type(publisher, LogicPublisher)
+
+
+async def check_call_assertions_take_the_nats_fields(
+    broker: NatsBroker | FastAPIRouter | NatsRouter,
+) -> None:
+    # A sync handler: mypy and pyright spell an `async def`'s return type differently
+    @broker.subscriber("test")
+    def handle() -> None: ...
+
+    assert_type(handle, NatsHandlerCallWrapper[[], None])
+    await handle.assert_called_once_with(None, subject="test")
+    await handle.assert_called_with(subject="test")
+    await handle.assert_any_call(subject="test")
+
+    # Every subscriber variant takes the base's overloads: a JetStream and a store one
+    @broker.subscriber("test", stream="stream")
+    def streamed() -> None: ...
+
+    assert_type(streamed, NatsHandlerCallWrapper[[], None])
+
+    @broker.subscriber("key", kv_watch="bucket")
+    def watched() -> None: ...
+
+    assert_type(watched, NatsHandlerCallWrapper[[], None])
+
+    # The publisher's own type is pinned in `check_publisher_instance_type`; here its
+    # methods take the field, which only the NATS mixin gives them
+    publisher = broker.publisher("test")
+
+    @publisher
+    def published() -> None: ...
+
+    assert_type(published, NatsHandlerCallWrapper[[], None])
+    await publisher.assert_called_once_with(None, subject="test")
+    await publisher.assert_called_with(subject="test")
+    await publisher.assert_any_call(subject="test")
 
 
 NatsBroker(routers=[NatsRouter()])

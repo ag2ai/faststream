@@ -1,14 +1,23 @@
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Sequence
-from typing import TYPE_CHECKING, Any, Optional, cast
+from collections.abc import AsyncIterator, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 import anyio
 from aio_pika.exceptions import ChannelInvalidStateError
-from typing_extensions import override
+from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
+from faststream._internal.endpoint.subscriber.utils import default_filter
 from faststream._internal.endpoint.utils import process_msg
+from faststream._internal.types import P_HandlerParams, T_HandlerReturn
+from faststream.rabbit.address import (
+    as_declared,
+    broker_exchange,
+    broker_queue,
+    broker_queue_routing_key,
+)
+from faststream.rabbit.call_wrapper import RabbitHandlerCallWrapper
 from faststream.rabbit.parser import AioPikaParser
 from faststream.rabbit.publisher.fake import RabbitFakePublisher
 from faststream.rabbit.schemas import RabbitExchange
@@ -16,12 +25,14 @@ from faststream.rabbit.schemas.constants import REPLY_TO_QUEUE_EXCHANGE_DELIMITE
 
 if TYPE_CHECKING:
     from aio_pika import IncomingMessage, RobustQueue
+    from fast_depends.dependencies import Dependant
 
     from faststream._internal.endpoint.publisher import PublisherProto
     from faststream._internal.endpoint.subscriber.call_item import CallsCollection
     from faststream._internal.endpoint.subscriber.specification import (
         SubscriberSpecification,
     )
+    from faststream._internal.types import CustomCallable, Filter
     from faststream.message import StreamMessage
     from faststream.rabbit.configs import RabbitBrokerConfig
     from faststream.rabbit.message import RabbitMessage
@@ -36,14 +47,15 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
     __slots__ = (
         "__no_ack",
         "_consumer_tag",
+        "_exchange",
+        "_queue",
         "_queue_obj",
         "channel",
         "consume_args",
-        "exchange",
-        "queue",
     )
 
     _outer_config: "RabbitBrokerConfig"
+    _call_wrapper_class = RabbitHandlerCallWrapper
 
     def __init__(
         self,
@@ -51,7 +63,10 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         specification: "SubscriberSpecification[Any, Any]",
         calls: "CallsCollection[IncomingMessage]",
     ) -> None:
-        parser = AioPikaParser(pattern=config.queue.path_regex)
+        # Path parameters are captured by the declared key; `^.*?` absorbs any prefix.
+        parser = AioPikaParser(
+            pattern=as_declared(config._outer_config, config.queue).path_regex,
+        )
         config.decoder = parser.decode_message
         config.parser = parser.parse_message
         super().__init__(
@@ -60,8 +75,8 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
             calls=calls,
         )
 
-        self.queue = config.queue
-        self.exchange = config.exchange
+        self._queue = config.queue
+        self._exchange = config.exchange
 
         self.consume_args = config.consume_args or {}
 
@@ -71,19 +86,87 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         self._queue_obj: RobustQueue | None = None
         self.channel = config.channel
 
+    @overload
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn],
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]": ...
+
+    @overload
+    def __call__(
+        self,
+        func: None = None,
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> Callable[
+        [Callable[P_HandlerParams, T_HandlerReturn]],
+        "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+    ]: ...
+
+    @override
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn] | None = None,
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> Union[
+        "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+        Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+        ],
+    ]:
+        # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
+        return cast(
+            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
+            "[Callable[P_HandlerParams, T_HandlerReturn]], "
+            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            super().__call__(
+                func,
+                filter=filter,
+                parser=parser,
+                decoder=decoder,
+                dependencies=dependencies,
+            ),
+        )
+
     @property
     def app_id(self) -> str | None:
         return self._outer_config.app_id
 
+    @property
+    def queue(self) -> "RabbitQueue":
+        return broker_queue(self._outer_config, self._queue)
+
+    @property
+    def exchange(self) -> "RabbitExchange":
+        return broker_exchange(self._outer_config, self._exchange)
+
+    @property
+    def declared_queue(self) -> "RabbitQueue":
+        return as_declared(self._outer_config, self._queue)
+
     def routing(self) -> str:
-        return f"{self._outer_config.prefix}{self.queue.routing()}"
+        return broker_queue_routing_key(self._outer_config, self._queue)
 
     @override
     async def start(self) -> None:
         """Starts the consumer for the RabbitMQ queue."""
         await super().start()
 
-        queue_to_bind = self.queue.add_prefix(self._outer_config.prefix)
+        queue_to_bind = self.queue
+        exchange_to_bind = self.exchange
 
         declarer = self._outer_config.declarer
 
@@ -93,11 +176,11 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         )
 
         if (
-            queue_to_bind.declare  # queue just getted from RMQ
-            and self.exchange.name  # check Exchange is not default
+            queue_to_bind.declare  # a queue only looked up is not ours to bind
+            and exchange_to_bind.name  # the default exchange binds every queue itself
         ):
             exchange = await declarer.declare_exchange(
-                self.exchange,
+                exchange_to_bind,
                 channel=self.channel,
             )
 
@@ -106,33 +189,30 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
                 routing_key=queue_to_bind.routing(),
                 arguments=queue_to_bind.bind_arguments,
                 timeout=queue_to_bind.timeout,
-                robust=self.queue.robust,
+                robust=queue_to_bind.robust,
             )
 
         if self.calls:
             self._consumer_tag = await self._queue_obj.consume(
                 # NOTE: aio-pika expects AbstractIncomingMessage, not IncomingMessage
-                self.consume,  # type: ignore[arg-type]
+                self.consume_dispatcher.dispatch,  # type: ignore[arg-type]
                 no_ack=self.__no_ack,
                 arguments=self.consume_args,
             )
 
         self._post_start()
 
-    async def stop(self) -> None:
-        # Stop processing, then cancel the consumer before waiting for in-flight
-        # handlers, so RabbitMQ hands new messages to the other consumers of the
-        # queue meanwhile instead of parking them on this channel until it closes.
-        self.running = False
-        try:
-            if self._queue_obj is not None and self._consumer_tag is not None:
-                if not self._queue_obj.channel.is_closed:
-                    await self._queue_obj.cancel(self._consumer_tag)
-                self._consumer_tag = None
-        finally:
-            await super().stop()
+    @override
+    async def _stop_receiving(self) -> None:
+        self.running = False  # requeue messages dispatched awaiting cancelling queue
+        if self._queue_obj is not None and self._consumer_tag is not None:
+            if not self._queue_obj.channel.is_closed:
+                await self._queue_obj.cancel(self._consumer_tag)
+            self._consumer_tag = None
 
-            self._queue_obj = None
+    @override
+    async def _close_transport(self) -> None:
+        self._queue_obj = None
 
     @override
     async def consume(self, msg: "IncomingMessage") -> Any:
@@ -200,15 +280,18 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
             async for raw_message in queue_iter:
                 raw_message = cast("IncomingMessage", raw_message)
 
-                msg: RabbitMessage = await process_msg(  # type: ignore[assignment]
-                    msg=raw_message,
-                    middlewares=(
-                        m(raw_message, context=context) for m in self._broker_middlewares
+                yield cast(  # ruff: ignore[yield-in-context-manager-in-async-generator]
+                    "RabbitMessage",
+                    await process_msg(
+                        msg=raw_message,
+                        middlewares=(
+                            m(raw_message, context=context)
+                            for m in self._broker_middlewares
+                        ),
+                        parser=async_parser,
+                        decoder=async_decoder,
                     ),
-                    parser=async_parser,
-                    decoder=async_decoder,
                 )
-                yield msg  # ruff: ignore[yield-in-context-manager-in-async-generator]
 
     def _make_response_publisher(
         self,
@@ -252,6 +335,7 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
     ) -> dict[str, str]:
         return self.build_log_context(
             message=message,
-            queue=self.queue,
+            # The log has always named the queue as declared, prefix left out.
+            queue=self.declared_queue,
             exchange=self.exchange,
         )

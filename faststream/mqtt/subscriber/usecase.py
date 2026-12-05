@@ -1,24 +1,28 @@
 import warnings
-from abc import abstractmethod
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Optional, Union, cast
 
 import anyio
 import zmqtt
-from typing_extensions import override
+from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
-from faststream._internal.endpoint.subscriber.mixins import ConcurrentMixin, TasksMixin
+from faststream._internal.endpoint.subscriber.utils import default_filter
 from faststream._internal.endpoint.utils import process_msg
+from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 from faststream.middlewares import AckPolicy
+from faststream.mqtt.call_wrapper import MqttHandlerCallWrapper
 from faststream.mqtt.parser import MQTTBaseParser, MQTTVersion, parser_for
 from faststream.mqtt.publisher.fake import MQTTFakePublisher
 
 if TYPE_CHECKING:
+    from fast_depends.dependencies import Dependant
+
     from faststream._internal.endpoint.publisher import PublisherProto
     from faststream._internal.endpoint.subscriber import SubscriberSpecification
     from faststream._internal.endpoint.subscriber.call_item import CallsCollection
+    from faststream._internal.types import CustomCallable, Filter
     from faststream._internal.utils.path import Address
     from faststream.message import StreamMessage
     from faststream.mqtt.broker.config import MQTTBrokerConfig
@@ -26,7 +30,7 @@ if TYPE_CHECKING:
     from faststream.mqtt.subscriber.config import MQTTSubscriberConfig
 
 
-class MQTTBaseSubscriber(TasksMixin, SubscriberUsecase[zmqtt.Message]):
+class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
     """Base class for all MQTT subscribers."""
 
     __slots__ = (
@@ -38,6 +42,7 @@ class MQTTBaseSubscriber(TasksMixin, SubscriberUsecase[zmqtt.Message]):
     )
 
     _outer_config: "MQTTBrokerConfig"
+    _call_wrapper_class = MqttHandlerCallWrapper
 
     def __init__(
         self,
@@ -65,6 +70,61 @@ class MQTTBaseSubscriber(TasksMixin, SubscriberUsecase[zmqtt.Message]):
                 RuntimeWarning,
                 stacklevel=3,
             )
+
+    @overload
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn],
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]": ...
+
+    @overload
+    def __call__(
+        self,
+        func: None = None,
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> Callable[
+        [Callable[P_HandlerParams, T_HandlerReturn]],
+        "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+    ]: ...
+
+    @override
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn] | None = None,
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> Union[
+        "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+        Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+        ],
+    ]:
+        # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
+        return cast(
+            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
+            "[Callable[P_HandlerParams, T_HandlerReturn]], "
+            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            super().__call__(
+                func,
+                filter=filter,
+                parser=parser,
+                decoder=decoder,
+                dependencies=dependencies,
+            ),
+        )
 
     def _build_parser(self) -> MQTTBaseParser:
         return self._make_parser(self._outer_config)
@@ -127,23 +187,17 @@ class MQTTBaseSubscriber(TasksMixin, SubscriberUsecase[zmqtt.Message]):
 
         if self.calls:
             await self._create_subscription()
-            self.add_task(self._consume_loop, restart_on_failure=False)
+            self.tasks_supervisor.add_task(self._consume_loop, restart_on_failure=False)
 
         self._post_start()
 
     @override
-    async def stop(self) -> None:
-        # Stop receiving before TasksMixin cancels the consume task. In particular,
-        # StopConsume calls this method from that task, so cancelling it first would
-        # also cancel an in-flight UNSUBSCRIBE.
-        self.running = False
+    async def _stop_receiving(self) -> None:
         if self._subscription is not None:
             self.last_unsubscribe_result = None
             with suppress(Exception):
                 self.last_unsubscribe_result = await self._subscription.stop()
             self._subscription = None
-
-        await super().stop()
 
     async def _create_subscription(self) -> None:
         auto_ack = self.ack_policy is AckPolicy.ACK_FIRST
@@ -197,43 +251,19 @@ class MQTTBaseSubscriber(TasksMixin, SubscriberUsecase[zmqtt.Message]):
         context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
         async for raw_msg in self._subscription:
-            msg: MQTTMessage = await process_msg(  # type: ignore[assignment]
-                msg=raw_msg,
-                middlewares=(
-                    m(raw_msg, context=context) for m in self._broker_middlewares
+            yield cast(
+                "MQTTMessage",
+                await process_msg(
+                    msg=raw_msg,
+                    middlewares=(
+                        m(raw_msg, context=context) for m in self._broker_middlewares
+                    ),
+                    parser=async_parser,
+                    decoder=async_decoder,
                 ),
-                parser=async_parser,
-                decoder=async_decoder,
             )
-            yield msg
-
-    @abstractmethod
-    async def _consume_loop(self) -> None:
-        raise NotImplementedError
-
-
-class MQTTDefaultSubscriber(MQTTBaseSubscriber):
-    """Sequential MQTT subscriber — processes one message at a time."""
-
-    __slots__ = ()
 
     async def _consume_loop(self) -> None:
         assert self._subscription is not None
         async for msg in self._subscription:
-            await self.consume(msg)
-
-
-class MQTTConcurrentSubscriber(ConcurrentMixin[zmqtt.Message], MQTTBaseSubscriber):
-    """Concurrent MQTT subscriber — processes up to max_workers messages in parallel."""
-
-    __slots__ = ()
-
-    @override
-    async def start(self) -> None:
-        await super().start()
-        self.start_consume_task()
-
-    async def _consume_loop(self) -> None:
-        assert self._subscription is not None
-        async for msg in self._subscription:
-            await self._put_msg(msg)
+            await self.consume_dispatcher.dispatch(msg)
