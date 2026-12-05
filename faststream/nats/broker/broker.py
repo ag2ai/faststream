@@ -863,6 +863,7 @@ class NatsBroker(
         stream: str | None = None,
         timeout: float | None = None,
         batch_id: str | None = None,
+        msg_ttl: float | None = None,
     ) -> "PubAck":
         """Publish many messages to JetStream as one atomic batch.
 
@@ -888,6 +889,9 @@ class NatsBroker(
             batch_id:
                 Manual batch identifier setter. The server accepts 64 characters or less.
                 The broker uses `id_generator` if you do not set it.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `faststream.nats.PubAck` of the last message of the batch.
@@ -905,6 +909,7 @@ class NatsBroker(
             timeout=timeout or 0.5,
             batch_id=batch_id or self.config.id_generator(),
             _publish_type=PublishType.PUBLISH,
+            msg_ttl=msg_ttl,
         )
 
         result: PubAck = await super()._basic_publish_batch(

@@ -152,7 +152,33 @@ class TestPublish(NatsTestcaseConfig, BrokerPublishTestcase):
             with pytest.raises(FeatureNotSupportedException):
                 await broker.publish(None, f"{queue}.msg", msg_ttl=1.0)
 
+    @pytest.mark.asyncio()
+    async def test_publish_batch_with_message_ttl(
+        self,
+        queue: str,
+        event: asyncio.Event,
+    ) -> None:
+        stream = JStream(queue, allow_msg_ttl=True, allow_atomic=True)
+        broker = self.get_broker()
 
+        @broker.subscriber(queue, stream=stream)
+        async def handler(msg: Any) -> None:
+            event.set()
+
+        async with self.patch_broker(broker):
+            await broker.start()
+            stream_context = broker.config.connection_state.stream
+            await broker.publish_batch(1, "hi", subject=queue, stream=queue, msg_ttl=1.0)
+
+            stream_info = await stream_context.stream_info(stream.name)
+            assert stream_info.state.messages == 2
+
+            await asyncio.sleep(2)
+
+            stream_info = await stream_context.stream_info(stream.name)
+            assert stream_info.state.messages == 0
+
+        assert event.is_set()
 
 
 @pytest.mark.asyncio()

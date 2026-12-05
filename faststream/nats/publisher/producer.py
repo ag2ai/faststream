@@ -218,15 +218,18 @@ class NatsJSFastProducer(NatsFastProducer):
 
         for sequence, body in enumerate(bodies[:-1], start=1):
             payload, content_type = await self.codec.encode(body, self.serializer)
+            headers = {
+                "content-type": content_type or "",
+                **headers,
+                "Nats-Batch-Id": batch_id,
+                "Nats-Batch-Sequence": str(sequence),
+            }
+            if cmd.msg_ttl:
+                headers["Nats-TTL"] = f"{cmd.msg_ttl}s"
             await self.__state.connection._nc.publish(
                 subject=cmd.destination,
                 payload=payload,
-                headers={
-                    "content-type": content_type or "",
-                    **headers,
-                    "Nats-Batch-Id": batch_id,
-                    "Nats-Batch-Sequence": str(sequence),
-                },
+                headers=headers
             )
 
         # The server stores the batch when it gets the commit message.
@@ -244,6 +247,7 @@ class NatsJSFastProducer(NatsFastProducer):
             },
             stream=cmd.stream,
             timeout=cmd.timeout,
+            msg_ttl=cmd.msg_ttl,
         )
 
     @override
