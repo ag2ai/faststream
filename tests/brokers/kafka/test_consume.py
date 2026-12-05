@@ -684,19 +684,20 @@ async def create_topic(topic: str, partitions: int) -> None:
 class TestTombstoneConsume(KafkaTestcaseConfig, KafkaTombstoneConsumeTestcase):
     async def publish_native_records(
         self,
-        url: str,
+        broker: KafkaBroker,
         topic: str,
         records: tuple[tuple[bytes, bytes | None, str], ...],
     ) -> None:
-        async with AIOKafkaProducer(bootstrap_servers=url) as producer:
-            for key, value, content_type in records:
-                await producer.send_and_wait(
-                    topic,
-                    value=value,
-                    key=key,
-                    headers=[("content-type", content_type.encode())],
-                    partition=0,
-                )
+        producer: Any = broker.config.producer
+        native_producer: AIOKafkaProducer = producer._producer.producer
+        for key, value, content_type in records:
+            await native_producer.send_and_wait(
+                topic,
+                value=value,
+                key=key,
+                headers=[("content-type", content_type.encode())],
+                partition=0,
+            )
 
     def get_native_record_fields(
         self, record: ConsumerRecord[bytes, bytes | None]

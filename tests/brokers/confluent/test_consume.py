@@ -6,6 +6,7 @@ import pytest
 from confluent_kafka import Message, Producer
 
 from faststream import AckPolicy
+from faststream.confluent import KafkaBroker
 from faststream.confluent.annotations import KafkaMessage
 from faststream.confluent.helpers.client import AsyncConfluentConsumer
 from faststream.exceptions import AckMessage
@@ -377,20 +378,21 @@ class TestConsume(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
 class TestTombstoneConsume(ConfluentTestcaseConfig, KafkaTombstoneConsumeTestcase):
     async def publish_native_records(
         self,
-        url: str,
+        broker: KafkaBroker,
         topic: str,
         records: tuple[tuple[bytes, bytes | None, str], ...],
     ) -> None:
-        producer = Producer({"bootstrap.servers": url})
+        producer: Any = broker.config.producer
+        native_producer: Producer = producer._producer.producer.producer
         for key, value, content_type in records:
-            producer.produce(
+            native_producer.produce(
                 topic,
                 value=value,
                 key=key,
                 headers=[("content-type", content_type)],
                 partition=0,
             )
-        assert await asyncio.to_thread(producer.flush, self.timeout) == 0
+        assert await asyncio.to_thread(native_producer.flush, self.timeout) == 0
 
     def get_native_record_fields(
         self, record: Message

@@ -674,11 +674,11 @@ class KafkaTombstoneConsumeTestcase(BaseTestcaseConfig[Any]):
     @abstractmethod
     async def publish_native_records(
         self,
-        url: str,
+        broker: Any,
         topic: str,
         records: tuple[tuple[bytes, bytes | None, str], ...],
     ) -> None:
-        """Publish through each Kafka driver without FastStream encoding."""
+        """Publish with the connected broker's native Kafka producer."""
         raise NotImplementedError
 
     @abstractmethod
@@ -686,9 +686,7 @@ class KafkaTombstoneConsumeTestcase(BaseTestcaseConfig[Any]):
         """Read native key, value and partition through each Kafka driver's API."""
         raise NotImplementedError
 
-    async def test_decodes_and_marks_native_tombstones(
-        self, queue: str, settings: Any
-    ) -> None:
+    async def test_decodes_and_marks_native_tombstones(self, queue: str) -> None:
         broker = self.get_broker(apply_types=True)
         received: asyncio.Queue[tuple[Any, bool, bytes, bytes | None, int]] = (
             asyncio.Queue()
@@ -704,7 +702,7 @@ class KafkaTombstoneConsumeTestcase(BaseTestcaseConfig[Any]):
             ))
 
         async with self.patch_broker(broker) as br:
-            await self.publish_native_records(settings.url, queue, self.native_records)
+            await self.publish_native_records(br, queue, self.native_records)
             await br.start()
             actual = [
                 await asyncio.wait_for(received.get(), self.timeout)
@@ -713,9 +711,7 @@ class KafkaTombstoneConsumeTestcase(BaseTestcaseConfig[Any]):
 
         assert actual == self.expected_records
 
-    async def test_decodes_and_marks_native_tombstone_batches(
-        self, queue: str, settings: Any
-    ) -> None:
+    async def test_decodes_and_marks_native_tombstone_batches(self, queue: str) -> None:
         broker = self.get_broker(apply_types=True)
         received: asyncio.Queue[tuple[Any, bool, bytes, bytes | None, int]] = (
             asyncio.Queue()
@@ -735,7 +731,7 @@ class KafkaTombstoneConsumeTestcase(BaseTestcaseConfig[Any]):
                 ))
 
         async with self.patch_broker(broker) as br:
-            await self.publish_native_records(settings.url, queue, self.native_records)
+            await self.publish_native_records(br, queue, self.native_records)
             await br.start()
             actual = [
                 await asyncio.wait_for(received.get(), self.timeout)
@@ -744,16 +740,14 @@ class KafkaTombstoneConsumeTestcase(BaseTestcaseConfig[Any]):
 
         assert actual == self.expected_records
 
-    async def test_get_one_decodes_and_marks_native_tombstones(
-        self, queue: str, settings: Any
-    ) -> None:
+    async def test_get_one_decodes_and_marks_native_tombstones(self, queue: str) -> None:
         broker = self.get_broker(apply_types=True)
         args, kwargs = self.get_subscriber_params(queue, group_id=queue)
         subscriber = broker.subscriber(*args, **kwargs)
         actual = []
 
         async with self.patch_broker(broker) as br:
-            await self.publish_native_records(settings.url, queue, self.native_records)
+            await self.publish_native_records(br, queue, self.native_records)
             await br.start()
             for _ in self.native_records:
                 message = await subscriber.get_one(timeout=self.timeout)
@@ -766,16 +760,14 @@ class KafkaTombstoneConsumeTestcase(BaseTestcaseConfig[Any]):
 
         assert actual == self.expected_records
 
-    async def test_iterator_decodes_and_marks_native_tombstones(
-        self, queue: str, settings: Any
-    ) -> None:
+    async def test_iterator_decodes_and_marks_native_tombstones(self, queue: str) -> None:
         broker = self.get_broker(apply_types=True)
         args, kwargs = self.get_subscriber_params(queue, group_id=queue)
         subscriber = broker.subscriber(*args, **kwargs)
         actual = []
 
         async with self.patch_broker(broker) as br:
-            await self.publish_native_records(settings.url, queue, self.native_records)
+            await self.publish_native_records(br, queue, self.native_records)
             await br.start()
             async with aclosing(aiter(subscriber)) as messages:
                 for _ in self.native_records:
