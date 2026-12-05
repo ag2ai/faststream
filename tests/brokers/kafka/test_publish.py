@@ -8,15 +8,52 @@ from aiokafka.structs import RecordMetadata
 from faststream import Context
 from faststream.kafka import TOMBSTONE, KafkaPublishMessage, KafkaResponse
 from faststream.kafka.exceptions import BatchBufferOverflowException
-from tests.brokers.base.publish import BrokerPublishTestcase
+from tests.brokers.base.publish import (
+    BrokerPublishTestcase,
+    KafkaTombstonePublishTestcase,
+)
 
-from .basic import KafkaTestcaseConfig
+from .basic import KafkaMemoryTestcaseConfig, KafkaTestcaseConfig
 
 
 @pytest.mark.kafka()
 @pytest.mark.connected()
 @pytest.mark.flaky(reruns=3, reruns_delay=1)
 class TestPublish(KafkaTestcaseConfig, BrokerPublishTestcase):
+    @pytest.mark.asyncio()
+    async def test_tombstone_batch_uses_single_record_key_serializer(
+        self, queue: str
+    ) -> None:
+        broker = self.get_broker(
+            apply_types=True, key_serializer=lambda key: b"wire:" + key
+        )
+        records: asyncio.Queue[tuple[bytes, bytes | None]] = asyncio.Queue()
+        args, kwargs = self.get_subscriber_params(queue)
+
+        @broker.subscriber(*args, **kwargs)  # type: ignore[untyped-decorator]
+        async def handler(msg: Any = Context("message")) -> None:
+            records.put_nowait((msg.raw_message.key, msg.raw_message.value))
+
+        async with self.patch_broker(broker) as br:
+            await br.start()
+            await br.publish(b"live", queue, key=b"target", partition=0)
+            await br.publish_batch(
+                KafkaPublishMessage(b"keep", key=b"other"),
+                KafkaPublishMessage(TOMBSTONE, key=b"target"),
+                topic=queue,
+                partition=0,
+            )
+            actual = [
+                await asyncio.wait_for(records.get(), timeout=self.timeout)
+                for _ in range(3)
+            ]
+
+        assert actual == [
+            (b"wire:target", b"live"),
+            (b"wire:other", b"keep"),
+            (b"wire:target", None),
+        ]
+
     @pytest.mark.asyncio()
     async def test_publish_batch(self, queue: str) -> None:
         pub_broker = self.get_broker()
@@ -373,30 +410,6 @@ class TestPublish(KafkaTestcaseConfig, BrokerPublishTestcase):
         assert messages_queue.empty()
 
     @pytest.mark.asyncio()
-    @pytest.mark.parametrize(
-        "body", (pytest.param(None, id="legacy"), pytest.param(TOMBSTONE, id="explicit"))
-    )
-    async def test_publish_sends_a_real_tombstone(
-        self, queue: str, body: bytes | None
-    ) -> None:
-        pub_broker = self.get_broker(apply_types=True)
-
-        values: asyncio.Queue[bytes | None] = asyncio.Queue()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @pub_broker.subscriber(*args, **kwargs)  # type: ignore[untyped-decorator]
-        async def handler(msg: Any = Context("message")) -> None:
-            await values.put(msg.raw_message.value)
-
-        async with self.patch_broker(pub_broker) as br:
-            await br.start()
-            await br.publish(body, queue, key=b"tombstone-key")
-            value = await asyncio.wait_for(values.get(), timeout=self.timeout)
-
-        assert value is None
-
-    @pytest.mark.asyncio()
     async def test_batch_publisher_with_kafka_response_without_keys(
         self, queue: str
     ) -> None:
@@ -440,3 +453,13 @@ class TestPublish(KafkaTestcaseConfig, BrokerPublishTestcase):
         )
 
         assert messages_queue.empty()
+
+
+@pytest.mark.kafka()
+class TestTombstonePublish(KafkaMemoryTestcaseConfig, KafkaTombstonePublishTestcase):
+    tombstone = TOMBSTONE
+    kafka_response = KafkaPublishMessage
+
+    @staticmethod
+    def get_raw_record(record: Any) -> tuple[bytes | None, bytes | None, int]:
+        return record.key, record.value, record.partition
