@@ -227,9 +227,7 @@ class NatsJSFastProducer(NatsFastProducer):
             if cmd.msg_ttl:
                 headers["Nats-TTL"] = f"{cmd.msg_ttl}s"
             await self.__state.connection._nc.publish(
-                subject=cmd.destination,
-                payload=payload,
-                headers=headers
+                subject=cmd.destination, payload=payload, headers=headers
             )
 
         # The server stores the batch when it gets the commit message.

@@ -6,8 +6,8 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import anyio
-from dirty_equals import IsPartialDict, IsStr
 import pytest
+from dirty_equals import IsPartialDict, IsStr
 from nats.aio.msg import Msg
 
 from faststream import AckPolicy
