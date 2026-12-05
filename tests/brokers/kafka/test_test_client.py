@@ -3,6 +3,8 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from aiokafka import ConsumerRecord
+from typing_extensions import override
 
 from faststream import AckPolicy, BaseMiddleware, Context
 from faststream.exceptions import SetupError
@@ -19,9 +21,17 @@ from .basic import KafkaMemoryTestcaseConfig
 
 @pytest.mark.kafka()
 @pytest.mark.asyncio()
-class TestTestclient(KafkaMemoryTestcaseConfig, KafkaTombstoneTestclientTestcase):
+class TestTestclient(
+    KafkaMemoryTestcaseConfig, KafkaTombstoneTestclientTestcase[ConsumerRecord[Any, Any]]
+):
     tombstone = TOMBSTONE
     kafka_response = KafkaResponse
+
+    @override
+    def _raw_key_value(
+        self, record: ConsumerRecord[Any, Any]
+    ) -> tuple[bytes | None, bytes | None]:
+        return (record.key, record.value)
 
     async def test_publish_none_tombstone(
         self,

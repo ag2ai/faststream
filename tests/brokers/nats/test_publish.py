@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from nats.js.errors import BadRequestError
+from nats.js.errors import BadRequestError, NotFoundError
 
 from faststream import Context
 from faststream.nats import JStream, NatsBroker, NatsMessage, NatsResponse, Schedule
@@ -223,6 +223,88 @@ class TestAtomicBatchPublish(NatsTestcaseConfig):
 
         # The stream rejects the full batch, not only the commit message
         assert info.state.messages == 0
+
+
+@pytest.mark.nats()
+@pytest.mark.connected()
+class TestCounter(NatsTestcaseConfig):
+    @pytest.mark.asyncio()
+    async def test_stream_declares_allow_msg_counter(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+
+        @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
+        async def handle() -> None: ...
+
+        async with broker:
+            await broker.start()
+            client = await broker.connect()
+            info = await client.jetstream().stream_info(queue)
+
+        assert info.config.allow_msg_counter is True
+
+    @pytest.mark.asyncio()
+    async def test_increment_counter_returns_the_value(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+
+        @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
+        async def handle() -> None: ...
+
+        async with broker:
+            await broker.start()
+            values = [
+                await broker.increment_counter(queue),
+                await broker.increment_counter(queue, 5),
+                await broker.increment_counter(queue, -2),
+                await broker.increment_counter(queue, 10**30),
+            ]
+            current = await broker.get_counter(queue, stream=queue)
+
+        assert values == [1, 6, 4, 10**30 + 4]
+        assert current == 10**30 + 4
+
+    @pytest.mark.asyncio()
+    async def test_subscriber_gets_the_counter_value(
+        self, queue: str, mock: MagicMock, event: asyncio.Event
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+
+        @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
+        async def handle(body: Any, msg: NatsMessage) -> None:
+            mock(body, msg.headers.get("Nats-Incr"))
+            event.set()
+
+        async with broker:
+            await broker.start()
+            await broker.increment_counter(queue, 3)
+            await asyncio.wait_for(event.wait(), timeout=3)
+
+        mock.assert_called_once_with({"val": "3"}, "+3")
+
+    @pytest.mark.asyncio()
+    async def test_increment_counter_needs_allow_msg_counter(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+
+        @broker.subscriber(queue, stream=JStream(queue))
+        async def handle() -> None: ...
+
+        async with broker:
+            await broker.start()
+
+            with pytest.raises(BadRequestError, match="counter"):
+                await broker.increment_counter(queue)
+
+    @pytest.mark.asyncio()
+    async def test_get_counter_without_a_value(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+
+        @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
+        async def handle() -> None: ...
+
+        async with broker:
+            await broker.start()
+
+            with pytest.raises(NotFoundError):
+                await broker.get_counter(queue, stream=queue)
 
 
 @pytest.mark.nats()
