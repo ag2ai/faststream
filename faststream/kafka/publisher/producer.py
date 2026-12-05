@@ -1,5 +1,6 @@
 import asyncio
 from abc import abstractmethod
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Optional, Union
 
 from typing_extensions import override
@@ -14,7 +15,7 @@ from faststream._internal.kafka.tombstone import (
 from faststream._internal.parser import DefaultCodec
 from faststream._internal.producer import ProducerProto
 from faststream.exceptions import FeatureNotSupportedException
-from faststream.kafka._compat import AIOKAFKA_V011
+from faststream.kafka._compat import AIOKAFKA_V011, get_batch_key_serializer
 from faststream.kafka.exceptions import BatchBufferOverflowException
 from faststream.kafka.message import KafkaMessage
 from faststream.kafka.parser import AioKafkaParser
@@ -40,6 +41,8 @@ class AioKafkaFastProducer(ProducerProto[KafkaPublishCommand]):
         producer: "AIOKafkaProducer",
         serializer: Optional["SerializerProto"],
         codec: Optional["CodecProto"] = None,
+        *,
+        key_serializer: Callable[[Any], bytes] | None = None,
     ) -> None: ...
 
     async def disconnect(self) -> None: ...
@@ -76,6 +79,7 @@ class AioKafkaFastProducerImpl(AioKafkaFastProducer):
     """A class to represent Kafka producer."""
 
     __slots__ = (
+        "_batch_key_serializer",
         "_decoder",
         "_parser",
         "_producer",
@@ -88,6 +92,7 @@ class AioKafkaFastProducerImpl(AioKafkaFastProducer):
         parser: Optional["CustomCallable"],
         decoder: Optional["CustomCallable"],
     ) -> None:
+        self._batch_key_serializer = get_batch_key_serializer(None)
         self._producer: ProducerState = EmptyProducerState()
         self.serializer: SerializerProto | None = None
         self.codec: CodecProto = DefaultCodec()
@@ -102,7 +107,10 @@ class AioKafkaFastProducerImpl(AioKafkaFastProducer):
         producer: "AIOKafkaProducer",
         serializer: Optional["SerializerProto"],
         codec: Optional["CodecProto"] = None,
+        *,
+        key_serializer: Callable[[Any], bytes] | None = None,
     ) -> None:
+        self._batch_key_serializer = get_batch_key_serializer(key_serializer)
         self.serializer = serializer
         self.codec = codec or DefaultCodec()
         await producer.start()
@@ -210,7 +218,7 @@ class AioKafkaFastProducerImpl(AioKafkaFastProducer):
             batch = producer.create_batch()
             for index, (key, value, headers) in enumerate(records):
                 metadata = batch.append(
-                    key=key,
+                    key=self._batch_key_serializer(key),
                     value=value if AIOKAFKA_V011 else tombstone_to_none(value),
                     timestamp=cmd.timestamp_ms,
                     headers=headers,
@@ -233,6 +241,8 @@ class FakeAioKafkaFastProducer(AioKafkaFastProducer):
         producer: "AIOKafkaProducer",
         serializer: Optional["SerializerProto"],
         codec: Optional["CodecProto"] = None,
+        *,
+        key_serializer: Callable[[Any], bytes] | None = None,
     ) -> None:
         raise NotImplementedError
 
