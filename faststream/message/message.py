@@ -13,7 +13,7 @@ from typing_extensions import Self
 from .source_type import SourceType
 
 if TYPE_CHECKING:
-    from faststream._internal.types import AsyncCallable
+    from faststream._internal.types import Decoder
 
 # prevent circular imports
 MsgType = TypeVar("MsgType")
@@ -43,12 +43,12 @@ class StreamMessage(Generic[MsgType]):
         correlation_id: str | None = None,
         message_id: str | None = None,
         source_type: SourceType = SourceType.CONSUME,
-        _no_body: bool = False,
+        has_body: bool = True,
         _batch_body_missing: tuple[bool, ...] = (),
     ) -> None:
         self.raw_message = raw_message
         self.body = body
-        self.__no_body = _no_body
+        self.has_body = has_body
         self._batch_body_missing = _batch_body_missing
         self.reply_to = reply_to
         self.content_type = content_type
@@ -64,7 +64,7 @@ class StreamMessage(Generic[MsgType]):
         self.processed = False
 
         # Setup later
-        self.__decoder: AsyncCallable | None = None
+        self.__decoder: Decoder[Self] | None = None
         self.__uses_default_decoder = False
         self.__decoded_caches: dict[
             Any,
@@ -72,20 +72,15 @@ class StreamMessage(Generic[MsgType]):
         ] = {}  # Cache values between filters and tests
 
     @property
-    def has_body(self) -> bool:
-        """Whether this message has a body on the wire."""
-        return not self.__no_body
-
-    @property
     def uses_default_decoder(self) -> bool:
         """Whether the active decoder is the subscriber's default."""
         return self.__uses_default_decoder
 
-    def set_decoder(self, decoder: "AsyncCallable") -> None:
+    def set_decoder(self, decoder: "Decoder[Self]") -> None:
         self.__decoder = decoder
         self.__uses_default_decoder = False
 
-    def set_default_decoder(self, decoder: "AsyncCallable") -> None:
+    def set_default_decoder(self, decoder: "Decoder[Self]") -> None:
         """Install the broker's decoder through the usual decoder hook."""
         self.set_decoder(decoder)
         self.__uses_default_decoder = True
@@ -120,7 +115,7 @@ class StreamMessage(Generic[MsgType]):
 
         return f"{self.__class__.__name__}({inner})"
 
-    async def decode(self) -> Optional["Any"]:
+    async def decode(self: Self) -> Optional["Any"]:
         """Serialize the message by lazy decoder.
 
         Returns a cache after first usage. To prevent such behavior, please call
