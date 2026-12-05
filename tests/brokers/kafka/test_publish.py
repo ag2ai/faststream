@@ -21,7 +21,9 @@ from .basic import KafkaMemoryTestcaseConfig, KafkaTestcaseConfig
 @pytest.mark.flaky(reruns=3, reruns_delay=1)
 class TestPublish(KafkaTestcaseConfig, BrokerPublishTestcase):
     @pytest.mark.asyncio()
-    async def test_tombstone_batch_uses_single_record_key_serializer(self, queue: str) -> None:
+    async def test_tombstone_batch_uses_single_record_key_serializer(
+        self, queue: str
+    ) -> None:
         broker = self.get_broker(
             apply_types=True, key_serializer=lambda key: b"wire:" + key
         )
