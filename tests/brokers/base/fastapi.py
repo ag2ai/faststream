@@ -279,7 +279,9 @@ class FastAPITestcase(BaseTestcaseConfig[Any]):
 class KafkaTombstoneFastAPILocalTestcase(BaseTestcaseConfig[Any]):
     router_class: Any
 
-    async def test_tombstone_preserves_bytes_binding(self, queue: str, mock: MagicMock) -> None:
+    async def test_tombstone_preserves_bytes_binding(
+        self, queue: str, mock: MagicMock
+    ) -> None:
         class Model(BaseModel):
             x: int
 
