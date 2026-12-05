@@ -6,9 +6,12 @@ import pytest
 
 from faststream import Context
 from faststream.confluent import TOMBSTONE, KafkaPublishMessage, KafkaResponse
-from tests.brokers.base.publish import BrokerPublishTestcase
+from tests.brokers.base.publish import (
+    BrokerPublishTestcase,
+    KafkaTombstonePublishTestcase,
+)
 
-from .basic import ConfluentTestcaseConfig
+from .basic import ConfluentMemoryTestcaseConfig, ConfluentTestcaseConfig
 
 
 @pytest.mark.connected()
@@ -297,56 +300,6 @@ class TestPublish(ConfluentTestcaseConfig, BrokerPublishTestcase):
         assert messages_queue.empty()
 
     @pytest.mark.asyncio()
-    @pytest.mark.parametrize(
-        ("body", "batch"),
-        (
-            pytest.param(None, False, id="legacy"),
-            pytest.param(TOMBSTONE, False, id="explicit"),
-            pytest.param(TOMBSTONE, True, id="batch"),
-        ),
-    )
-    async def test_publish_sends_a_real_tombstone(
-        self, queue: str, body: bytes | None, batch: bool
-    ) -> None:
-        pub_broker = self.get_broker(apply_types=True)
-
-        records: asyncio.Queue[tuple[bytes, bytes | None, int]] = asyncio.Queue()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @pub_broker.subscriber(*args, **kwargs)  # type: ignore[untyped-decorator]
-        async def handler(msg: Any = Context("message")) -> None:
-            raw = msg.raw_message
-            records.put_nowait((raw.key(), raw.value(), raw.partition()))
-
-        async with self.patch_broker(pub_broker) as br:
-            await br.start()
-            if batch:
-                await br.publish_batch(
-                    KafkaPublishMessage(None, key=b"keep"),
-                    KafkaPublishMessage(body, key=b"delete"),
-                    KafkaPublishMessage(b"", key=b"empty"),
-                    KafkaPublishMessage(b"null", key=b"json"),
-                    topic=queue,
-                    partition=0,
-                )
-                expected = [
-                    (b"keep", b"", 0),
-                    (b"delete", None, 0),
-                    (b"empty", b"", 0),
-                    (b"json", b"null", 0),
-                ]
-            else:
-                await br.publish(body, queue, key=b"delete", partition=0)
-                expected = [(b"delete", None, 0)]
-            actual = [
-                await asyncio.wait_for(records.get(), timeout=self.timeout)
-                for _ in expected
-            ]
-
-        assert actual == expected
-
-    @pytest.mark.asyncio()
     async def test_batch_publisher_with_kafka_response_without_keys(
         self, queue: str
     ) -> None:
@@ -390,3 +343,13 @@ class TestPublish(ConfluentTestcaseConfig, BrokerPublishTestcase):
         )
 
         assert messages_queue.empty()
+
+
+@pytest.mark.confluent()
+class TestTombstonePublish(ConfluentMemoryTestcaseConfig, KafkaTombstonePublishTestcase):
+    tombstone = TOMBSTONE
+    kafka_response = KafkaPublishMessage
+
+    @staticmethod
+    def get_raw_record(record: Any) -> tuple[bytes | None, bytes | None, int]:
+        return record.key(), record.value(), record.partition()

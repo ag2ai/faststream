@@ -99,6 +99,7 @@ class KafkaBrokerConfig(BrokerConfig):
                 producer,
                 serializer=self.fd_config._serializer,
                 codec=self.broker_codec or DefaultCodec(),
+                key_serializer=connection_kwargs.get("key_serializer"),
             )
             await self.admin.connect(**connection_kwargs)
 

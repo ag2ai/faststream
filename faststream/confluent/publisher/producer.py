@@ -185,7 +185,7 @@ class AsyncConfluentFastProducerImpl(AsyncConfluentFastProducer):
         """Publish a batch of messages to a topic."""
         headers_to_send = cmd.headers_to_publish()
 
-        encoded_batch, _ = await encode_kafka_batch(
+        encoded_batch = await encode_kafka_batch(
             cmd.batch_bodies, self.codec, self.serializer, cmd.key_for, cmd.partition
         )
         producer = self._producer.producer
