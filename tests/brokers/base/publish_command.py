@@ -1,6 +1,7 @@
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -263,21 +264,71 @@ class BatchKeysTestcase(BaseTestcaseConfig[Any]):
         assert Counter(received) == Counter(expected)
 
     @pytest.mark.asyncio()
-    async def test_none_batch_bodies_follow_publish_entry_point(self, queue: str) -> None:
-        bodies: list[tuple[Any, ...]] = []
-
+    async def test_none_batch_bodies_follow_publish_entry_point(
+        self, queue: str, mock: MagicMock
+    ) -> None:
         class CaptureBodies(BaseMiddleware):
             async def publish_scope(
                 self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
             ) -> Any:
-                bodies.append(cmd.batch_bodies)
+                mock(cmd.batch_bodies)
+                return await call_next(cmd)
+
+        broker = self.get_broker(middlewares=(CaptureBodies,))
+        async with self.patch_broker(broker) as br:
+            await br.publish(None, queue)
+
+        mock.assert_called_once_with(())
+
+    @pytest.mark.asyncio()
+    async def test_none_batch_bodies_follow_publisher_entry_point(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        class CaptureBodies(BaseMiddleware):
+            async def publish_scope(
+                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+            ) -> Any:
+                mock(cmd.batch_bodies)
+                return await call_next(cmd)
+
+        broker = self.get_broker(middlewares=(CaptureBodies,))
+        publisher = broker.publisher(queue)
+        async with self.patch_broker(broker):
+            await publisher.publish(None)
+
+        mock.assert_called_once_with(())
+
+    @pytest.mark.asyncio()
+    async def test_none_batch_bodies_follow_publish_batch_entry_point(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        class CaptureBodies(BaseMiddleware):
+            async def publish_scope(
+                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+            ) -> Any:
+                mock(cmd.batch_bodies)
+                return await call_next(cmd)
+
+        broker = self.get_broker(middlewares=(CaptureBodies,))
+        async with self.patch_broker(broker) as br:
+            await br.publish_batch(None, topic=queue)
+
+        mock.assert_called_once_with((None,))
+
+    @pytest.mark.asyncio()
+    async def test_none_batch_bodies_follow_publisher_batch_entry_point(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        class CaptureBodies(BaseMiddleware):
+            async def publish_scope(
+                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+            ) -> Any:
+                mock(cmd.batch_bodies)
                 return await call_next(cmd)
 
         broker = self.get_broker(middlewares=(CaptureBodies,))
         publisher = broker.publisher(queue, batch=True)
-        async with self.patch_broker(broker) as br:
-            await br.publish(None, queue)
-            await br.publish_batch(None, topic=queue)
+        async with self.patch_broker(broker):
             await publisher.publish(None)
 
-        assert bodies == [(), (None,), (None,)]
+        mock.assert_called_once_with((None,))
