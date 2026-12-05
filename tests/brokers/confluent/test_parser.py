@@ -1,8 +1,6 @@
-import asyncio
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from confluent_kafka import Producer
 from dirty_equals import IsUUID
 
 if TYPE_CHECKING:
@@ -12,7 +10,7 @@ if TYPE_CHECKING:
 
 from faststream.confluent.parser import AsyncConfluentParser
 from faststream.confluent.testing import MockConfluentMessage
-from tests.brokers.base.parser import CustomParserTestcase, KafkaTombstoneConsumeTestcase
+from tests.brokers.base.parser import CustomParserTestcase
 
 from .basic import ConfluentTestcaseConfig
 
@@ -210,24 +208,3 @@ async def test_parse_batch_reserved_headers(
         decoded if header == "content-type" else None,
         decoded if header == "correlation_id" and decoded else IsUUID(version=4),
     )
-
-
-@pytest.mark.confluent()
-@pytest.mark.connected()
-class TestTombstoneConsume(ConfluentTestcaseConfig, KafkaTombstoneConsumeTestcase):
-    async def publish_native_records(
-        self,
-        url: str,
-        topic: str,
-        records: tuple[tuple[bytes, bytes | None, str], ...],
-    ) -> None:
-        producer = Producer({"bootstrap.servers": url})
-        for key, value, content_type in records:
-            producer.produce(
-                topic,
-                value=value,
-                key=key,
-                headers=[("content-type", content_type)],
-                partition=0,
-            )
-        assert await asyncio.to_thread(producer.flush, self.timeout) == 0

@@ -1,14 +1,12 @@
-from dataclasses import replace
 from json import JSONDecodeError
 
 import pytest
-from aiokafka import AIOKafkaProducer
 from dirty_equals import IsUUID
 
 from faststream.kafka import ConsumerRecord
 from faststream.kafka.message import KafkaMessage
 from faststream.kafka.parser import AioKafkaBatchParser, AioKafkaParser
-from tests.brokers.base.parser import CustomParserTestcase, KafkaTombstoneConsumeTestcase
+from tests.brokers.base.parser import CustomParserTestcase
 
 from .basic import KafkaTestcaseConfig
 
@@ -33,7 +31,10 @@ class TestCustomParser(KafkaTestcaseConfig, CustomParserTestcase):
 
 
 def make_message(
-    headers: list[tuple[str, bytes | None]], *, value: bytes | None = b'{"value": 1}'
+    headers: list[tuple[str, bytes | None]],
+    *,
+    value: bytes | None = b'{"value": 1}',
+    serialized_value_size: int | None = None,
 ) -> ConsumerRecord[None, bytes | None]:
     return ConsumerRecord(
         topic="test-topic",
@@ -45,7 +46,11 @@ def make_message(
         value=value,
         checksum=None,
         serialized_key_size=0,
-        serialized_value_size=-1 if value is None else len(value),
+        serialized_value_size=(
+            serialized_value_size
+            if serialized_value_size is not None
+            else (-1 if value is None else len(value))
+        ),
         headers=headers,
     )
 
@@ -67,7 +72,12 @@ class TestParseTombstones:
         tombstone: bool,
     ) -> None:
         parser = AioKafkaParser(msg_class=KafkaMessage, regex=None)
-        record = replace(make_message([], value=wire_value), value=decoded_value)
+        # A deserializer can change the value, but not its original wire size.
+        record = make_message(
+            [],
+            value=decoded_value,
+            serialized_value_size=-1 if wire_value is None else len(wire_value),
+        )
         message = await parser.parse_message(record)
 
         assert isinstance(message, KafkaMessage)
@@ -213,23 +223,3 @@ async def test_parse_batch_reserved_headers(
         decoded if header == "content-type" else None,
         decoded if header == "correlation_id" and decoded else IsUUID(version=4),
     )
-
-
-@pytest.mark.kafka()
-@pytest.mark.connected()
-class TestTombstoneConsume(KafkaTestcaseConfig, KafkaTombstoneConsumeTestcase):
-    async def publish_native_records(
-        self,
-        url: str,
-        topic: str,
-        records: tuple[tuple[bytes, bytes | None, str], ...],
-    ) -> None:
-        async with AIOKafkaProducer(bootstrap_servers=url) as producer:
-            for key, value, content_type in records:
-                await producer.send_and_wait(
-                    topic,
-                    value=value,
-                    key=key,
-                    headers=[("content-type", content_type.encode())],
-                    partition=0,
-                )

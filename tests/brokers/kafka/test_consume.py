@@ -4,14 +4,22 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from aiokafka import AIOKafkaConsumer, ConsumerRebalanceListener
+from aiokafka import (
+    AIOKafkaConsumer,
+    AIOKafkaProducer,
+    ConsumerRebalanceListener,
+    ConsumerRecord,
+)
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
 from faststream import AckPolicy
 from faststream.exceptions import AckMessage
 from faststream.kafka import KafkaBroker, KafkaMessage, TopicPartition
 from faststream.kafka.helpers.rebalance_listener import _LoggingListener
-from tests.brokers.base.consume import BrokerRealConsumeTestcase
+from tests.brokers.base.consume import (
+    BrokerRealConsumeTestcase,
+    KafkaTombstoneConsumeTestcase,
+)
 from tests.tools import spy_decorator
 
 from .basic import KafkaTestcaseConfig
@@ -669,3 +677,28 @@ async def create_topic(topic: str, partitions: int) -> None:
         ])
     finally:
         await admin_client.close()
+
+
+@pytest.mark.kafka()
+@pytest.mark.connected()
+class TestTombstoneConsume(KafkaTestcaseConfig, KafkaTombstoneConsumeTestcase):
+    async def publish_native_records(
+        self,
+        url: str,
+        topic: str,
+        records: tuple[tuple[bytes, bytes | None, str], ...],
+    ) -> None:
+        async with AIOKafkaProducer(bootstrap_servers=url) as producer:
+            for key, value, content_type in records:
+                await producer.send_and_wait(
+                    topic,
+                    value=value,
+                    key=key,
+                    headers=[("content-type", content_type.encode())],
+                    partition=0,
+                )
+
+    def get_native_record_fields(
+        self, record: ConsumerRecord[bytes, bytes | None]
+    ) -> tuple[bytes, bytes | None, int]:
+        return record.key, record.value, record.partition
