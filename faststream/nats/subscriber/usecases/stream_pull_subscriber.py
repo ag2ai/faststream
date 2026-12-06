@@ -126,7 +126,7 @@ class PullStreamSubscriber(StreamSubscriber):
 
         return cast(
             "NatsMessage",
-            await process_msg(  # type: ignore[assignment]
+            await process_msg(
                 msg=raw_message,
                 middlewares=(
                     m(raw_message, context=context) for m in self._broker_middlewares
@@ -176,7 +176,7 @@ class PullStreamSubscriber(StreamSubscriber):
 
             yield cast(
                 "NatsMessage",
-                await process_msg(  # type: ignore[assignment]
+                await process_msg(
                     msg=raw_message,
                     middlewares=(
                         m(raw_message, context=context) for m in self._broker_middlewares
