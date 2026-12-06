@@ -133,7 +133,7 @@ class PullStreamSubscriber(StreamSubscriber):
                 ),
                 parser=async_parser,
                 decoder=async_decoder,
-            )
+            ),
         )
 
     @override
@@ -183,7 +183,7 @@ class PullStreamSubscriber(StreamSubscriber):
                     ),
                     parser=async_parser,
                     decoder=async_decoder,
-                )
+                ),
             )
 
 
