@@ -689,6 +689,15 @@ class StreamVisitor(Visitor):
         return message
 
 
+_REDIS_GLOB_STAR = ord("*")
+_REDIS_GLOB_QUESTION = ord("?")
+_REDIS_GLOB_OPEN_BRACKET = ord("[")
+_REDIS_GLOB_CLOSE_BRACKET = ord("]")
+_REDIS_GLOB_BACKSLASH = ord("\\")
+_REDIS_GLOB_NEGATION = ord("^")
+_REDIS_GLOB_RANGE_SEPARATOR = ord("-")
+
+
 def _signed_byte(value: int) -> int:
     """Read a pattern byte as C's signed `char` on x86-64 and Windows."""
     return value - 256 if value > 127 else value
@@ -701,13 +710,11 @@ def _redis_glob_match_class(
 ) -> tuple[bool, int]:
     """Match one character class, returning the result and its end index."""
     pattern_end = len(pattern)
-    close_bracket = ord("]")
-    backslash = ord("\\")
-    negation = ord("^")
-    range_separator = ord("-")
 
     pattern_index += 1  # skip '['
-    negate = pattern_index < pattern_end and pattern[pattern_index] == negation
+    negate = (
+        pattern_index < pattern_end and pattern[pattern_index] == _REDIS_GLOB_NEGATION
+    )
     if negate:
         pattern_index += 1
 
@@ -715,13 +722,16 @@ def _redis_glob_match_class(
     while True:
         if (
             pattern_index < pattern_end
-            and pattern[pattern_index] == backslash
+            and pattern[pattern_index] == _REDIS_GLOB_BACKSLASH
             and pattern_end - pattern_index >= 2
         ):
             pattern_index += 1
             if pattern[pattern_index] == subject_byte:
                 matched = True
-        elif pattern_index < pattern_end and pattern[pattern_index] == close_bracket:
+        elif (
+            pattern_index < pattern_end
+            and pattern[pattern_index] == _REDIS_GLOB_CLOSE_BRACKET
+        ):
             break
         elif pattern_index >= pattern_end:
             # An unterminated class ends with the pattern.
@@ -729,7 +739,7 @@ def _redis_glob_match_class(
             break
         elif (
             pattern_end - pattern_index >= 3
-            and pattern[pattern_index + 1] == range_separator
+            and pattern[pattern_index + 1] == _REDIS_GLOB_RANGE_SEPARATOR
         ):
             # Redis reads the bounds as `char`. Sign-extend them to mirror the
             # signed-char builds (x86-64, Windows); unsigned-char platforms
@@ -752,51 +762,46 @@ def _redis_glob_match_class(
 def _redis_glob_match(pattern: bytes, channel: bytes) -> bool:
     """Match the whole channel, mirroring `stringmatchlen_impl`.
 
-    The C recursion for `*` is kept as an explicit stack of active star loops:
-    Python's own recursion limit is lower than Redis' nesting guard.
+    The C recursion for `*` is kept iterative. Only the innermost active star
+    needs to be tracked, while `star_depth` preserves Redis' nesting guard.
     """
     pattern_end = len(pattern)
     channel_end = len(channel)
-    star = ord("*")
-    question = ord("?")
-    open_bracket = ord("[")
-    backslash = ord("\\")
 
     pattern_index = 0
     subject_index = 0
-    # The index after each active `*` and the next subject position to try.
-    # Redis aborts the whole match once one such loop runs out of positions,
-    # so only the innermost loop ever has to advance.
-    star_loops: list[tuple[int, int]] = []
+    last_star: tuple[int, int] | None = None
+    star_depth = 0
 
     while True:
         while pattern_index < pattern_end and subject_index < channel_end:
             byte = pattern[pattern_index]
 
-            if byte == star:
-                while (
-                    pattern_index + 1 < pattern_end and pattern[pattern_index + 1] == star
+            if byte == _REDIS_GLOB_STAR:
+                while pattern_index + 1 < pattern_end and (
+                    pattern[pattern_index + 1] == _REDIS_GLOB_STAR
                 ):
                     pattern_index += 1
                 if pattern_end - pattern_index == 1:
                     return True
-                if len(star_loops) >= 1000:
+                if star_depth >= 1000:
                     # Redis aborts once matching nests deeper than 1000.
                     return False
-                star_loops.append((pattern_index + 1, subject_index))
+                star_depth += 1
+                last_star = (pattern_index + 1, subject_index)
                 pattern_index += 1
                 continue
 
-            if byte == question:
+            if byte == _REDIS_GLOB_QUESTION:
                 subject_index += 1
-            elif byte == open_bracket:
+            elif byte == _REDIS_GLOB_OPEN_BRACKET:
                 matched, pattern_index = _redis_glob_match_class(
                     pattern, pattern_index, channel[subject_index]
                 )
                 if not matched:
                     break
                 subject_index += 1
-            elif byte == backslash:
+            elif byte == _REDIS_GLOB_BACKSLASH:
                 if pattern_end - pattern_index >= 2:
                     pattern_index += 1
                 if pattern[pattern_index] != channel[subject_index]:
@@ -809,21 +814,23 @@ def _redis_glob_match(pattern: bytes, channel: bytes) -> bool:
 
             pattern_index += 1
             if subject_index == channel_end:
-                while pattern_index < pattern_end and pattern[pattern_index] == star:
+                while pattern_index < pattern_end and (
+                    pattern[pattern_index] == _REDIS_GLOB_STAR
+                ):
                     pattern_index += 1
                 break
 
         if pattern_index == pattern_end and subject_index == channel_end:
             return True
 
-        if not star_loops:
+        if last_star is None:
             return False
 
-        pattern_index, subject_index = star_loops[-1]
+        pattern_index, subject_index = last_star
         subject_index += 1
         if subject_index >= channel_end:
             return False
-        star_loops[-1] = (pattern_index, subject_index)
+        last_star = (pattern_index, subject_index)
 
 
 def _redis_glob_matches(
