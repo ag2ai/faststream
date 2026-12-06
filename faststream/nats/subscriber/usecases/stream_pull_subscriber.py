@@ -124,15 +124,17 @@ class PullStreamSubscriber(StreamSubscriber):
         context = self._outer_config.fd_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
-        msg: NatsMessage = await process_msg(  # type: ignore[assignment]
-            msg=raw_message,
-            middlewares=(
-                m(raw_message, context=context) for m in self._broker_middlewares
-            ),
-            parser=async_parser,
-            decoder=async_decoder,
+        return cast(
+            "NatsMessage",
+            await process_msg(  # type: ignore[assignment]
+                msg=raw_message,
+                middlewares=(
+                    m(raw_message, context=context) for m in self._broker_middlewares
+                ),
+                parser=async_parser,
+                decoder=async_decoder,
+            )
         )
-        return msg
 
     @override
     async def __aiter__(self) -> AsyncIterator["NatsMessage"]:
@@ -172,15 +174,17 @@ class PullStreamSubscriber(StreamSubscriber):
                 )
             )[0]
 
-            msg: NatsMessage = await process_msg(  # type: ignore[assignment]
-                msg=raw_message,
-                middlewares=(
-                    m(raw_message, context=context) for m in self._broker_middlewares
-                ),
-                parser=async_parser,
-                decoder=async_decoder,
+            yield cast(
+                "NatsMessage",
+                await process_msg(  # type: ignore[assignment]
+                    msg=raw_message,
+                    middlewares=(
+                        m(raw_message, context=context) for m in self._broker_middlewares
+                    ),
+                    parser=async_parser,
+                    decoder=async_decoder,
+                )
             )
-            yield msg
 
 
 class ConcurrentPullStreamSubscriber(PullStreamSubscriber):

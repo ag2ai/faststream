@@ -136,7 +136,7 @@ class TestPublish(NatsTestcaseConfig, BrokerPublishTestcase):
         assert event.is_set()
 
     @pytest.mark.asyncio()
-    async def test_publish_with_message_ttl_not_js(
+    async def test_publish_with_message_ttl_without_js(
         self,
         queue: str,
     ) -> None:
@@ -144,9 +144,6 @@ class TestPublish(NatsTestcaseConfig, BrokerPublishTestcase):
 
         async with self.patch_broker(broker):
             await broker.start()
-            await broker._connection.jetstream().add_stream(
-                name=queue, subjects=[f"{queue}.*"], allow_msg_ttl=True
-            )
             with pytest.raises(FeatureNotSupportedException):
                 await broker.publish(None, f"{queue}.msg", msg_ttl=1.0)
 
