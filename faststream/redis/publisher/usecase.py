@@ -420,7 +420,7 @@ class StreamPublisher(LogicPublisher):
 
         cmd.add_headers(self.headers, override=False)
         cmd.reply_to = cmd.reply_to or self.reply_to
-        cmd.maxlen = self.stream.maxlen
+        cmd.maxlen = cmd.maxlen or self.stream.maxlen
 
         await self._basic_publish(
             cmd,
