@@ -290,7 +290,6 @@ class AsyncConfluentConsumer:
             "topic.metadata.refresh.interval.ms": 1000,
             "bootstrap.servers": bootstrap_servers,
             "client.id": client_id,
-            "group.id": group_id or "faststream-consumer-group",
             "group.instance.id": group_instance_id,
             "fetch.wait.max.ms": fetch_max_wait_ms,
             "fetch.max.bytes": fetch_max_bytes,
@@ -313,6 +312,11 @@ class AsyncConfluentConsumer:
             "connections.max.idle.ms": connections_max_idle_ms,
             "isolation.level": isolation_level,
         } | config.consumer_config
+        # Set after the merge, so validation and the consumer answer to one rule.
+        config_from_params["group.id"] = config.consumer_group_id(
+            group_id,
+            default="faststream-consumer-group",
+        )
 
         if config_from_params.get("group.protocol") == "consumer":
             # KIP-848 moves assignment and timers to the broker; librdkafka rejects

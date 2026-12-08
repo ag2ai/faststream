@@ -121,6 +121,7 @@ def build_consumer(
     *,
     enable_auto_commit: bool,
     config: ConfluentConfig | None = None,
+    group_id: str | None = None,
 ) -> AsyncConfluentConsumer:
     with patch("faststream.confluent.helpers.client.Consumer"):
         return AsyncConfluentConsumer(
@@ -128,8 +129,29 @@ def build_consumer(
             logger=MagicMock(),
             admin_service=MagicMock(),
             partitions=(),
+            group_id=group_id,
             enable_auto_commit=enable_auto_commit,
         )
+
+
+@pytest.mark.confluent()
+@pytest.mark.parametrize(
+    ("config", "group_id", "expected"),
+    (
+        pytest.param(None, None, "faststream-consumer-group", id="fallback"),
+        pytest.param(None, "workers", "workers", id="subscriber"),
+        pytest.param({"group.id": "shared"}, "workers", "shared", id="broker-config"),
+        pytest.param({"group.id": ""}, "workers", "", id="empty-broker-config"),
+    ),
+)
+def test_consumer_group_follows_broker_config_then_subscriber(
+    config: ConfluentConfig | None,
+    group_id: str | None,
+    expected: str,
+) -> None:
+    consumer = build_consumer(enable_auto_commit=True, config=config, group_id=group_id)
+
+    assert consumer.config["group.id"] == expected
 
 
 @pytest.mark.confluent()

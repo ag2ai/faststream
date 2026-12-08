@@ -53,10 +53,10 @@ class KafkaSubscriberConfig(SubscriberUsecaseConfig):
         if self.ack_first:
             return
 
-        # The consumer builder merges the broker's `config` over `group_id`, so a
-        # `group.id` key there wins even when it is empty.
-        consumer_config = self._outer_config.connection_config.consumer_config
-        if not consumer_config.get("group.id", self.group_id):
+        # No default: the builder's fallback group is shared between applications,
+        # so it must not hold committed offsets.
+        connection_config = self._outer_config.connection_config
+        if not connection_config.consumer_group_id(self.group_id):
             msg = (
                 f"ack_policy {self.ack_policy.value!r} commits offsets and needs "
                 "a group_id. Pass group_id=, or use ACK_FIRST. A `group.id` key in "
