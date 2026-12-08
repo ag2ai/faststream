@@ -572,13 +572,14 @@ class SubscriberAckPolicyTestcase(BaseTestcaseConfig[Any]):
         broker.include_router(router)
 
         async with self.patch_broker(broker):
-            await subscriber.start()
             # The router moves to another broker while its subscriber is running
             other.include_router(router)
             while_running = subscriber.ack_policy
-            await subscriber.stop()
+            # ... and returns, so the broker that started the subscriber stops it
+            broker.include_router(router)
 
-        # Stopped by now, so the new owner's policy applies
+        # Stopped by now, so the next owner's policy applies
+        other.include_router(router)
         assert (while_running, subscriber.ack_policy) == (
             AckPolicy.ACK,
             AckPolicy.NACK_ON_ERROR,

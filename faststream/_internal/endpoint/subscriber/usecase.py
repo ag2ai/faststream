@@ -122,7 +122,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
         self._decoder = config.decoder
 
         self._subscriber_config = config
-        # Set by start(). Until then the policy is read from the config on demand,
+        # Set by `_prepare()`. Until then the policy is read from the config on demand,
         # because include_router composes the broker config after this constructor.
         self._ack_state: _AckState | None = None
 
@@ -192,16 +192,25 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
     def _setup(self) -> None:
         """Broker hook: derive the state that depends on the composed config."""
 
-    async def start(self) -> None:
-        """Private method to start subscriber by broker."""
+    def _prepare(self) -> None:
+        """Settle what a start decides once, before any transport opens."""
         self._pre_start()
-        # A started consumer keeps this policy until stop(), whatever the config does.
+        # A started consumer keeps this policy until it stops, whatever the config does.
         self._ack_state = self.__resolve_ack()
         self._setup()
+        self._build_fastdepends_model()
+
+    def _release(self) -> None:
+        """Forget what `_prepare()` settled, so the next start decides again."""
+        self._ack_state = None
+
+    async def start(self) -> None:
+        """Private method to start subscriber by broker."""
+        # Shared with the test broker, which never opens a transport or calls start().
+        self._prepare()
         self.lock = MultiLock()
         self._stop_task = None
 
-        self._build_fastdepends_model()
         await self.consume_dispatcher.start()
         self._outer_config.logger.log(
             f"`{self.specification.call_name}` waiting for messages",
@@ -328,7 +337,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             await self.tasks_supervisor.stop()
 
             await self._close_transport()
-            self._ack_state = None
+            self._release()
 
     async def _stop_receiving(self) -> None:
         """Hook on stop to stop receiving new messages before `consume` starts skipping them."""

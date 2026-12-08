@@ -250,6 +250,7 @@ class TestBroker(Generic[Broker, EnterType]):
 
         for sub in broker.subscribers:
             sub.running = False
+            sub._release()
             for call in sub.calls:
                 call.handler.reset_test()
 
@@ -280,8 +281,7 @@ def find_test_broker(
 def patch_broker_calls(broker: "BrokerUsecase[Any, Any, Any]") -> None:
     """Patch broker calls."""
     for sub in broker.subscribers:
-        sub._setup()
-        sub._build_fastdepends_model()
+        sub._prepare()
 
         for h in sub.calls:
             h.handler.set_test()
