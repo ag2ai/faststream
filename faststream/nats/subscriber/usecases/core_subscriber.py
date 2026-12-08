@@ -1,9 +1,15 @@
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 from nats.errors import TimeoutError
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    ManualCleanupConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import weak_method
 from faststream._internal.endpoint.utils import process_msg
 from faststream.nats.parser import NatsParser
 
@@ -126,6 +132,18 @@ class CoreSubscriber(DefaultSubscriber["Msg"]):
             cb=self.consume_dispatcher.dispatch,
             **self.extra_options,
         )
+
+    async def _drain(self) -> None:
+        if self.subscription:
+            # At this step ignore errors so the rest of shutdown runs;
+            # and after other shutdown steps, _close_transport still raises them
+            with suppress(Exception):
+                await self.subscription.drain()  # type: ignore[no-untyped-call]
+                self.subscription = None
+
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return ManualCleanupConsumeManager(weak_method(self._drain))
 
     def get_log_context(
         self,

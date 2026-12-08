@@ -1,7 +1,9 @@
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from nats.errors import ConnectionClosedError, TimeoutError
+from nats.errors import ConnectionClosedError, Error, TimeoutError
+from nats.js import api
 from typing_extensions import override
 
 from faststream._internal.endpoint.utils import process_msg
@@ -42,6 +44,19 @@ class StreamSubscriber(DefaultSubscriber["Msg"]):
 
         self.queue = queue
         self.stream = stream
+
+    @override
+    async def _process_message_on_shutdown(self, msg: "Msg") -> Any:
+        if (
+            self.extra_options.get("ordered_consumer")
+            or self.config.ack_policy in {api.AckPolicy.NONE, api.AckPolicy.FLOW_CONTROL}
+            or msg._ackd
+        ):
+            return await self.process_message(msg)
+
+        with suppress(Error):
+            await msg.nak()
+        return None
 
     def get_log_context(
         self,

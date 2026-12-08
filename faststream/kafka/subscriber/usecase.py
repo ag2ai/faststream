@@ -1,6 +1,7 @@
 import logging
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Callable, Sequence
+from functools import partial
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Generic, Optional, Union, cast
 
@@ -12,8 +13,16 @@ from aiokafka import (
 from aiokafka.errors import ConsumerStoppedError, KafkaError, UnsupportedCodecError
 from typing_extensions import overload, override
 
-from faststream._internal.endpoint.subscriber.usecase import SubscriberUsecase
-from faststream._internal.endpoint.subscriber.utils import default_filter
+from faststream._internal.endpoint.subscriber import (
+    ConsumeRetryAfterError,
+    ConsumeStopError,
+    SubscriberUsecase,
+)
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    LoopBasedConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import default_filter, weak_method
 from faststream._internal.endpoint.utils import process_msg
 from faststream._internal.types import MsgType, P_HandlerParams, T_HandlerReturn
 from faststream._internal.utils.path import Address, AddressSyntax
@@ -58,6 +67,7 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
     )
 
     consumer: Optional["AIOKafkaConsumer"]
+    consume_manager: LoopBasedConsumeManager[MsgType]
 
     batch: bool
     parser: AioKafkaParser
@@ -256,9 +266,6 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
 
         self._post_start()
 
-        if self.calls:
-            self.tasks_supervisor.add_task(self._run_consume_loop, (self.consumer,))
-
     @override
     async def _close_transport(self) -> None:
         if self.consumer is not None:
@@ -335,45 +342,43 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
             ),
         )
 
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume),),
+            consume_func=self.consume_dispatcher.dispatch,
+            tasks_supervisor=self.tasks_supervisor,
+        )
+
     @abstractmethod
-    async def get_msg(self, consumer: "AIOKafkaConsumer") -> MsgType:
+    async def get_msg(self, consumer: "AIOKafkaConsumer") -> MsgType | None:
         raise NotImplementedError
 
-    async def _run_consume_loop(self, consumer: "AIOKafkaConsumer") -> None:
-        assert consumer, "You should start subscriber at first."
-
-        connected = True
-        while self.running:
-            try:
-                msg = await self.get_msg(consumer)
-
-            except UnsupportedCodecError as e:  # ruff: ignore[try-except-in-loop]
-                self._log(
-                    logging.ERROR,
-                    "There is no suitable compression library available. Please refer to the Kafka "
-                    "documentation for more information - "
-                    "https://aiokafka.readthedocs.io/en/stable/#installation",
-                    exc_info=e,
-                )
-                await anyio.sleep(15)
-
-            except KafkaError as e:
-                self._log(logging.ERROR, "Kafka error occurred", exc_info=e)
-
-                if connected:
-                    connected = False
-
-                await anyio.sleep(5)
-
-            except ConsumerStoppedError:
-                return
-
-            else:
-                if not connected:  # pragma: no cover
-                    connected = True
-
-                if msg:
-                    await self.consume_dispatcher.dispatch(msg)
+    async def _fetch_for_consume(
+        self,
+        consumer: Optional["AIOKafkaConsumer"] = None,
+    ) -> tuple[MsgType] | None:
+        target_consumer = consumer or self.consumer
+        assert target_consumer, "You should setup subscriber at first."
+        try:
+            with self.consume_manager.shutdown_cancel_scope():
+                if (msg := await self.get_msg(target_consumer)) is not None:
+                    return (msg,)
+        except UnsupportedCodecError as e:
+            self._log(
+                logging.ERROR,
+                "There is no suitable compression library available. Please refer to the Kafka "
+                "documentation for more information - "
+                "https://aiokafka.readthedocs.io/en/stable/#installation",
+                exc_info=e,
+            )
+            raise ConsumeRetryAfterError(15) from e
+        except KafkaError as e:
+            self._log(logging.ERROR, "Kafka error occurred", exc_info=e)
+            raise ConsumeRetryAfterError(5) from e
+        except ConsumerStoppedError as e:
+            raise ConsumeStopError from e
+        return None
 
     @property
     def topic_names(self) -> list[str]:
@@ -425,8 +430,10 @@ class DefaultSubscriber(LogicSubscriber["ConsumerRecord"]):
         super().__init__(config, specification, calls)
 
     @override
-    async def get_msg(self, consumer: "AIOKafkaConsumer") -> "ConsumerRecord":
-        assert consumer, "You should setup subscriber at first."
+    async def get_msg(
+        self,
+        consumer: "AIOKafkaConsumer",
+    ) -> "ConsumerRecord":
         return await consumer.getone()
 
     def get_log_context(
@@ -477,21 +484,17 @@ class BatchSubscriber(LogicSubscriber[tuple["ConsumerRecord", ...]]):
         self.batch_timeout_ms = batch_timeout_ms
         self.max_records = max_records
 
+    @override
     async def get_msg(
         self,
         consumer: "AIOKafkaConsumer",
-    ) -> tuple["ConsumerRecord", ...]:
-        assert consumer, "You should setup subscriber at first."
-
+    ) -> tuple["ConsumerRecord", ...] | None:
         messages = await consumer.getmany(
             timeout_ms=self.batch_timeout_ms,
             max_records=self.max_records,
         )
-
         if not messages:  # pragma: no cover
-            await anyio.sleep(self.batch_timeout_ms / 1000)
-            return ()
-
+            return None
         return tuple(chain(*messages.values()))
 
     def get_log_context(
@@ -511,10 +514,7 @@ class BatchSubscriber(LogicSubscriber[tuple["ConsumerRecord", ...]]):
 
 
 class ConcurrentBetweenPartitionsSubscriber(DefaultSubscriber):
-    __slots__ = (
-        "consumer_subgroup",
-        "max_workers",
-    )
+    __slots__ = ("consumer_subgroup", "max_workers")
 
     consumer_subgroup: list["AIOKafkaConsumer"]
 
@@ -573,9 +573,14 @@ class ConcurrentBetweenPartitionsSubscriber(DefaultSubscriber):
 
         self._post_start()
 
-        if self.calls:
-            for c in self.consumer_subgroup:
-                self.tasks_supervisor.add_task(self._run_consume_loop, (c,))
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        fetch = weak_method(self._fetch_for_consume)
+        return LoopBasedConsumeManager(
+            fetch_funcs=tuple(partial(fetch, c) for c in self.consumer_subgroup),
+            consume_func=self.consume_dispatcher.dispatch,
+            tasks_supervisor=self.tasks_supervisor,
+        )
 
     @override
     async def _close_transport(self) -> None:

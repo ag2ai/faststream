@@ -1,6 +1,13 @@
+from contextlib import suppress
 from typing import TYPE_CHECKING, Optional
 
 from typing_extensions import override
+
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    ManualCleanupConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import weak_method
 
 from .stream_basic import StreamSubscriber
 
@@ -26,3 +33,21 @@ class PushStreamSubscriber(StreamSubscriber):
             config=self.config,
             **self.extra_options,
         )
+
+    async def _drain(self) -> None:
+        if (sub := self.subscription) is not None:
+            try:
+                with suppress(Exception):
+                    await sub.drain()  # type: ignore[no-untyped-call]
+                    self.subscription = None
+            finally:
+                # following manually fixes https://github.com/nats-io/nats.py/issues/1144
+                if jsi := getattr(getattr(sub, "_sub", None), "_jsi", None):
+                    if jsi._hbtask:
+                        jsi._hbtask.cancel()
+                    if jsi._fctask:
+                        jsi._fctask.cancel()
+
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return ManualCleanupConsumeManager(weak_method(self._drain))
