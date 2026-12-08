@@ -12,7 +12,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.semconv.trace import SpanAttributes as SpanAttr
 from opentelemetry.trace import SpanKind
 
-from faststream.kafka import Topic
+from faststream.kafka import TestKafkaBroker, Topic
 from faststream.kafka.opentelemetry import KafkaTelemetryMiddleware
 from faststream.opentelemetry import Baggage, CurrentBaggage
 from faststream.opentelemetry.consts import (
@@ -283,6 +283,7 @@ class TestTelemetry(KafkaTestcaseConfig, LocalTelemetryTestcase):
 class TestBatchDestination(KafkaTestcaseConfig, BatchDestinationCase):
     telemetry_middleware_class = KafkaTelemetryMiddleware
     topic_class = Topic
+    test_broker_class = TestKafkaBroker
 
     @staticmethod
     def record_value(record: ConsumerRecord) -> bytes:

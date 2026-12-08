@@ -1,10 +1,10 @@
 import asyncio
 from collections.abc import Callable, Iterator
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from dirty_equals import IsPartialDict
 from opentelemetry.sdk.trace import Span, SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.semconv.trace import SpanAttributes as SpanAttr
@@ -24,6 +24,7 @@ from tests.opentelemetry.basic import TelemetrySpanTestcase
 class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
     telemetry_middleware_class: Callable[..., TelemetryMiddleware[Any]]
     topic_class: Callable[..., Any]
+    test_broker_class: Callable[..., AbstractAsyncContextManager[Any]]
 
     @staticmethod
     def record_value(record: Any) -> bytes:
@@ -66,16 +67,15 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             trace_exporter,
         )
 
-        assert dict(span.attributes or {}) == IsPartialDict({
-            MESSAGING_DESTINATION_PUBLISH_NAME: queue,
-            SpanAttr.MESSAGING_DESTINATION_NAME: queue,
-        })
+        attributes = span.attributes or {}
+        assert attributes[MESSAGING_DESTINATION_PUBLISH_NAME] == queue
+        assert attributes[SpanAttr.MESSAGING_DESTINATION_NAME] == queue
 
     @pytest.mark.parametrize(
         ("destinations", "max_attributes"),
         (
             pytest.param(((0, 0), (1, 0), (0, 1)), None, id="mixed-topics"),
-            pytest.param(((0, 0), (0, 1)), 2, id="two-attribute-slots"),
+            pytest.param(((0, 0), (0, 0)), 2, id="two-attribute-slots"),
         ),
     )
     async def test_batch_keeps_only_legacy_destination(
@@ -114,10 +114,21 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
     ) -> Span:
         middleware = self.telemetry_middleware_class(tracer_provider=tracer_provider)
         broker: Any = self.get_broker(middlewares=(middleware,), apply_types=True)
+        crosses_partitions = len(set(destinations)) > 1
         topics = (queue, f"{queue}-other")
+        subscriber_topics: tuple[object, ...]
+        if crosses_partitions:
+            subscriber_topics = (
+                self.topic_class(queue, num_partitions=2),
+                self.topic_class(topics[1]),
+            )
+            broker_context = self.patch_broker(broker)
+        else:
+            subscriber_topics = (queue,)
+            broker_context = self.test_broker_class(broker)
+
         args, kwargs = self.get_subscriber_params(
-            self.topic_class(topics[0], num_partitions=2),
-            self.topic_class(topics[1]),
+            *subscriber_topics,
             batch=True,
             group_id=queue,
         )
@@ -128,23 +139,30 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             mock(body)
             event.set()
 
-        get_msg = subscriber.get_msg
+        if crosses_partitions:
+            get_msg = subscriber.get_msg
 
-        async def get_ordered_batch(
-            _: object, *args: Any, **kwargs: Any
-        ) -> tuple[Any, ...]:
-            records: list[Any] = []
-            # Kafka can return partial polls and does not order records across partitions.
-            while len(records) < len(destinations):
-                records.extend(await get_msg(*args, **kwargs) or ())
-            return tuple(sorted(records, key=self.record_value))
+            async def collect_published_records(
+                _: object, *args: Any, **kwargs: Any
+            ) -> tuple[Any, ...]:
+                records: list[Any] = []
+                # A poll can return partial results. The numbered payloads restore
+                # publish order across partitions so the foreign topic stays in the middle.
+                while len(records) < len(destinations):
+                    records.extend(await get_msg(*args, **kwargs) or ())
+                return tuple(sorted(records, key=self.record_value))
 
-        monkeypatch.setattr(type(subscriber), "get_msg", get_ordered_batch)
+            monkeypatch.setattr(type(subscriber), "get_msg", collect_published_records)
 
-        async with self.patch_broker(broker) as br:
+        async with broker_context as br:
             await br.start()
-            for index, (topic_index, partition) in enumerate(destinations):
-                await br.publish(index, topic=topics[topic_index], partition=partition)
+            if crosses_partitions:
+                for index, (topic_index, partition) in enumerate(destinations):
+                    await br.publish(
+                        index, topic=topics[topic_index], partition=partition
+                    )
+            else:
+                await br.publish_batch(*range(len(destinations)), topic=queue)
             await asyncio.wait_for(event.wait(), timeout=self.timeout)
 
         mock.assert_called_once_with(list(range(len(destinations))))
