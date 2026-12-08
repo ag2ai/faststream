@@ -1,13 +1,13 @@
 from typing import Any
-from unittest.mock import call
 
 import pytest
 
-from faststream.redis import ListSub, PubSub, StreamSub
+from faststream.redis import ListSub, StreamSub
 from faststream.redis.testing import FakeProducer
 from tests.brokers.base.testclient import BrokerTestclientTestcase
 from tests.brokers.redis.basic import RedisClusterMemoryTestcaseConfig
 from tests.brokers.redis.call_assertions import RedisCallAssertionsTestcase
+from tests.brokers.redis.glob_pattern import RedisGlobPatternTestcase
 
 
 @pytest.mark.redis_cluster()
@@ -15,6 +15,7 @@ from tests.brokers.redis.call_assertions import RedisCallAssertionsTestcase
 class TestClusterTestClient(
     RedisClusterMemoryTestcaseConfig,
     RedisCallAssertionsTestcase,
+    RedisGlobPatternTestcase,
     BrokerTestclientTestcase,
 ):
     """TestClient tests for RedisClusterBroker (memory-based)."""
@@ -39,35 +40,6 @@ class TestClusterTestClient(
         async with self.patch_broker(broker) as br:
             assert await (await br.request(1, "test.name.useless")).decode() == 1
             handler.mock.assert_called_once_with(1)
-
-    async def test_pub_sub_question_mark_pattern(self) -> None:
-        """Regression for https://github.com/ag2ai/faststream/issues/3368."""
-        broker = self.get_broker()
-
-        @broker.subscriber(PubSub("logs.?", pattern=True))
-        async def handler(msg: Any) -> None: ...
-
-        async with self.patch_broker(broker) as br:
-            await br.publish("1", "logs.a")
-            await br.publish("2", "logs.ab")
-
-            handler.mock.assert_called_once_with("1")
-
-    async def test_pub_sub_character_class_pattern(self) -> None:
-        """Regression for https://github.com/ag2ai/faststream/issues/3368."""
-        broker = self.get_broker()
-
-        @broker.subscriber(PubSub("logs.[ab]", pattern=True))
-        async def handler(msg: Any) -> None: ...
-
-        async with self.patch_broker(broker) as br:
-            await br.publish("1", "logs.a")
-            await br.publish("2", "logs.b")
-            await br.publish("3", "logs.c")
-            await br.publish("4", "logs.[ab]")
-
-            handler.mock.assert_has_calls([call("1"), call("2")])
-            assert handler.mock.call_count == 2
 
     async def test_list(
         self,

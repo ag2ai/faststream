@@ -28,7 +28,7 @@ from faststream._internal.testing.broker import (
 )
 from faststream.exceptions import SetupError, SubscriberNotFound
 from faststream.redis.broker.broker import RedisBroker
-from faststream.redis.configs.state import RedisClusterConnectionState
+from faststream.redis.configs.state import ConnectionState, RedisClusterConnectionState
 from faststream.redis.message import (
     BatchListMessage,
     BatchStreamMessage,
@@ -180,21 +180,10 @@ class TestRedisBroker(
 
         named_property = publisher.subscriber_property(name_only=True)
         connection = broker.config.broker_config.connection
-        channel_encoding = connection.encoding
-        channel_encoding_errors = connection.encoding_errors
 
         for b in self.brokers:  # pragma: no branch
             subscribers_connection = b.config.broker_config.connection
-            visitors = (
-                ChannelVisitor(
-                    channel_encoding=channel_encoding,
-                    pattern_encoding=subscribers_connection.encoding,
-                    channel_encoding_errors=channel_encoding_errors,
-                    pattern_encoding_errors=subscribers_connection.encoding_errors,
-                ),
-                ListVisitor(),
-                StreamVisitor(),
-            )
+            visitors = _create_visitors(connection, subscribers_connection)
             for handler in b.subscribers:
                 handler = cast("LogicSubscriber[Any, Any]", handler)
                 for visitor in visitors:
@@ -395,21 +384,10 @@ class FakeProducer(RedisFastProducer):
     ) -> "Iterator[tuple[Visitor, str, LogicSubscriber[Any, Any]]]":
         published_groups: set[tuple[str, str]] = set()
         connection = self.broker.config.broker_config.connection
-        channel_encoding = connection.encoding
-        channel_encoding_errors = connection.encoding_errors
 
         for b in self.brokers:  # pragma: no branch
             subscribers_connection = b.config.broker_config.connection
-            visitors = (
-                ChannelVisitor(
-                    channel_encoding=channel_encoding,
-                    pattern_encoding=subscribers_connection.encoding,
-                    channel_encoding_errors=channel_encoding_errors,
-                    pattern_encoding_errors=subscribers_connection.encoding_errors,
-                ),
-                ListVisitor(),
-                StreamVisitor(),
-            )
+            visitors = _create_visitors(connection, subscribers_connection)
             for handler in b.subscribers:
                 handler = cast("LogicSubscriber[Any, Any]", handler)
                 for visitor in visitors:
@@ -687,6 +665,27 @@ class StreamVisitor(Visitor):
             message["delivery_counts"] = [0]
 
         return message
+
+
+def _create_visitors(
+    channel_connection: ConnectionState[Any],
+    subscribers_connection: ConnectionState[Any],
+) -> tuple[Visitor, ...]:
+    """Build the visitors shared by publishing and handler lookup.
+
+    The publisher channel is decoded with its own connection settings, while a
+    ``pattern=True`` subscriber matches with the settings of its own broker.
+    """
+    return (
+        ChannelVisitor(
+            channel_encoding=channel_connection.encoding,
+            pattern_encoding=subscribers_connection.encoding,
+            channel_encoding_errors=channel_connection.encoding_errors,
+            pattern_encoding_errors=subscribers_connection.encoding_errors,
+        ),
+        ListVisitor(),
+        StreamVisitor(),
+    )
 
 
 _REDIS_GLOB_STAR = ord("*")
