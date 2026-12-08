@@ -6,11 +6,16 @@ from faststream.redis import ListSub, StreamSub
 from faststream.redis.testing import FakeProducer
 from tests.brokers.base.testclient import BrokerTestclientTestcase
 from tests.brokers.redis.basic import RedisClusterMemoryTestcaseConfig
+from tests.brokers.redis.call_assertions import RedisCallAssertionsTestcase
 
 
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
-class TestClusterTestClient(RedisClusterMemoryTestcaseConfig, BrokerTestclientTestcase):
+class TestClusterTestClient(
+    RedisClusterMemoryTestcaseConfig,
+    RedisCallAssertionsTestcase,
+    BrokerTestclientTestcase,
+):
     """TestClient tests for RedisClusterBroker (memory-based)."""
 
     @pytest.mark.connected()

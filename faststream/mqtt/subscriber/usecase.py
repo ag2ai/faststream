@@ -1,21 +1,27 @@
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import suppress
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Optional, Union, cast
 
 import anyio
 import zmqtt
-from typing_extensions import override
+from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
+from faststream._internal.endpoint.subscriber.utils import default_filter
 from faststream._internal.endpoint.utils import process_msg
+from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 from faststream.middlewares import AckPolicy
+from faststream.mqtt.call_wrapper import MqttHandlerCallWrapper
 from faststream.mqtt.parser import MQTTBaseParser, MQTTVersion, parser_for
 from faststream.mqtt.publisher.fake import MQTTFakePublisher
 
 if TYPE_CHECKING:
+    from fast_depends.dependencies import Dependant
+
     from faststream._internal.endpoint.publisher import PublisherProto
     from faststream._internal.endpoint.subscriber import SubscriberSpecification
     from faststream._internal.endpoint.subscriber.call_item import CallsCollection
+    from faststream._internal.types import CustomCallable, Filter
     from faststream._internal.utils.path import Address
     from faststream.message import StreamMessage
     from faststream.mqtt.broker.config import MQTTBrokerConfig
@@ -35,6 +41,7 @@ class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
     )
 
     _outer_config: "MQTTBrokerConfig"
+    _call_wrapper_class = MqttHandlerCallWrapper
 
     def __init__(
         self,
@@ -53,6 +60,61 @@ class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
         self._qos = config.qos
         self._subscription: zmqtt.Subscription | None = None
         self.last_unsubscribe_result: zmqtt.UnsubscribeResult | None = None
+
+    @overload
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn],
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]": ...
+
+    @overload
+    def __call__(
+        self,
+        func: None = None,
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> Callable[
+        [Callable[P_HandlerParams, T_HandlerReturn]],
+        "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+    ]: ...
+
+    @override
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn] | None = None,
+        *,
+        filter: "Filter[Any]" = default_filter,
+        parser: Optional["CustomCallable"] = None,
+        decoder: Optional["CustomCallable"] = None,
+        dependencies: Sequence["Dependant"] = (),
+    ) -> Union[
+        "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+        Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+        ],
+    ]:
+        # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
+        return cast(
+            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
+            "[Callable[P_HandlerParams, T_HandlerReturn]], "
+            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            super().__call__(
+                func,
+                filter=filter,
+                parser=parser,
+                decoder=decoder,
+                dependencies=dependencies,
+            ),
+        )
 
     def _make_parser(self, outer_config: "MQTTBrokerConfig") -> MQTTBaseParser:
         version: MQTTVersion | Literal["unset"] = outer_config.version
@@ -177,15 +239,17 @@ class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
         context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
         async for raw_msg in self._subscription:
-            msg: MQTTMessage = await process_msg(  # type: ignore[assignment]
-                msg=raw_msg,
-                middlewares=(
-                    m(raw_msg, context=context) for m in self._broker_middlewares
+            yield cast(
+                "MQTTMessage",
+                await process_msg(
+                    msg=raw_msg,
+                    middlewares=(
+                        m(raw_msg, context=context) for m in self._broker_middlewares
+                    ),
+                    parser=async_parser,
+                    decoder=async_decoder,
                 ),
-                parser=async_parser,
-                decoder=async_decoder,
             )
-            yield msg
 
     async def _consume_loop(self) -> None:
         assert self._subscription is not None

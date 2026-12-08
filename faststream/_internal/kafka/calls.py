@@ -1,20 +1,14 @@
-from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, ClassVar
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 from faststream._internal.constants import EMPTY
 from faststream._internal.testing.calls import (
-    BrokerFields,
-    CallAssertions,
-    ExpectedCall,
+    BrokerCallAssertions,
     FieldReader,
 )
-from faststream.exceptions import SetupError
-
-if TYPE_CHECKING:
-    from faststream.message import StreamMessage
 
 
-class KafkaCallAssertions(CallAssertions):
+class KafkaCallAssertions(BrokerCallAssertions):
     """The Call assertions of a Kafka endpoint: the message fields, `key` and `partition`."""
 
     __slots__ = ()
@@ -144,59 +138,3 @@ class KafkaCallAssertions(CallAssertions):
                 partition=partition,
             )
         )
-
-    def _expected_call(
-        self,
-        body: Any = EMPTY,
-        /,
-        *,
-        headers: Any = EMPTY,
-        correlation_id: Any = EMPTY,
-        reply_to: Any = EMPTY,
-        content_type: Any = EMPTY,
-        path: Any = EMPTY,
-        context: Mapping[str, Any] = EMPTY,
-        key: Any = EMPTY,
-        partition: Any = EMPTY,
-    ) -> ExpectedCall:
-        return ExpectedCall(
-            body=body,
-            headers=headers,
-            correlation_id=correlation_id,
-            reply_to=reply_to,
-            content_type=content_type,
-            path=path,
-            context=context,
-            broker_fields=BrokerFields(
-                {
-                    name: value
-                    for name, value in (("key", key), ("partition", partition))
-                    if value is not EMPTY
-                },
-                type(self)._read_field,
-            ),
-        )
-
-
-def field_reader(
-    record: type,
-    read: Callable[[Any, str], Any],
-) -> FieldReader:
-    """The reader of a Kafka client's record: `read(raw, name)` once the record is its.
-
-    Args:
-        record: The client's record class; a raw message of another class is refused.
-        read: Takes the field off the record, under the name `publish()` gives it.
-    """
-
-    def read_field(name: str, message: "StreamMessage[Any]") -> Any:
-        raw = message.raw_message
-        if not isinstance(raw, record):
-            msg = (
-                f"`{name}` is a Kafka field, and this "
-                f"`{type(message).__name__}` did not come from Kafka."
-            )
-            raise SetupError(msg)
-        return read(raw, name)
-
-    return read_field
