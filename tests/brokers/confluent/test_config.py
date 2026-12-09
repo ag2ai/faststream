@@ -179,3 +179,15 @@ async def test_store_offsets_with_no_partitions_does_not_call_native_consumer() 
     await consumer.store_offsets()
 
     cast("MagicMock", consumer.consumer.store_offsets).assert_not_called()
+
+
+@pytest.mark.confluent()
+def test_admin_config_drops_statistics() -> None:
+    def stats_cb(stats: str) -> None: ...
+
+    statistics = {"statistics.interval.ms": 15000, "stats_cb": stats_cb}
+    config = ConfluentFastConfig(config=cast("ConfluentConfig", statistics))
+
+    assert statistics.items() <= config.consumer_config.items()
+    assert statistics.items() <= config.producer_config.items()
+    assert statistics.keys().isdisjoint(config.admin_config)

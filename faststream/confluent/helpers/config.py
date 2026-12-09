@@ -383,9 +383,13 @@ class ConfluentFastConfig:
 
     @property
     def admin_config(self) -> dict[str, Any]:
-        return _to_confluent(
+        config = _to_confluent(
             {_AdminConfig[k]: v for k, v in self.raw_admin_config.items()} | self.config,
         )
+        # The admin client is never polled, so its statistics events would queue forever.
+        config.pop("statistics.interval.ms", None)
+        config.pop("stats_cb", None)
+        return config
 
 
 def _to_confluent(config: dict[str, Any]) -> dict[str, Any]:
