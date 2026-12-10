@@ -33,8 +33,21 @@ from faststream.opentelemetry.middleware import TelemetryMiddleware
 from tests.brokers.base.basic import BaseTestcaseConfig
 
 
+class TelemetrySpanTestcase:
+    @staticmethod
+    def get_spans(exporter: InMemorySpanExporter) -> list[Span]:
+        spans = cast("tuple[Span, ...]", exporter.get_finished_spans())
+        return sorted(spans, key=lambda s: s.start_time or 0)
+
+    @pytest.fixture()
+    def trace_exporter(self, tracer_provider: TracerProvider) -> InMemorySpanExporter:
+        exporter = InMemorySpanExporter()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+        return exporter
+
+
 @pytest.mark.asyncio()
-class LocalTelemetryTestcase(BaseTestcaseConfig[Any]):
+class LocalTelemetryTestcase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
     messaging_system: str
     include_messages_counters: bool
     resource: Resource = Resource.create(attributes={"service.name": "faststream.test"})
@@ -47,11 +60,6 @@ class LocalTelemetryTestcase(BaseTestcaseConfig[Any]):
 
     def destination_name(self, queue: str) -> str:
         return queue
-
-    @staticmethod
-    def get_spans(exporter: InMemorySpanExporter) -> list[Span]:
-        spans = cast("tuple[Span, ...]", exporter.get_finished_spans())
-        return sorted(spans, key=lambda s: s.start_time or 0)
 
     @staticmethod
     def get_metrics(
@@ -73,12 +81,6 @@ class LocalTelemetryTestcase(BaseTestcaseConfig[Any]):
     @pytest.fixture()
     def tracer_provider(self) -> TracerProvider:
         return TracerProvider(resource=self.resource)
-
-    @pytest.fixture()
-    def trace_exporter(self, tracer_provider: TracerProvider) -> InMemorySpanExporter:
-        exporter = InMemorySpanExporter()
-        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
-        return exporter
 
     @pytest.fixture()
     def metric_reader(self) -> InMemoryMetricReader:
