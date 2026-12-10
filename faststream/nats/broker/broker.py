@@ -768,6 +768,7 @@ class NatsBroker(
         stream: None = None,
         timeout: float | None = None,
         schedule: Optional["Schedule"] = None,
+        msg_ttl: float | None = None,
     ) -> None: ...
 
     @overload
@@ -781,6 +782,7 @@ class NatsBroker(
         stream: str | None = None,
         timeout: float | None = None,
         schedule: Optional["Schedule"] = None,
+        msg_ttl: float | None = None,
     ) -> "PubAck": ...
 
     @override
@@ -794,6 +796,7 @@ class NatsBroker(
         stream: str | None = None,
         timeout: float | None = None,
         schedule: Optional["Schedule"] = None,
+        msg_ttl: float | None = None,
     ) -> Optional["PubAck"]:
         """Publish message directly.
 
@@ -823,6 +826,9 @@ class NatsBroker(
                 Timeout to send message to NATS.
             schedule:
                 Schedule to publish message at a specific time.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `None` if you publishes a regular message.
@@ -838,6 +844,7 @@ class NatsBroker(
             timeout=timeout or 0.5,
             _publish_type=PublishType.PUBLISH,
             schedule=schedule,
+            msg_ttl=msg_ttl,
         )
 
         result: PubAck | None
@@ -856,6 +863,7 @@ class NatsBroker(
         stream: str | None = None,
         timeout: float | None = None,
         batch_id: str | None = None,
+        msg_ttl: float | None = None,
     ) -> "PubAck":
         """Publish many messages to JetStream as one atomic batch.
 
@@ -881,6 +889,9 @@ class NatsBroker(
             batch_id:
                 Manual batch identifier setter. The server accepts 64 characters or less.
                 The broker uses `id_generator` if you do not set it.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `faststream.nats.PubAck` of the last message of the batch.
@@ -898,6 +909,7 @@ class NatsBroker(
             timeout=timeout or 0.5,
             batch_id=batch_id or self.config.id_generator(),
             _publish_type=PublishType.PUBLISH,
+            msg_ttl=msg_ttl,
         )
 
         result: PubAck = await super()._basic_publish_batch(
@@ -968,6 +980,7 @@ class NatsBroker(
         correlation_id: str | None = None,
         stream: str | None = None,
         timeout: float = 0.5,
+        msg_ttl: float | None = None,
     ) -> "NatsMessage":
         """Make a synchronous request to outer subscriber.
 
@@ -990,6 +1003,9 @@ class NatsBroker(
                 JetStream name. This option is required if your target subscriber listens for events using JetStream.
             timeout:
                 Timeout to send message to NATS.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `faststream.nats.message.NatsMessage` object as an outer subscriber response.
@@ -1002,6 +1018,7 @@ class NatsBroker(
             timeout=timeout,
             stream=stream,
             _publish_type=PublishType.REQUEST,
+            msg_ttl=msg_ttl,
         )
 
         producer = self.config.js_producer if stream is not None else self.config.producer
@@ -1023,6 +1040,7 @@ class NatsBroker(
         placement: Optional["Placement"] = None,
         republish: Optional["RePublish"] = None,
         direct: bool | None = None,
+        limit_marker_ttl: float | None = None,  # in seconds
         # custom
         declare: bool = True,
     ) -> "KeyValue":
@@ -1040,6 +1058,7 @@ class NatsBroker(
             republish=republish,
             direct=direct,
             declare=declare,
+            limit_marker_ttl=limit_marker_ttl,
         )
 
     async def object_storage(

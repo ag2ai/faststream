@@ -23,7 +23,14 @@ class _FakeSubscription:
         self.fetch_requests: list[int] = []
         self.next_fetch_started = asyncio.Event()
 
-    async def fetch(self, *, batch: int, timeout: float | None) -> list[object]:
+    async def fetch(
+        self,
+        *,
+        batch: int,
+        timeout: float | None,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
+    ) -> list[object]:
         self.fetch_requests.append(batch)
         if len(self.fetch_requests) <= self.messages:
             return [object()]
@@ -126,6 +133,8 @@ class TestConcurrentPullStreamSubscriber:
                 *,
                 batch: int,
                 timeout: float | None,
+                min_pending: int | None = None,
+                min_ack_pending: int | None = None,
             ) -> list[object]:
                 fetch_requests.append(batch)
                 if len(fetch_requests) == 1:
