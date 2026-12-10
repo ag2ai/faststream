@@ -51,6 +51,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
         self.timeout = config.timeout or 0.5
         self.headers = config.headers or {}
         self.reply_to = config.reply_to
+        self.msg_ttl = config.msg_ttl
 
     @override
     def __call__(
@@ -146,7 +147,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
             stream=stream or getattr(self.stream, "name", None),
             timeout=timeout or self.timeout,
             _publish_type=PublishType.PUBLISH,
-            msg_ttl=msg_ttl,
+            msg_ttl=msg_ttl or self.msg_ttl,
         )
 
         response: PubAck | None
@@ -244,7 +245,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
             correlation_id=correlation_id or self._outer_config.id_generator(),
             stream=stream or getattr(self.stream, "name", None),
             _publish_type=PublishType.REQUEST,
-            msg_ttl=msg_ttl,
+            msg_ttl=msg_ttl or self.msg_ttl,
         )
 
         if cmd.stream:

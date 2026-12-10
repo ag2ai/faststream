@@ -1031,6 +1031,7 @@ class NatsRouter(StreamRouter["Msg"]):
         description: str | None = None,
         schema: Any | None = None,
         include_in_schema: bool = True,
+        msg_ttl: float | None = None,
     ) -> "LogicPublisher":
         """Creates long-living and AsyncAPI-documented publisher object.
 
@@ -1048,6 +1049,7 @@ class NatsRouter(StreamRouter["Msg"]):
             schema: AsyncAPI publishing message type.
                 Should be any python-native object annotation or `pydantic.BaseModel`.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
+            msg_ttl: Per-message TTL in seconds. It works correctly only with JetStream.
         """
         return self.broker.publisher(
             subject,
@@ -1059,4 +1061,5 @@ class NatsRouter(StreamRouter["Msg"]):
             description=description,
             schema=schema,
             include_in_schema=include_in_schema,
+            msg_ttl=msg_ttl,
         )

@@ -611,6 +611,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         description: str | None = None,
         schema: Any | None = None,
         include_in_schema: bool = True,
+        msg_ttl: float | None = None,
     ) -> "LogicPublisher":
         """Creates long-living and AsyncAPI-documented publisher object.
 
@@ -634,6 +635,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
                 Should be any python-native object annotation or `pydantic.BaseModel`.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the publisher persistent or not.
+            msg_ttl: Per-message TTL in seconds. It works correctly only with JetStream.
         """
         stream = self._stream_builder.create(stream)
 
@@ -645,6 +647,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
             # JS
             timeout=timeout,
             stream=stream,
+            msg_ttl=msg_ttl,
             # Specific
             broker_config=cast("NatsBrokerConfig", self.config),
             # AsyncAPI

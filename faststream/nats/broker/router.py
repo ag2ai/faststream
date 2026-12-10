@@ -43,6 +43,7 @@ class NatsPublisher(ArgsContainer):
         # JS
         stream: Union[str, "JStream", None] = None,
         timeout: float | None = None,
+        msg_ttl: float | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -75,6 +76,9 @@ class NatsPublisher(ArgsContainer):
             include_in_schema:
                 Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the publisher persistent or not.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
         """
         super().__init__(
             subject=subject,
@@ -87,6 +91,7 @@ class NatsPublisher(ArgsContainer):
             schema=schema,
             include_in_schema=include_in_schema,
             persistent=persistent,
+            msg_ttl=msg_ttl
         )
 
 
