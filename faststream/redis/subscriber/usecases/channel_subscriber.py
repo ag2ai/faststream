@@ -2,9 +2,6 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any, Optional, TypeAlias
 
 import anyio
-from redis.asyncio.client import (
-    PubSub as RPubSub,
-)
 from typing_extensions import override
 
 from faststream._internal.endpoint.utils import process_msg
@@ -24,6 +21,7 @@ if TYPE_CHECKING:
         CallsCollection,
     )
     from faststream.message import StreamMessage as BrokerStreamMessage
+    from faststream.redis.configs.state import RedisPubSub
     from faststream.redis.schemas import PubSub
     from faststream.redis.subscriber.config import RedisSubscriberConfig
 
@@ -48,7 +46,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
         super().__init__(config, specification, calls)
 
         self._channel = config.channel_sub
-        self.subscription: RPubSub | None = None
+        self.subscription: RedisPubSub | None = None
 
     @property
     def channel(self) -> "PubSub":
@@ -68,7 +66,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
         if self.subscription:
             return
 
-        self.subscription = psub = self._client.pubsub()
+        self.subscription = psub = self._outer_config.connection.pubsub()
 
         if self.channel.pattern:
             await psub.psubscribe(self.channel.name)
@@ -85,7 +83,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
     @override
     async def _close_transport(self) -> None:
         if self.subscription is not None:
-            await self.subscription.aclose()  # type: ignore[attr-defined]
+            await self.subscription.aclose()  # type: ignore[union-attr]
             self.subscription = None
 
     @override
@@ -155,7 +153,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
             )
             yield msg
 
-    async def _get_message(self, psub: RPubSub) -> PubSubMessage | None:
+    async def _get_message(self, psub: "RedisPubSub") -> PubSubMessage | None:
         raw_msg = await psub.get_message(
             ignore_subscribe_messages=True,
             timeout=self.channel.polling_interval,
@@ -171,6 +169,6 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
 
         return None
 
-    async def _get_msgs(self, psub: RPubSub) -> None:
+    async def _get_msgs(self, psub: "RedisPubSub") -> None:
         if msg := await self._get_message(psub):
             await self.consume_dispatcher.dispatch(msg)

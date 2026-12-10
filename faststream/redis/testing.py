@@ -1,10 +1,8 @@
 import re
 import uuid
-from collections.abc import AsyncGenerator, Generator, Iterable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, asynccontextmanager, contextmanager
+from collections.abc import Awaitable, Callable, Generator, Iterable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from functools import partial
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -29,7 +27,7 @@ from faststream._internal.testing.broker import (
 )
 from faststream.exceptions import SetupError, SubscriberNotFound
 from faststream.redis.broker.broker import RedisBroker
-from faststream.redis.configs.state import RedisClusterConnectionState
+from faststream.redis.configs.state import RedisConnectionState
 from faststream.redis.message import (
     BatchListMessage,
     BatchStreamMessage,
@@ -133,28 +131,14 @@ class TestRedisBroker(
             connect_only=connect_only,
         )
 
-    @asynccontextmanager
-    async def _create_ctx(self) -> AsyncGenerator[list[RedisBroker], None]:
-        with ExitStack() as cluster_stack:
-            for broker in self.brokers:
-                is_cluster = isinstance(
-                    broker.config.broker_config.connection,
-                    RedisClusterConnectionState,
-                )
-                if self.with_real and is_cluster:
-                    with mock.patch.object(
-                        broker,
-                        "_connect",
-                        wraps=partial(self._fake_connect, broker),
-                    ):
-                        _ = await broker.connect()
-                    cluster_stack.enter_context(self._patch_producer(broker))
-            async with super()._create_ctx() as brokers:
-                yield brokers
-
     @contextmanager
     def _patch_producer(self, broker: RedisBroker) -> Generator[None, None, None]:
         with ExitStack() as es:
+            es.enter_context(
+                mock.patch.object(
+                    broker.config.broker_config, "connection", RedisConnectionState()
+                )
+            )
             es.enter_context(
                 change_producer(
                     broker.config.broker_config,
@@ -194,7 +178,21 @@ class TestRedisBroker(
         if sub is None:
             is_real = False
             sub_options = publisher.subscriber_property(name_only=False)
-            sub = broker.subscriber(**sub_options, persistent=False)
+            sub = broker.subscriber(
+                **sub_options,
+                message_format=publisher.config.message_format,
+                persistent=False,
+            )
+            if "" in named_property.values() and isinstance(
+                publisher.producer, FakeProducer
+            ):
+                # An unnamed publisher observes only its own sends. Its subscriber
+                # must not receive broker traffic or answer requests for the target.
+                broker._subscribers.discard(sub)
+                visitor = next(
+                    v for v in visitors if v.visit(**named_property, sub=sub) is not None
+                )
+                publisher.producer.observe_publisher(publisher, sub, visitor)
         else:
             is_real = True
 
@@ -223,8 +221,6 @@ class TestRedisBroker(
 
         connection_state = broker.config.broker_config.connection
         connection_state._client = connection
-        connection_state._sync_cluster = MagicMock()
-        connection_state._thread_pool = ThreadPoolExecutor(max_workers=1)
         connection_state._connected = True
         return connection
 
@@ -241,6 +237,10 @@ class FakeProducer(RedisFastProducer):
         self.brokers = brokers
         self._fake_config = config
 
+        self._record_publish: (
+            Callable[[str, bytes | list[bytes]], Awaitable[None]] | None
+        ) = None
+
         default = RedisPubSubParser(config)
 
         self._parser = ParserComposition(
@@ -253,6 +253,20 @@ class FakeProducer(RedisFastProducer):
         )
         self.codec = broker.config.broker_codec or DefaultCodec()
         self.pel = pel or PEL()
+
+    def observe_publisher(
+        self,
+        publisher: "LogicPublisher",
+        sub: "LogicSubscriber[Any, Any]",
+        visitor: "Visitor",
+    ) -> None:
+        async def record(destination: str, data: bytes | list[bytes]) -> None:
+            parser, decoder = sub._get_parser_and_decoder()
+            message = await parser(visitor.get_message(destination, data, sub))
+            message.set_decoder(decoder)
+            await publisher._recorder.record(message)
+
+        self._record_publish = record
 
     @property
     def subscribers(self) -> "Iterable[LogicSubscriber[Any, Any]]":
@@ -281,6 +295,8 @@ class FakeProducer(RedisFastProducer):
             serializer=self.broker.config.fd_config._serializer,
             codec=self.codec,
         )
+        if self._record_publish:
+            await self._record_publish(cmd.destination, body)
         destination = _make_destination_kwargs(cmd)
         visitors = (ChannelVisitor(), ListVisitor(), StreamVisitor())
         session_id = uuid.uuid4()
@@ -311,6 +327,8 @@ class FakeProducer(RedisFastProducer):
             codec=self.codec,
         )
 
+        if self._record_publish:
+            await self._record_publish(cmd.destination, body)
         destination = _make_destination_kwargs(cmd)
         visitors = (ChannelVisitor(), ListVisitor(), StreamVisitor())
         session_id = uuid.uuid4()
@@ -345,6 +363,8 @@ class FakeProducer(RedisFastProducer):
             )
             for m in cmd.batch_bodies
         ]
+        if self._record_publish:
+            await self._record_publish(cmd.destination, data_to_send)
         session_id = uuid.uuid4()
 
         for visitor, visited_ch, handler in self._find_handlers(
