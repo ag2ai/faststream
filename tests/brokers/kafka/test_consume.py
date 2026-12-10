@@ -436,9 +436,9 @@ class TestConsume(KafkaTestcaseConfig, BrokerRealConsumeTestcase):
                 timeout=3,
             )
 
-        assert event.is_set()
-        assert event2.is_set()
-        assert mock.call_count == 2, mock.call_count
+            assert event.is_set()
+            assert event2.is_set()
+            assert mock.call_count == 2, mock.call_count
 
     @pytest.mark.asyncio()
     @pytest.mark.slow()

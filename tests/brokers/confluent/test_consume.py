@@ -357,12 +357,12 @@ class TestConsume(ConfluentTestcaseConfig, BrokerRealConsumeTestcase):
             for i in range(5):
                 await br.publish(i, queue)
 
-        await asyncio.wait(
-            (
-                asyncio.create_task(event.wait()),
-                asyncio.create_task(event2.wait()),
-            ),
-            timeout=self.timeout,
-        )
+            await asyncio.wait(
+                (
+                    asyncio.create_task(event.wait()),
+                    asyncio.create_task(event2.wait()),
+                ),
+                timeout=self.timeout,
+            )
 
-        assert mock.call_count == 2, mock.call_count
+            assert mock.call_count == 2, mock.call_count

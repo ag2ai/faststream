@@ -1,7 +1,7 @@
 import asyncio
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
-from contextlib import AbstractContextManager, AsyncExitStack, ExitStack, nullcontext
+from contextlib import AsyncExitStack, ExitStack
 from itertools import chain
 from types import TracebackType
 from typing import (
@@ -13,8 +13,8 @@ from typing import (
     Union,
     cast,
 )
-from weakref import ref
 
+import anyio
 from typing_extensions import Self, overload, override
 
 from faststream._internal.endpoint.subscriber.hints import (
@@ -41,13 +41,17 @@ from .call_item import (
     CallsCollection,
     HandlerItem,
 )
+from .consume_manager import (
+    ConsumeManagerProto,
+    NoOpConsumeManager,
+)
 from .dispatcher import (
     ConcurrentDispatcher,
     ConsumeDispatcherProto,
     DirectDispatcher,
 )
 from .supervisor import TasksSupervisor
-from .utils import MultiLock, default_filter
+from .utils import MultiLock, default_filter, weak_method
 
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
@@ -91,13 +95,14 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
         "ack_policy",
         "calls",
         "consume_dispatcher",
+        "consume_manager",
         "lock",
         "running",
         "specification",
         "tasks_supervisor",
     )
 
-    lock: "AbstractContextManager[Any]"
+    lock: MultiLock
     graceful_timeout: float | None
 
     def __init__(
@@ -129,12 +134,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
         self._call_decorators: tuple[Decorator, ...] = ()
 
         self.tasks_supervisor = TasksSupervisor(self._outer_config)
-        self_ref = ref(self)
-
-        async def consume_func(msg: MsgType) -> Any:
-            if (subscriber := self_ref()) is not None:
-                return await subscriber.consume(msg)
-            return None
+        consume_func = weak_method(self.consume)
 
         self.consume_dispatcher: ConsumeDispatcherProto[MsgType] = (
             DirectDispatcher(consume_func)
@@ -144,8 +144,9 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             )
         )
 
+        self.consume_manager: ConsumeManagerProto = NoOpConsumeManager()
         self.running = False
-        self.lock = nullcontext()
+        self.lock = MultiLock()
         self._stop_task: asyncio.Task[None] | None = None
 
     @property
@@ -167,6 +168,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
     async def start(self) -> None:
         """Private method to start subscriber by broker."""
         self.lock = MultiLock()
+        self.consume_manager = NoOpConsumeManager()
         self._stop_task = None
 
         self._build_fastdepends_model()
@@ -175,6 +177,10 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             f"`{self.specification.call_name}` waiting for messages",
             extra=self.get_log_context(None),
         )
+
+    @abstractmethod
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        raise NotImplementedError
 
     def _get_parser_and_decoder(
         self,
@@ -270,6 +276,9 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
 
     def _post_start(self) -> None:
         self.running = True
+        self.consume_manager = self._make_consume_manager()
+        if self.calls:
+            self.consume_manager.run_consume_loop()
 
     async def stop(self, blocking: bool = True) -> None:
         """Stop message consuming.
@@ -288,9 +297,11 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             # set running false before releasing to stop new message reading
             self.running = False
 
-            # Wait for already consumed messages to be processed
-            if isinstance(self.lock, MultiLock):
-                await self.lock.wait_release(self._outer_config.graceful_timeout)
+            if self._outer_config.graceful_timeout:
+                with anyio.move_on_after(self._outer_config.graceful_timeout):
+                    await self.consume_manager.drain()
+                    await self.consume_dispatcher.drain(None)
+                    await self.lock.wait_release()
 
             await self.consume_dispatcher.stop()
             await self.tasks_supervisor.stop()
@@ -298,7 +309,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             await self._close_transport()
 
     async def _stop_receiving(self) -> None:
-        """Hook on stop to stop receiving new messages before `consume` starts skipping them."""
+        """Hook on stop to stop receiving new messages before draining starts."""
 
     async def _close_transport(self) -> None:
         """Hook on stop to free resources after all tasks are done."""
@@ -389,12 +400,15 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
 
         return real_wrapper(func)
 
+    async def _process_message_on_shutdown(self, msg: MsgType) -> Any:
+        """Handle a message delivered after `running` becomes False; default processes it."""
+        return await self.process_message(msg)
+
     async def consume(self, msg: MsgType) -> Any:
         """Consume a message asynchronously."""
-        if not self.running:
-            return None
-
         try:
+            if not self.running:
+                return await self._process_message_on_shutdown(msg)
             return await self.process_message(msg)
 
         except StopConsume:

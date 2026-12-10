@@ -1,13 +1,21 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 import anyio
-from nats.errors import ConnectionClosedError, TimeoutError
+from nats.aio.msg import Msg
+from nats.errors import ConnectionClosedError, Error, TimeoutError
+from nats.js import api
 from nats.js.errors import ServiceUnavailableError
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    LoopBasedConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import weak_method
 from faststream._internal.endpoint.utils import process_msg
 from faststream.nats.parser import (
     BatchParser,
@@ -17,7 +25,6 @@ from .basic import DefaultSubscriber
 from .stream_basic import StreamSubscriber
 
 if TYPE_CHECKING:
-    from nats.aio.msg import Msg
     from nats.js import JetStreamContext
 
     from faststream._internal.endpoint.subscriber import SubscriberSpecification
@@ -31,6 +38,7 @@ class PullStreamSubscriber(StreamSubscriber):
     __slots__ = ("pull_sub",)
 
     subscription: Optional["JetStreamContext.PullSubscription"]
+    consume_manager: LoopBasedConsumeManager[list[Msg]] | LoopBasedConsumeManager[Msg]
 
     def __init__(
         self,
@@ -55,7 +63,6 @@ class PullStreamSubscriber(StreamSubscriber):
 
     @override
     async def _create_subscription(self) -> None:
-        """Create NATS subscription and start consume task."""
         if self.subscription:
             return
 
@@ -64,25 +71,34 @@ class PullStreamSubscriber(StreamSubscriber):
             config=self.config,
             **self.extra_options,
         )
-        self.tasks_supervisor.add_task(self._consume_pull)
 
-    async def _consume_pull(self) -> None:
-        """Endless task consuming messages using NATS Pull subscriber."""
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume),),
+            consume_func=weak_method(self._consume_batch),
+            tasks_supervisor=self.tasks_supervisor,
+        )
+
+    async def _consume_batch(self, msgs: list[Msg]) -> None:
+        async with anyio.create_task_group() as tg:
+            for msg in msgs:
+                _ = tg.start_soon(self.consume_dispatcher.dispatch, msg)
+
+    async def _fetch_for_consume(self) -> tuple[list[Msg]] | None:
         assert self.subscription
-        while self.running:  # pragma: no branch
-            messages = []
-            with suppress(TimeoutError, ConnectionClosedError, ServiceUnavailableError):
-                messages = await self.subscription.fetch(
-                    batch=self.pull_sub.batch_size,
-                    timeout=self.pull_sub.timeout,
-                    min_pending=self.pull_sub.min_pending,
-                    min_ack_pending=self.pull_sub.min_ack_pending,
-                )
-
-            if messages:
-                async with anyio.create_task_group() as tg:
-                    for msg in messages:
-                        _ = tg.start_soon(self.consume_dispatcher.dispatch, msg)
+        with (
+            suppress(TimeoutError, ConnectionClosedError, ServiceUnavailableError),
+            self.consume_manager.shutdown_cancel_scope(),
+        ):
+            if msgs := await self.subscription.fetch(
+                batch=self.pull_sub.batch_size,
+                timeout=self.pull_sub.timeout,
+                min_pending=self.pull_sub.min_pending,
+                min_ack_pending=self.pull_sub.min_ack_pending,
+            ):
+                return (msgs,)
+        return None
 
     @override
     async def get_one(self, *, timeout: float = 5) -> Optional["NatsMessage"]:
@@ -188,68 +204,37 @@ class PullStreamSubscriber(StreamSubscriber):
 
 
 class ConcurrentPullStreamSubscriber(PullStreamSubscriber):
-    __slots__ = ("limiter",)
+    __slots__ = ("fetch_lock", "max_workers")
 
     def __init__(self, config: "NatsSubscriberConfig", *args: Any, **kwargs: Any) -> None:
-        self.limiter = anyio.Semaphore(config.max_workers)
+        self.max_workers = config.max_workers
+        self.fetch_lock = asyncio.Lock()
         config.max_workers = 1
         super().__init__(config, *args, **kwargs)
 
     @override
-    async def _consume_pull(self) -> None:
-        """Hold a worker slot from the pull request through message processing."""
-        if not self.running:
-            return
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume_one),) * self.max_workers,
+            consume_func=self.consume_dispatcher.dispatch,
+            tasks_supervisor=self.tasks_supervisor,
+        )
 
+    async def _fetch_for_consume_one(self) -> list[Msg] | None:
         assert self.subscription
-        fetch_error: Exception | None = None
-
-        async with anyio.create_task_group() as tg:
-            while self.running:  # pragma: no branch
-                await self.limiter.acquire()
-                slot_reserved = True
-
-                try:
-                    if not self.running:
-                        continue
-
-                    try:
-                        # Batch fetches can leave extra server pulls active (see issue #2563).
-                        (msg,) = await self.subscription.fetch(
-                            batch=1,
-                            timeout=self.pull_sub.timeout,
-                            min_pending=self.pull_sub.min_pending,
-                            min_ack_pending=self.pull_sub.min_ack_pending,
-                        )
-                    except (
-                        TimeoutError,
-                        ConnectionClosedError,
-                        ServiceUnavailableError,
-                    ):
-                        continue
-                    except Exception as exc:
-                        fetch_error = exc
-                        break
-
-                    _ = tg.start_soon(self._consume_with_release, msg)
-                    slot_reserved = False
-
-                finally:
-                    if slot_reserved:
-                        self.limiter.release()
-
-        if fetch_error is not None and self.running:
-            raise fetch_error
-
-    async def _consume_with_release(
-        self,
-        msg: "Msg",
-    ) -> None:
-        """Release reserved capacity only after message processing finishes."""
-        try:
-            await self.consume_dispatcher.dispatch(msg)
-        finally:
-            self.limiter.release()
+        with (
+            suppress(TimeoutError, ConnectionClosedError, ServiceUnavailableError),
+            self.consume_manager.shutdown_cancel_scope(),
+        ):
+            async with self.fetch_lock:
+                # Batch fetches can leave extra server pulls active (see issue #2563).
+                return await self.subscription.fetch(
+                    batch=1,
+                    timeout=self.pull_sub.timeout,
+                    min_pending=self.pull_sub.min_pending,
+                    min_ack_pending=self.pull_sub.min_ack_pending,
+                )
+        return None
 
 
 class BatchPullStreamSubscriber(
@@ -261,6 +246,7 @@ class BatchPullStreamSubscriber(
 
     subscription: Optional["JetStreamContext.PullSubscription"]
     _fetch_sub: Optional["JetStreamContext.PullSubscription"]
+    consume_manager: LoopBasedConsumeManager[list[Msg]]
 
     def __init__(
         self,
@@ -362,7 +348,6 @@ class BatchPullStreamSubscriber(
 
     @override
     async def _create_subscription(self) -> None:
-        """Create NATS subscription and start consume task."""
         if self.subscription:
             return
 
@@ -371,22 +356,38 @@ class BatchPullStreamSubscriber(
             config=self.config,
             **self.extra_options,
         )
-        self.tasks_supervisor.add_task(self._consume_pull)
 
-    async def _consume_pull(self) -> None:
-        """Endless task consuming messages using NATS Pull subscriber."""
-        assert self.subscription, "You should call `create_subscription` at first."
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume),),
+            consume_func=self.consume_dispatcher.dispatch,
+            tasks_supervisor=self.tasks_supervisor,
+        )
+
+    @override
+    async def _process_message_on_shutdown(self, msg: list[Msg]) -> Any:
+        if self.config.ack_policy in {api.AckPolicy.NONE, api.AckPolicy.FLOW_CONTROL}:
+            return await self.process_message(msg)
+
+        for m in msg:
+            if not m._ackd:
+                with suppress(Error):
+                    await m.nak()
+        return None
+
+    async def _fetch_for_consume(self) -> tuple[list[Msg]] | None:
+        assert self.subscription
 
         batch_size = self.pull_sub.batch_size
         timeout = self.pull_sub.timeout
+        deadline = monotonic() + timeout if timeout is not None else None
+        messages: list[Msg] = []
+        remaining = None if deadline is None else deadline - monotonic()
 
-        while self.running:  # pragma: no branch
-            deadline = monotonic() + timeout if timeout is not None else None
-            messages: list[Msg] = []
-            remaining = None if deadline is None else deadline - monotonic()
-
-            # nats-py may return a partial batch before timeout; keep fetching.
-            # See https://github.com/nats-io/nats.py/issues/1034.
+        # nats-py may return a partial batch before timeout; keep fetching.
+        # See https://github.com/nats-io/nats.py/issues/1034.
+        with self.consume_manager.shutdown_cancel_scope():
             while (
                 len(messages) < batch_size
                 and (remaining is None or remaining > 0)
@@ -407,6 +408,4 @@ class BatchPullStreamSubscriber(
                     break
 
                 remaining = None if deadline is None else deadline - monotonic()
-
-            if messages and self.running:
-                await self.consume_dispatcher.dispatch(messages)
+        return (messages,) if messages else None

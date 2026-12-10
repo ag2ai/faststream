@@ -7,6 +7,11 @@ from nats.errors import TimeoutError
 from nats.js.api import ObjectInfo
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    LoopBasedConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import weak_method
 from faststream._internal.endpoint.utils import process_msg
 from faststream.nats.parser import (
     ObjParser,
@@ -35,10 +40,11 @@ OBJECT_STORAGE_CONTEXT_KEY = "__object_storage"
 class ObjStoreWatchSubscriber(
     LogicSubscriber[ObjectInfo],
 ):
-    __slots__ = ("bucket", "obj_watch", "obj_watch_conn")
+    __slots__ = ("bucket", "obj_watch")
 
     subscription: Optional["UnsubscribeAdapter[ObjectStore.ObjectWatcher]"]
     _fetch_sub: UnsubscribeAdapter["ObjectStore.ObjectWatcher"] | None
+    consume_manager: LoopBasedConsumeManager[ObjectInfo]
 
     def __init__(
         self,
@@ -54,7 +60,6 @@ class ObjStoreWatchSubscriber(
         super().__init__(config, specification, calls)
 
         self.obj_watch = obj_watch
-        self.obj_watch_conn = None
 
     @override
     async def get_one(self, *, timeout: float = 5) -> Optional["NatsObjMessage"]:
@@ -161,31 +166,38 @@ class ObjStoreWatchSubscriber(
             bucket=self.subject.template,
             declare=self.obj_watch.declare,
         )
-
-        self.tasks_supervisor.add_task(self.__consume_watch)
-
-    async def __consume_watch(self) -> None:
-        # Should be created inside task to avoid nats-py lock
-        obj_watch = await self.bucket.watch(
+        obj_watch_conn = await self.bucket.watch(
             ignore_deletes=self.obj_watch.ignore_deletes,
             include_history=self.obj_watch.include_history,
             meta_only=self.obj_watch.meta_only,
         )
+        self.subscription = UnsubscribeAdapter["ObjectStore.ObjectWatcher"](
+            obj_watch_conn
+        )
 
-        self.subscription = UnsubscribeAdapter["ObjectStore.ObjectWatcher"](obj_watch)
-
-        context = self._outer_config.context
-
-        while self.running:
-            with suppress(TimeoutError):
-                message = cast(
+    async def _fetch_for_consume(self) -> tuple["ObjectInfo"] | None:
+        assert self.subscription
+        with suppress(TimeoutError), self.consume_manager.shutdown_cancel_scope():
+            if (
+                msg := cast(
                     "ObjectInfo | None",
-                    await obj_watch.updates(self.obj_watch.timeout),  # type: ignore[no-untyped-call]
+                    await self.subscription.obj.updates(self.obj_watch.timeout),  # type: ignore[no-untyped-call]
                 )
+            ) is not None:
+                return (msg,)
+        return None
 
-                if message:
-                    with context.scope(OBJECT_STORAGE_CONTEXT_KEY, self.bucket):
-                        await self.consume_dispatcher.dispatch(message)
+    async def _consume_dispatch_with_context(self, msg: "ObjectInfo") -> None:
+        with self._outer_config.context.scope(OBJECT_STORAGE_CONTEXT_KEY, self.bucket):
+            await self.consume_dispatcher.dispatch(msg)
+
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume),),
+            consume_func=weak_method(self._consume_dispatch_with_context),
+            tasks_supervisor=self.tasks_supervisor,
+        )
 
     @override
     def _make_response_publisher(

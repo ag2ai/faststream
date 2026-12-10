@@ -1,17 +1,21 @@
 import logging
 from abc import abstractmethod
 from collections.abc import Callable, Sequence
-from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union, cast
 
-import anyio
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import (
+    ConsumeRetryAfterError,
+    ConsumeStopError,
     SubscriberSpecification,
     SubscriberUsecase,
 )
-from faststream._internal.endpoint.subscriber.utils import default_filter
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    LoopBasedConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import default_filter, weak_method
 from faststream._internal.types import P_HandlerParams, StreamMsgType, T_HandlerReturn
 from faststream.redis.call_wrapper import RedisHandlerCallWrapper
 from faststream.redis.message import BaseRedisMsgType
@@ -50,6 +54,7 @@ class LogicSubscriber(
 
     _outer_config: "RedisBrokerConfig"
     _call_wrapper_class = RedisHandlerCallWrapper
+    consume_manager: LoopBasedConsumeManager[BaseRedisMsgType]
 
     def __init__(
         self,
@@ -132,46 +137,35 @@ class LogicSubscriber(
         )
 
     @override
-    async def start(
-        self,
-        *args: Any,
-    ) -> None:
+    async def start(self) -> None:
         await super().start()
-
         self._post_start()
 
-        start_signal = anyio.Event()
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume),),
+            consume_func=self.consume_dispatcher.dispatch,
+            tasks_supervisor=self.tasks_supervisor,
+        )
 
-        if self.calls:
-            self.tasks_supervisor.add_task(
-                self._consume, args, {"start_signal": start_signal}
+    async def _fetch_for_consume(self) -> Sequence[BaseRedisMsgType] | None:
+        try:
+            with self.consume_manager.shutdown_cancel_scope():
+                return await self._get_msgs()
+        except (ConsumeStopError, ConsumeRetryAfterError):
+            raise
+        except Exception as e:
+            self._log(
+                log_level=logging.ERROR,
+                message="Message fetch error",
+                exc_info=e,
             )
-
-            with anyio.fail_after(3.0):
-                await start_signal.wait()
-
-        else:
-            start_signal.set()
-
-    async def _consume(self, *args: Any, start_signal: anyio.Event) -> None:
-        while self.running:
-            try:
-                await self._get_msgs(*args)
-
-            except Exception as e:  # ruff: ignore[try-except-in-loop]
-                self._log(
-                    log_level=logging.ERROR,
-                    message="Message fetch error",
-                    exc_info=e,
-                )
-                await anyio.sleep(CONSUME_ERROR_BACKOFF_SECONDS)
-            finally:
-                if not start_signal.is_set():
-                    with suppress(Exception):
-                        start_signal.set()
+            raise ConsumeRetryAfterError(CONSUME_ERROR_BACKOFF_SECONDS) from e
+        return None
 
     @abstractmethod
-    async def _get_msgs(self, *args: Any) -> None:
+    async def _get_msgs(self) -> Sequence[BaseRedisMsgType] | None:
         raise NotImplementedError
 
     @staticmethod

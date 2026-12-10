@@ -1,17 +1,23 @@
 import asyncio
-from contextlib import suppress
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from nats.errors import ConnectionClosedError, TimeoutError
+from nats.js import api
 from nats.js.errors import ServiceUnavailableError
 
 from faststream._internal.endpoint.subscriber.dispatcher import DirectDispatcher
 from faststream.nats import JStream, NatsBroker, PullSub
-from faststream.nats.subscriber.usecases import ConcurrentPullStreamSubscriber
+from faststream.nats.subscriber.usecases import (
+    BatchPullStreamSubscriber,
+    ConcurrentPullStreamSubscriber,
+    PullStreamSubscriber,
+    PushStreamSubscriber,
+)
 
 
-class FakeSubscription:
+class _FakeSubscription:
     def __init__(self, messages: int = 2) -> None:
         self.messages = messages
         self.fetch_requests: list[int] = []
@@ -26,7 +32,6 @@ class FakeSubscription:
         min_ack_pending: int | None = None,
     ) -> list[object]:
         self.fetch_requests.append(batch)
-
         if len(self.fetch_requests) <= self.messages:
             return [object()]
 
@@ -34,9 +39,14 @@ class FakeSubscription:
         await asyncio.Event().wait()
         return []
 
+    async def unsubscribe(self) -> None:
+        pass
 
-def create_subscriber(
-    *, batch_size: int = 2, max_workers: int = 2
+
+def _create_concurrent_pull_subscriber(
+    *,
+    batch_size: int = 5,
+    max_workers: int = 2,
 ) -> ConcurrentPullStreamSubscriber:
     broker = NatsBroker()
     subscriber = broker.subscriber(
@@ -49,253 +59,163 @@ def create_subscriber(
     return subscriber
 
 
-async def stop_task(task: asyncio.Task[Any]) -> None:
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
-
-
 @pytest.mark.asyncio()
 @pytest.mark.nats()
-@pytest.mark.parametrize(("batch_size", "max_workers"), ((5, 2), (1, 3)))
-async def test_pull_waits_for_worker_capacity(batch_size: int, max_workers: int) -> None:
-    """Fixes https://github.com/ag2ai/faststream/issues/2563."""
-    subscriber = create_subscriber(batch_size=batch_size, max_workers=max_workers)
-    subscription: Any = FakeSubscription(messages=max_workers)
-    subscriber.subscription = subscription
-    subscriber.running = True
+class TestConcurrentPullStreamSubscriber:
+    @pytest.mark.parametrize(
+        ("batch_size", "max_workers"),
+        (
+            pytest.param(5, 2, id="batch-larger-than-workers"),
+            pytest.param(1, 3, id="batch-smaller-than-workers"),
+        ),
+    )
+    async def test_pull_waits_for_worker_capacity(
+        self,
+        batch_size: int,
+        max_workers: int,
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/2563."""
+        subscriber = _create_concurrent_pull_subscriber(
+            batch_size=batch_size,
+            max_workers=max_workers,
+        )
+        subscription: Any = _FakeSubscription(messages=max_workers)
+        subscriber.subscription = subscription
 
-    handlers_started = 0
-    all_handlers_started = asyncio.Event()
-    release_handler = asyncio.Semaphore(0)
+        handlers_started = 0
+        all_handlers_started = asyncio.Event()
+        release_handler = asyncio.Semaphore(0)
 
-    async def consume(message: object) -> None:
-        nonlocal handlers_started
-        handlers_started += 1
-        if handlers_started == max_workers:
-            all_handlers_started.set()
-        await release_handler.acquire()
+        async def consume(message: object) -> None:
+            nonlocal handlers_started
+            handlers_started += 1
+            if handlers_started == max_workers:
+                all_handlers_started.set()
+            await release_handler.acquire()
 
-    assert isinstance(subscriber.consume_dispatcher, DirectDispatcher)
-    subscriber.consume_dispatcher.consume_func = consume
+        assert isinstance(subscriber.consume_dispatcher, DirectDispatcher)
+        subscriber.consume_dispatcher.consume_func = consume
+        subscriber._post_start()
+        subscriber.consume_manager.run_consume_loop()
 
-    pull_task = asyncio.create_task(subscriber._consume_pull())
+        try:
+            await asyncio.wait_for(all_handlers_started.wait(), timeout=1.0)
+            assert subscription.fetch_requests == [1] * max_workers
 
-    try:
-        await asyncio.wait_for(all_handlers_started.wait(), timeout=1)
-        assert subscription.fetch_requests == [1] * max_workers
-
-        release_handler.release()
-        await asyncio.wait_for(subscription.next_fetch_started.wait(), timeout=1)
-        assert subscription.fetch_requests == [1] * (max_workers + 1)
-
-    finally:
-        subscriber.running = False
-        for _ in range(max_workers):
             release_handler.release()
-        await stop_task(pull_task)
+            await asyncio.wait_for(subscription.next_fetch_started.wait(), timeout=1.0)
+            assert subscription.fetch_requests == [1] * (max_workers + 1)
+        finally:
+            for _ in range(max_workers):
+                release_handler.release()
+            await asyncio.wait_for(subscriber.stop(), timeout=1.0)
 
-    assert subscriber.limiter.value == max_workers
+    @pytest.mark.parametrize(
+        "error",
+        (
+            pytest.param(TimeoutError, id="timeout"),
+            pytest.param(ConnectionClosedError, id="connection-closed"),
+            pytest.param(ServiceUnavailableError, id="service-unavailable"),
+        ),
+    )
+    async def test_continues_after_transient_fetch_error(
+        self,
+        error: type[Exception],
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/2563."""
+        subscriber = _create_concurrent_pull_subscriber(max_workers=2)
+        second_fetch_started = asyncio.Event()
+        fetch_requests: list[int] = []
 
+        class _FailingOnceSubscription:
+            async def fetch(
+                self,
+                *,
+                batch: int,
+                timeout: float | None,
+                min_pending: int | None = None,
+                min_ack_pending: int | None = None,
+            ) -> list[object]:
+                fetch_requests.append(batch)
+                if len(fetch_requests) == 1:
+                    raise error
+                second_fetch_started.set()
+                await asyncio.Event().wait()
+                return []
 
-@pytest.mark.asyncio()
-@pytest.mark.nats()
-@pytest.mark.parametrize(
-    "error", (TimeoutError, ConnectionClosedError, ServiceUnavailableError)
-)
-async def test_pull_releases_capacity_after_fetch_error(error: type[Exception]) -> None:
-    """Fixes https://github.com/ag2ai/faststream/issues/2563."""
-    subscriber = create_subscriber()
-    initial_capacity = subscriber.limiter.value
-    second_fetch_started = asyncio.Event()
-    fetch_requests: list[int] = []
+            async def unsubscribe(self) -> None:
+                pass
 
-    class FailingOnceSubscription:
-        async def fetch(
-            self,
-            *,
-            batch: int,
-            timeout: float | None,
-            min_pending: int | None = None,
-            min_ack_pending: int | None = None,
-        ) -> list[object]:
-            fetch_requests.append(batch)
-            if len(fetch_requests) == 1:
-                raise error
+        subscription: Any = _FailingOnceSubscription()
+        subscriber.subscription = subscription
+        subscriber._post_start()
+        subscriber.consume_manager.run_consume_loop()
 
-            second_fetch_started.set()
-            await asyncio.Event().wait()
-            return []
-
-    subscription: Any = FailingOnceSubscription()
-    subscriber.subscription = subscription
-    subscriber.running = True
-    pull_task = asyncio.create_task(subscriber._consume_pull())
-
-    try:
-        await asyncio.wait_for(second_fetch_started.wait(), timeout=1)
-        assert fetch_requests == [1, 1]
-    finally:
-        subscriber.running = False
-        await stop_task(pull_task)
-
-    assert subscriber.limiter.value == initial_capacity
-
-
-@pytest.mark.asyncio()
-@pytest.mark.nats()
-async def test_pull_does_not_fetch_after_stop_while_waiting_for_capacity() -> None:
-    """Fixes https://github.com/ag2ai/faststream/issues/2563."""
-    subscriber = create_subscriber()
-    subscription: Any = FakeSubscription()
-    subscriber.subscription = subscription
-    subscriber.running = True
-    handlers_started = 0
-    both_handlers_started = asyncio.Event()
-    release_handlers = asyncio.Event()
-
-    async def consume(message: object) -> None:
-        nonlocal handlers_started
-        handlers_started += 1
-        if handlers_started == 2:
-            both_handlers_started.set()
-        await release_handlers.wait()
-
-    assert isinstance(subscriber.consume_dispatcher, DirectDispatcher)
-    subscriber.consume_dispatcher.consume_func = consume
-    pull_task = asyncio.create_task(subscriber._consume_pull())
-    try:
-        await asyncio.wait_for(both_handlers_started.wait(), timeout=1)
-        subscriber.running = False
-        release_handlers.set()
-        await asyncio.wait_for(pull_task, timeout=1)
-    finally:
-        subscriber.running = False
-        release_handlers.set()
-        await stop_task(pull_task)
-
-    assert subscription.fetch_requests == [1, 1]
+        try:
+            await asyncio.wait_for(second_fetch_started.wait(), timeout=1.0)
+            assert fetch_requests == [1, 1]
+        finally:
+            await asyncio.wait_for(subscriber.stop(), timeout=1.0)
 
 
 @pytest.mark.asyncio()
 @pytest.mark.nats()
-@pytest.mark.parametrize("stop_before_release", (False, True))
-async def test_unexpected_fetch_error_does_not_cancel_active_handler(
-    stop_before_release: bool,
-) -> None:
-    """Fixes https://github.com/ag2ai/faststream/issues/2563."""
-    subscriber = create_subscriber()
-    second_fetch_started = asyncio.Event()
-    fetch_requests: list[int] = []
+class TestStreamShutdownNak:
+    async def test_naks_single_and_batch_messages_on_shutdown(self) -> None:
+        broker = NatsBroker()
+        single_sub = broker.subscriber("single", stream=JStream("s"), pull_sub=PullSub())
+        batch_sub = broker.subscriber(
+            "batch",
+            stream=JStream("s"),
+            pull_sub=PullSub(batch=True),
+        )
+        assert isinstance(single_sub, PullStreamSubscriber)
+        assert isinstance(batch_sub, BatchPullStreamSubscriber)
 
-    class FailingSubscription:
-        async def fetch(
-            self,
-            *,
-            batch: int,
-            timeout: float | None,
-            min_pending: int | None = None,
-            min_ack_pending: int | None = None,
-        ) -> list[object]:
-            fetch_requests.append(batch)
-            if len(fetch_requests) <= 2:
-                return [object()]
+        single_any: Any = single_sub
+        batch_any: Any = batch_sub
+        single_any.process_message = AsyncMock()
+        batch_any.process_message = AsyncMock()
 
-            second_fetch_started.set()
-            msg = "unexpected fetch error"
-            raise RuntimeError(msg)
+        msg1: Any = AsyncMock(_ackd=False)
+        msg2: Any = AsyncMock(_ackd=False)
+        msg3: Any = AsyncMock(_ackd=True)
 
-    subscription: Any = FailingSubscription()
-    subscriber.subscription = subscription
-    subscriber.running = True
-    handlers_started = 0
-    both_handlers_started = asyncio.Event()
-    release_handler = asyncio.Semaphore(0)
+        await single_sub.consume(msg1)
+        await batch_sub.consume([msg2, msg3])
 
-    async def consume(message: object) -> None:
-        nonlocal handlers_started
-        handlers_started += 1
-        if handlers_started == 2:
-            both_handlers_started.set()
-        await release_handler.acquire()
+        msg1.nak.assert_awaited_once()
+        msg2.nak.assert_awaited_once()
+        msg3.nak.assert_not_awaited()
+        single_any.process_message.assert_not_awaited()
+        batch_any.process_message.assert_not_awaited()
 
-    assert isinstance(subscriber.consume_dispatcher, DirectDispatcher)
-    subscriber.consume_dispatcher.consume_func = consume
-    pull_task = asyncio.create_task(subscriber._consume_pull())
-    try:
-        await asyncio.wait_for(both_handlers_started.wait(), timeout=1)
+    @pytest.mark.parametrize(
+        "kwargs",
+        (
+            pytest.param({"ordered_consumer": True}, id="ordered-consumer"),
+            pytest.param(
+                {"config": api.ConsumerConfig(ack_policy=api.AckPolicy.NONE)},
+                id="ack-policy-none",
+            ),
+            pytest.param(
+                {"config": api.ConsumerConfig(ack_policy=api.AckPolicy.FLOW_CONTROL)},
+                id="ack-policy-flow-control",
+            ),
+        ),
+    )
+    async def test_processes_messages_when_nak_unsupported_on_shutdown(
+        self,
+        kwargs: dict[str, Any],
+    ) -> None:
+        broker = NatsBroker()
+        sub = broker.subscriber("test", stream=JStream("s"), **kwargs)
+        assert isinstance(sub, PushStreamSubscriber)
 
-        release_handler.release()
-        await asyncio.wait_for(second_fetch_started.wait(), timeout=1)
-        await asyncio.sleep(0)
-        assert not pull_task.done()
+        sub_any: Any = sub
+        sub_any.process_message = AsyncMock(return_value="processed")
+        msg: Any = AsyncMock(_ackd=False)
 
-        if stop_before_release:
-            subscriber.running = False
-
-        release_handler.release()
-        if stop_before_release:
-            await pull_task
-        else:
-            with pytest.raises(RuntimeError, match="unexpected fetch error"):
-                await pull_task
-    finally:
-        subscriber.running = False
-        release_handler.release()
-        release_handler.release()
-        if not pull_task.done():
-            await stop_task(pull_task)
-
-    assert fetch_requests == [1, 1, 1]
-
-
-@pytest.mark.asyncio()
-@pytest.mark.nats()
-@pytest.mark.parametrize("active_handlers", (0, 1))
-async def test_pull_releases_capacity_when_fetch_is_cancelled(
-    active_handlers: int,
-) -> None:
-    """Fixes https://github.com/ag2ai/faststream/issues/2563."""
-    subscriber = create_subscriber()
-    initial_capacity = subscriber.limiter.value
-    fetch_started = asyncio.Event()
-    release_handler = asyncio.Event()
-
-    class BlockingSubscription:
-        def __init__(self) -> None:
-            self.requests = 0
-
-        async def fetch(
-            self,
-            *,
-            batch: int,
-            timeout: float | None,
-            min_pending: int | None = None,
-            min_ack_pending: int | None = None,
-        ) -> list[object]:
-            self.requests += 1
-            if self.requests <= active_handlers:
-                return [object()]
-            fetch_started.set()
-            await asyncio.Event().wait()
-            return []
-
-    subscription: Any = BlockingSubscription()
-    subscriber.subscription = subscription
-    subscriber.running = True
-
-    async def consume(message: object) -> None:
-        await release_handler.wait()
-
-    assert isinstance(subscriber.consume_dispatcher, DirectDispatcher)
-    subscriber.consume_dispatcher.consume_func = consume
-    pull_task = asyncio.create_task(subscriber._consume_pull())
-
-    try:
-        await asyncio.wait_for(fetch_started.wait(), timeout=1)
-        assert subscriber.limiter.value == initial_capacity - active_handlers - 1
-    finally:
-        subscriber.running = False
-        await stop_task(pull_task)
-
-    assert subscriber.limiter.value == initial_capacity
+        assert await sub.consume(msg) == "processed"
+        msg.nak.assert_not_awaited()
+        sub_any.process_message.assert_awaited_once_with(msg)

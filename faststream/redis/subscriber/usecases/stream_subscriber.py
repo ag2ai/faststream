@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import math
 from abc import abstractmethod
@@ -9,6 +8,10 @@ import anyio
 from redis.exceptions import ResponseError
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber import (
+    ConsumeRetryAfterError,
+    ConsumeStopError,
+)
 from faststream._internal.endpoint.utils import process_msg
 from faststream.redis.exceptions import (
     StreamClaimUnsupportedError,
@@ -28,8 +31,6 @@ from faststream.redis.parser import (
 from .basic import CONSUME_ERROR_BACKOFF_SECONDS, LogicSubscriber
 
 if TYPE_CHECKING:
-    from anyio import Event
-
     from faststream._internal.endpoint.subscriber import SubscriberSpecification
     from faststream._internal.endpoint.subscriber.call_item import (
         CallsCollection,
@@ -91,10 +92,12 @@ class _StreamHandlerMixin(
         "last_id",
         "min_idle_time",
         "parser",
+        "read_func",
         "read_id",
     )
 
     parser: "_StreamParser[BaseStreamMsgType, BaseRedisStreamMsgType]"
+    read_func: ReadCallable | None
 
     def __init__(
         self,
@@ -111,6 +114,7 @@ class _StreamHandlerMixin(
         self.min_idle_time = config.stream_sub.min_idle_time
         self.claim_min_idle_time = config.stream_sub.claim_min_idle_time
         self.autoclaim_start_id = b"0-0"
+        self.read_func = None
 
     @property
     def stream_sub(self) -> "StreamSub":
@@ -126,42 +130,36 @@ class _StreamHandlerMixin(
         )
 
     @override
-    async def _consume(self, *args: Any, start_signal: "Event") -> None:
-        if await self._client.ping():
-            start_signal.set()
+    async def _fetch_for_consume(self) -> Sequence[BaseStreamMsgType] | None:
+        try:
+            with self.consume_manager.shutdown_cancel_scope():
+                return await self._get_msgs()
+        except (ConsumeStopError, ConsumeRetryAfterError):
+            raise
+        except StreamClaimUnsupportedError as e:
+            await self._stop_on_terminal_error(e, str(e))
+            raise ConsumeStopError from e
 
-        while self.running:
-            try:
-                await self._get_msgs(*args)
-
-            except StreamClaimUnsupportedError as e:  # ruff: ignore[try-except-in-loop]
-                await self._stop_on_terminal_error(e, str(e))
-                return
-
-            except ResponseError as e:
-                if "NOGROUP" in str(e):
-                    msg = (
-                        f"Consumer group `{self.stream_sub.group}` for stream "
-                        f"`{self.stream_sub.name}` no longer exists. "
-                        "The stream was likely deleted or flushed. "
-                        "Stopping subscriber — restart the application to recreate the group."
-                    )
-                    await self._stop_on_terminal_error(StreamGroupNotFoundError(msg), msg)
-                    return
-
-                raise
-
-            except Exception as e:
-                self._log(
-                    log_level=logging.ERROR,
-                    message="Message fetch error",
-                    exc_info=e,
+        except ResponseError as e:
+            if "NOGROUP" in str(e):
+                msg = (
+                    f"Consumer group `{self.stream_sub.group}` for stream "
+                    f"`{self.stream_sub.name}` no longer exists. "
+                    "The stream was likely deleted or flushed. "
+                    "Stopping subscriber — restart the application to recreate the group."
                 )
-                await anyio.sleep(CONSUME_ERROR_BACKOFF_SECONDS)
+                await self._stop_on_terminal_error(StreamGroupNotFoundError(msg), msg)
+                raise ConsumeStopError from e
+            raise
 
-            finally:
-                if not start_signal.is_set():
-                    start_signal.set()
+        except Exception as e:
+            self._log(
+                log_level=logging.ERROR,
+                message="Message fetch error",
+                exc_info=e,
+            )
+            raise ConsumeRetryAfterError(CONSUME_ERROR_BACKOFF_SECONDS) from e
+        return None
 
     async def _stop_on_terminal_error(self, exc: Exception, msg: str) -> None:
         # A terminal error: re-running the read cannot fix it, and raising it
@@ -226,12 +224,14 @@ class _StreamHandlerMixin(
                     self.autoclaim_start_id = next_id
 
                     if next_id == b"0-0" and not messages:
-                        await asyncio.sleep(stream.polling_interval / 1000)  # ms to s
-                        return ()
+                        raise ConsumeRetryAfterError(stream.polling_interval / 1000)
 
                     return ((stream_name, messages),)
 
         else:
+            if self.last_id == "$":
+                entries = await client.xrevrange(stream.name, count=1)
+                self.last_id = entries[0][0].decode() if entries else "0-0"
 
             def read(
                 last_id: str,
@@ -242,7 +242,11 @@ class _StreamHandlerMixin(
                     count=stream.max_records,
                 )
 
-        await super().start(read)
+        self.read_func = read
+
+        with anyio.fail_after(3):
+            await self._client.ping()
+        await super().start()
 
     @abstractmethod
     def _wrap_raw(
@@ -498,22 +502,22 @@ class StreamSubscriber(_StreamHandlerMixin[DefaultStreamMessage, RedisStreamMess
         _attach_claim_metadata(msg, [claim_meta])
         return msg
 
-    async def _get_msgs(
-        self,
-        read: ReadCallable,
-    ) -> None:
-        for stream_name, msgs in await read(self.last_id):
+    async def _get_msgs(self) -> Sequence[DefaultStreamMessage] | None:
+        assert self.read_func
+        result = []
+        for stream_name, msgs in await self.read_func(self.last_id):
             if msgs:
                 self.last_id = msgs[-1][0].decode()
 
                 for entry in msgs:
                     message_id, raw_msg, claim_meta = self._parse_stream_entry(entry)
 
-                    await self.consume_dispatcher.dispatch(
+                    result.append(
                         self._wrap_raw(
                             stream_name.decode(), message_id, raw_msg, claim_meta
                         )
                     )
+        return result
 
 
 class StreamBatchSubscriber(
@@ -549,11 +553,10 @@ class StreamBatchSubscriber(
         _attach_claim_metadata(msg, [claim_meta])
         return msg
 
-    async def _get_msgs(
-        self,
-        read: ReadCallable,
-    ) -> None:
-        for stream_name, msgs in await read(self.last_id):
+    async def _get_msgs(self) -> Sequence[BatchStreamMessage]:
+        assert self.read_func
+        result = []
+        for stream_name, msgs in await self.read_func(self.last_id):
             if msgs:
                 self.last_id = msgs[-1][0].decode()
 
@@ -573,8 +576,8 @@ class StreamBatchSubscriber(
                     message_ids=ids,
                 )
                 _attach_claim_metadata(msg, claim_metas)
-
-                await self.consume_dispatcher.dispatch(msg)
+                result.append(msg)
+        return result
 
 
 def _attach_claim_metadata(

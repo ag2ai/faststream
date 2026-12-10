@@ -10,12 +10,18 @@ from typing import (
     cast,
 )
 
-import anyio
 from confluent_kafka import KafkaException, Message
 from typing_extensions import overload, override
 
-from faststream._internal.endpoint.subscriber import SubscriberUsecase
-from faststream._internal.endpoint.subscriber.utils import default_filter
+from faststream._internal.endpoint.subscriber import (
+    ConsumeRetryAfterError,
+    SubscriberUsecase,
+)
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    LoopBasedConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import default_filter, weak_method
 from faststream._internal.endpoint.utils import process_msg
 from faststream._internal.types import MsgType, P_HandlerParams, T_HandlerReturn
 from faststream.confluent.call_wrapper import KafkaHandlerCallWrapper
@@ -159,9 +165,6 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
 
         self._post_start()
 
-        if self.calls:
-            self.tasks_supervisor.add_task(self._consume)
-
     @override
     async def _close_transport(self) -> None:
         if self.consumer is not None:
@@ -234,36 +237,35 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
             ),
         )
 
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume),),
+            consume_func=self.consume_dispatcher.dispatch,
+            tasks_supervisor=self.tasks_supervisor,
+        )
+
     @abstractmethod
     async def get_msg(self) -> MsgType | None:
         raise NotImplementedError
 
-    async def _consume(self) -> None:
-        assert self.consumer, "You should start subscriber at first."
+    async def _fetch_for_consume(self) -> tuple[MsgType] | None:
+        try:
+            # get_msg intentionally without shutdown_cancel_scope
+            # because librdkafka doesn't notice CancelledError and waits for timeout anyway.
+            if (msg := await self.get_msg()) is not None:
+                return (msg,)
 
-        connected = True
-        while self.running:
-            try:
-                msg = await self.get_msg()
+        except KafkaException as e:  # pragma: no cover
+            self._log(
+                logging.ERROR,
+                message="Message fetch error",
+                exc_info=e,
+            )
 
-            except KafkaException as e:  # pragma: no cover  # ruff: ignore[try-except-in-loop]
-                self._log(
-                    logging.ERROR,
-                    message="Message fetch error",
-                    exc_info=e,
-                )
+            raise ConsumeRetryAfterError(5) from e
 
-                if connected:
-                    connected = False
-
-                await anyio.sleep(5)
-
-            else:
-                if not connected:  # pragma: no cover
-                    connected = True
-
-                if msg is not None:
-                    await self.consume_dispatcher.dispatch(msg)
+        return None
 
     @property
     def topic_names(self) -> list[str]:

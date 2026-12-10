@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias
 import anyio
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber import ConsumeRetryAfterError
 from faststream._internal.endpoint.utils import process_msg
 from faststream._internal.types import StreamMsgType
 from faststream.redis.message import (
@@ -22,8 +23,6 @@ from faststream.redis.parser import (
 from .basic import LogicSubscriber
 
 if TYPE_CHECKING:
-    from redis.asyncio.client import Redis
-
     from faststream._internal.endpoint.subscriber import SubscriberSpecification
     from faststream._internal.endpoint.subscriber.call_item import (
         CallsCollection,
@@ -41,10 +40,7 @@ class _ListHandlerMixin(
     LogicSubscriber[BaseRedisMsgType, StreamMsgType],
     Generic[BaseRedisMsgType, StreamMsgType],
 ):
-    __slots__ = (
-        "_list_sub",
-        "_read_lock",
-    )
+    __slots__ = ("_list_sub",)
 
     def __init__(
         self,
@@ -53,7 +49,6 @@ class _ListHandlerMixin(
         calls: "CallsCollection[BaseRedisMsgType, StreamMsgType]",
     ) -> None:
         super().__init__(config, specification, calls)
-        self._read_lock = anyio.Lock()
         assert config.list_sub
         self._list_sub = config.list_sub
 
@@ -71,27 +66,10 @@ class _ListHandlerMixin(
         )
 
     @override
-    async def _consume(  # type: ignore[override]
-        self,
-        client: "Redis[bytes]",
-        *,
-        start_signal: "anyio.Event",
-    ) -> None:
-        if await client.ping():
-            start_signal.set()
-        await super()._consume(client, start_signal=start_signal)
-
-    @override
     async def start(self) -> None:
-        await super().start(self._client)
-
-    @override
-    async def _stop_receiving(self) -> None:
-        timeout = self._outer_config.graceful_timeout
-        with anyio.move_on_after(timeout):
-            async with self._read_lock:
-                # A popped message has no ack, so handle the queued ones before `consume` skips them
-                await self.consume_dispatcher.drain(timeout)
+        with anyio.fail_after(3):
+            await self._client.ping()
+        await super().start()
 
     @abstractmethod
     def _wrap_raw(self, data: bytes) -> BaseRedisMsgType:
@@ -190,18 +168,16 @@ class ListSubscriber(_ListHandlerMixin[DefaultListMessage, RedisListMessage]):
     def _wrap_raw(self, data: bytes) -> DefaultListMessage:
         return DefaultListMessage(type="list", data=data, channel=self.list_sub.name)
 
-    async def _get_msgs(self, client: "Redis[bytes]") -> None:
-        async with self._read_lock:
-            if not self.running:
-                return
-            raw_msg = await client.blpop(
-                self.list_sub.name,
-                timeout=self.list_sub.polling_interval,
-            )
+    async def _get_msgs(self) -> tuple[DefaultListMessage] | None:
+        raw_msg = await self._client.blpop(
+            self.list_sub.name,
+            timeout=self.list_sub.polling_interval,
+        )
 
-            if raw_msg:
-                _, msg_data = raw_msg
-                await self.consume_dispatcher.dispatch(self._wrap_raw(msg_data))
+        if raw_msg:
+            _, msg_data = raw_msg
+            return (self._wrap_raw(msg_data),)
+        return None
 
 
 class ListBatchSubscriber(_ListHandlerMixin[BatchListMessage, RedisBatchListMessage]):
@@ -222,23 +198,18 @@ class ListBatchSubscriber(_ListHandlerMixin[BatchListMessage, RedisBatchListMess
     def _wrap_raw(self, data: bytes) -> BatchListMessage:
         return BatchListMessage(type="blist", data=[data], channel=self.list_sub.name)
 
-    async def _get_msgs(self, client: "Redis[bytes]") -> None:
-        async with self._read_lock:
-            if not self.running:
-                return
-            raw_msgs = await client.lpop(
-                name=self.list_sub.name,
-                count=self.list_sub.max_records,
-            )
+    async def _get_msgs(self) -> tuple[BatchListMessage] | None:
+        raw_msgs = await self._client.lpop(
+            name=self.list_sub.name,
+            count=self.list_sub.max_records,
+        )
 
-            if raw_msgs:
-                msg = BatchListMessage(
+        if raw_msgs:
+            return (
+                BatchListMessage(
                     type="blist",
                     channel=self.list_sub.name,
                     data=raw_msgs,
-                )
-
-                await self.consume_dispatcher.dispatch(msg)
-
-        if not raw_msgs:
-            await anyio.sleep(self.list_sub.polling_interval)
+                ),
+            )
+        raise ConsumeRetryAfterError(self.list_sub.polling_interval)

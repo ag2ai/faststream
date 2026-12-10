@@ -1,5 +1,6 @@
 from abc import abstractmethod
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -8,6 +9,7 @@ from typing import (
     cast,
 )
 
+from nats.errors import BadSubscriptionError
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber.usecase import SubscriberUsecase
@@ -137,7 +139,7 @@ class LogicSubscriber(SubscriberUsecase[MsgType]):
         return self._outer_config.connection_state.stream
 
     async def start(self) -> None:
-        """Create NATS subscription and start consume tasks."""
+        """Create NATS subscription."""
         await super().start()
 
         if self.calls:
@@ -147,9 +149,11 @@ class LogicSubscriber(SubscriberUsecase[MsgType]):
 
     @override
     async def _close_transport(self) -> None:
-        """Clean up handler subscription, cancel consume task in graceful mode."""
+        """Clean up handler subscription."""
         if self.subscription is not None:
-            await self.subscription.unsubscribe()
+            # BadSubscriptionError happens when drain was called and cancelled by timeout.
+            with suppress(BadSubscriptionError):
+                await self.subscription.unsubscribe()
             self.subscription = None
 
         if self._fetch_sub is not None:

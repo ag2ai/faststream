@@ -226,7 +226,7 @@ class TestBroker(Generic[Broker, EnterType]):
         patch_broker_calls(broker)
 
         for subscriber in broker.subscribers:
-            subscriber._post_start()
+            subscriber.running = True
 
     def _fake_close(
         self,

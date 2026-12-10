@@ -116,17 +116,17 @@ class TestConsume(RedisTestcaseConfig, BrokerRealConsumeTestcase):
             for i in range(5):
                 await br.publish(i, queue)
 
-        await asyncio.wait(
-            (
-                asyncio.create_task(event.wait()),
-                asyncio.create_task(event2.wait()),
-            ),
-            timeout=3,
-        )
+            await asyncio.wait(
+                (
+                    asyncio.create_task(event.wait()),
+                    asyncio.create_task(event2.wait()),
+                ),
+                timeout=3,
+            )
 
-        assert event.is_set()
-        assert event2.is_set()
-        assert mock.call_count == 2, mock.call_count
+            assert event.is_set()
+            assert event2.is_set()
+            assert mock.call_count == 2, mock.call_count
 
 
 @pytest.mark.connected()
