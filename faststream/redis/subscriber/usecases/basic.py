@@ -7,10 +7,7 @@ from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union, cast
 import anyio
 from typing_extensions import overload, override
 
-from faststream._internal.endpoint.subscriber import (
-    SubscriberSpecification,
-    SubscriberUsecase,
-)
+from faststream._internal.endpoint.subscriber import SubscriberUsecase
 from faststream._internal.endpoint.subscriber.utils import default_filter
 from faststream._internal.types import P_HandlerParams, StreamMsgType, T_HandlerReturn
 from faststream.redis.call_wrapper import RedisHandlerCallWrapper
@@ -22,9 +19,6 @@ if TYPE_CHECKING:
     from redis.asyncio.client import Redis
 
     from faststream._internal.endpoint.publisher import PublisherProto
-    from faststream._internal.endpoint.subscriber.call_item import (
-        CallsCollection,
-    )
     from faststream._internal.types import CustomCallable, Filter
     from faststream.message import StreamMessage as BrokerStreamMessage
     from faststream.redis.configs import RedisBrokerConfig
@@ -46,19 +40,15 @@ class LogicSubscriber(
 ):
     """A class to represent a Redis handler."""
 
-    __slots__ = ("config",)
+    __slots__ = ()
 
     _outer_config: "RedisBrokerConfig"
+    _subscriber_config: "RedisSubscriberConfig[BaseRedisMsgType, StreamMsgType]"
     _call_wrapper_class = RedisHandlerCallWrapper
 
-    def __init__(
-        self,
-        config: "RedisSubscriberConfig[BaseRedisMsgType, StreamMsgType]",
-        specification: "SubscriberSpecification[Any, Any]",
-        calls: "CallsCollection[BaseRedisMsgType, StreamMsgType]",
-    ) -> None:
-        super().__init__(config, specification, calls)
-        self.config = config
+    @property
+    def config(self) -> "RedisSubscriberConfig[BaseRedisMsgType, StreamMsgType]":
+        return self._subscriber_config
 
     @overload
     def __call__(

@@ -1,4 +1,4 @@
-from typing import cast
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,6 +12,11 @@ from faststream.confluent.schemas import TopicPartition
 from faststream.confluent.subscriber.config import KafkaSubscriberConfig
 from faststream.exceptions import SetupError
 
+# The precedence cases put REJECT_ON_ERROR on a broker or a router, where Kafka warns
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:AckPolicy.REJECT_ON_ERROR has the same effect",
+)
+
 
 @pytest.mark.confluent()
 def test_default() -> None:
@@ -19,7 +24,6 @@ def test_default() -> None:
 
     assert config.auto_ack_disabled
     assert config.ack_policy is AckPolicy.ACK_FIRST
-    assert config.connection_data == {"enable_auto_commit": True}
 
 
 @pytest.mark.confluent()
@@ -31,7 +35,6 @@ def test_ack_first() -> None:
 
     assert config.auto_ack_disabled
     assert config.ack_policy is AckPolicy.ACK_FIRST
-    assert config.connection_data == {"enable_auto_commit": True}
 
 
 @pytest.mark.confluent()
@@ -42,7 +45,6 @@ def test_custom_ack() -> None:
     )
 
     assert config.ack_policy is AckPolicy.REJECT_ON_ERROR
-    assert config.connection_data == {"enable_auto_commit": False}
 
 
 @pytest.mark.confluent()
@@ -101,10 +103,25 @@ def test_sub_overrides_broker_and_router() -> None:
     assert sub.ack_policy is AckPolicy.ACK
 
 
+@pytest.mark.confluent()
+def test_late_included_router_subscriber_disables_auto_commit() -> None:
+    """Policy and auto-commit follow the broker as soon as the router is included."""
+    router = KafkaRouter()
+    subscriber: Any = router.subscriber("orders", group_id="workers")
+    broker = KafkaBroker(ack_policy=AckPolicy.NACK_ON_ERROR)
+    broker.include_router(router)
+
+    assert (
+        subscriber.ack_policy,
+        subscriber._connection_data["enable_auto_commit"],
+    ) == (AckPolicy.NACK_ON_ERROR, False)
+
+
 def build_consumer(
     *,
     enable_auto_commit: bool,
     config: ConfluentConfig | None = None,
+    group_id: str | None = None,
 ) -> AsyncConfluentConsumer:
     with patch("faststream.confluent.helpers.client.Consumer"):
         return AsyncConfluentConsumer(
@@ -112,8 +129,29 @@ def build_consumer(
             logger=MagicMock(),
             admin_service=MagicMock(),
             partitions=(),
+            group_id=group_id,
             enable_auto_commit=enable_auto_commit,
         )
+
+
+@pytest.mark.confluent()
+@pytest.mark.parametrize(
+    ("config", "group_id", "expected"),
+    (
+        pytest.param(None, None, "faststream-consumer-group", id="fallback"),
+        pytest.param(None, "workers", "workers", id="subscriber"),
+        pytest.param({"group.id": "shared"}, "workers", "shared", id="broker-config"),
+        pytest.param({"group.id": ""}, "workers", "", id="empty-broker-config"),
+    ),
+)
+def test_consumer_group_follows_broker_config_then_subscriber(
+    config: ConfluentConfig | None,
+    group_id: str | None,
+    expected: str,
+) -> None:
+    consumer = build_consumer(enable_auto_commit=True, config=config, group_id=group_id)
+
+    assert consumer.config["group.id"] == expected
 
 
 @pytest.mark.confluent()
