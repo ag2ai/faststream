@@ -91,7 +91,7 @@ class NatsPublisher(ArgsContainer):
             schema=schema,
             include_in_schema=include_in_schema,
             persistent=persistent,
-            msg_ttl=msg_ttl
+            msg_ttl=msg_ttl,
         )
 
 
