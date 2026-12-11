@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -50,25 +51,63 @@ async def test_shutdown_disconnects_after_subscriber_failure(
 
 @pytest.mark.kafka()
 @pytest.mark.asyncio()
-async def test_shutdown_reports_both_subscriber_and_disconnect_errors() -> None:
+async def test_shutdown_chains_subscriber_error_when_disconnect_fails() -> None:
     broker = KafkaBroker()
     subscriber = broker.subscriber("events")
     subscriber_error = RuntimeError("subscriber stop failed")
     disconnect_error = RuntimeError("disconnect failed")
+    connection = object()
 
     with (
+        patch.object(broker, "_connect", AsyncMock(return_value=connection)),
         patch.object(subscriber, "stop", AsyncMock(side_effect=subscriber_error)),
         patch.object(
             type(broker.config.broker_config.admin),
             "disconnect",
             AsyncMock(side_effect=disconnect_error),
         ) as disconnect,
-        pytest.raises(ExceptionGroup) as exc,
     ):
-        await broker.stop()
+        await broker.connect()
+        with pytest.raises(RuntimeError) as exc:
+            await broker.stop()
+        assert await broker.connect() is connection
 
     disconnect.assert_awaited_once()
-    stop_error, transport_error = exc.value.exceptions
+    assert exc.value is disconnect_error
+    stop_error = exc.value.__context__
     assert isinstance(stop_error, ExceptionGroup)
     assert stop_error.exceptions == (subscriber_error,)
-    assert transport_error is disconnect_error
+
+
+@pytest.mark.kafka()
+@pytest.mark.asyncio()
+async def test_shutdown_disconnects_when_stop_task_is_cancelled() -> None:
+    broker = KafkaBroker()
+    subscriber = broker.subscriber("events")
+    stopping = asyncio.Event()
+    config = broker.config.broker_config
+
+    async def stop_subscriber() -> None:
+        stopping.set()
+        await asyncio.Future()
+
+    async def disconnect_admin() -> None:
+        await asyncio.sleep(0)
+
+    with (
+        patch.object(broker, "_connect", AsyncMock(return_value=object())),
+        patch.object(subscriber, "stop", AsyncMock(side_effect=stop_subscriber)),
+        patch.object(
+            type(config.admin), "disconnect", AsyncMock(side_effect=disconnect_admin)
+        ) as stop_admin,
+        patch.object(type(config.producer), "disconnect", AsyncMock()) as stop_producer,
+    ):
+        await broker.connect()
+        stop = asyncio.create_task(broker.stop())
+        await stopping.wait()
+        stop.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stop
+
+    stop_admin.assert_awaited_once()
+    stop_producer.assert_awaited_once()
