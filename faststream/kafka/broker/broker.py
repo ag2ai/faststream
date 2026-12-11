@@ -21,6 +21,7 @@ from fast_depends import Provider, dependency_provider
 from typing_extensions import override
 
 from faststream.__about__ import SERVICE_NAME
+from faststream._internal._compat import ExceptionGroup
 from faststream._internal.broker import BrokerUsecase
 from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
@@ -516,9 +517,23 @@ class KafkaBroker(
         exc_val: BaseException | None = None,
         exc_tb: Optional["TracebackType"] = None,
     ) -> None:
-        await super().stop(exc_type, exc_val, exc_tb)
-        await self.config.disconnect()
+        subscriber_error: Exception | None = None
+        try:
+            await super().stop(exc_type, exc_val, exc_tb)
+        except Exception as error:
+            subscriber_error = error
+
+        try:
+            await self.config.disconnect()
+        except Exception as error:
+            if subscriber_error is None:
+                raise
+            msg = "Failed to stop Kafka broker"
+            raise ExceptionGroup(msg, [subscriber_error, error]) from None
+
         self._connection = None
+        if subscriber_error is not None:
+            raise subscriber_error
 
     async def start(self) -> None:
         """Connect broker to Kafka and startup all subscribers."""
