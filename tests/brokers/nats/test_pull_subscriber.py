@@ -17,7 +17,14 @@ class FakeSubscription:
         self.fetch_requests: list[int] = []
         self.next_fetch_started = asyncio.Event()
 
-    async def fetch(self, *, batch: int, timeout: float | None) -> list[object]:
+    async def fetch(
+        self,
+        *,
+        batch: int,
+        timeout: float | None,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
+    ) -> list[object]:
         self.fetch_requests.append(batch)
 
         if len(self.fetch_requests) <= self.messages:
@@ -109,6 +116,8 @@ async def test_pull_releases_capacity_after_fetch_error(error: type[Exception]) 
             *,
             batch: int,
             timeout: float | None,
+            min_pending: int | None = None,
+            min_ack_pending: int | None = None,
         ) -> list[object]:
             fetch_requests.append(batch)
             if len(fetch_requests) == 1:
@@ -185,6 +194,8 @@ async def test_unexpected_fetch_error_does_not_cancel_active_handler(
             *,
             batch: int,
             timeout: float | None,
+            min_pending: int | None = None,
+            min_ack_pending: int | None = None,
         ) -> list[object]:
             fetch_requests.append(batch)
             if len(fetch_requests) <= 2:
@@ -259,6 +270,8 @@ async def test_pull_releases_capacity_when_fetch_is_cancelled(
             *,
             batch: int,
             timeout: float | None,
+            min_pending: int | None = None,
+            min_ack_pending: int | None = None,
         ) -> list[object]:
             self.requests += 1
             if self.requests <= active_handlers:
