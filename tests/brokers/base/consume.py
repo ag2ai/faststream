@@ -1,6 +1,7 @@
 import asyncio
-from contextlib import suppress
-from typing import Any
+from abc import abstractmethod
+from contextlib import aclosing, suppress
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, call, patch
 
 import anyio
@@ -653,3 +654,128 @@ class BrokerRealConsumeTestcase(BrokerConsumeTestcase):
 
             calls = [call(msg) for msg in expected_messages]
             mock.assert_has_calls(calls=calls)
+
+
+@pytest.mark.asyncio()
+class KafkaTombstoneConsumeTestcase(BaseTestcaseConfig[Any]):
+    native_records = (
+        (b"object", b'{"x": 1}', "application/json"),
+        (b"delete", None, "application/json"),
+        (b"empty", b"", ""),
+        (b"null", b"null", "application/json"),
+    )
+    expected_records: ClassVar[list[tuple[Any, bool, bytes, bytes | None, int]]] = [
+        ({"x": 1}, False, b"object", b'{"x": 1}', 0),
+        (b"", True, b"delete", None, 0),
+        (b"", False, b"empty", b"", 0),
+        (None, False, b"null", b"null", 0),
+    ]
+
+    @abstractmethod
+    async def publish_native_records(
+        self,
+        broker: Any,
+        topic: str,
+        records: tuple[tuple[bytes, bytes | None, str], ...],
+    ) -> None:
+        """Publish with the connected broker's native Kafka producer."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_native_record_fields(self, record: Any) -> tuple[bytes, bytes | None, int]:
+        """Read native key, value and partition through each Kafka driver's API."""
+        raise NotImplementedError
+
+    async def test_decodes_and_marks_native_tombstones(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+        received: asyncio.Queue[tuple[Any, bool, bytes, bytes | None, int]] = (
+            asyncio.Queue()
+        )
+        args, kwargs = self.get_subscriber_params(queue, group_id=queue)
+
+        @broker.subscriber(*args, **kwargs)
+        async def handler(message: Any = Context("message")) -> None:
+            received.put_nowait((
+                await message.decode(),
+                message.tombstone,
+                *self.get_native_record_fields(message.raw_message),
+            ))
+
+        async with self.patch_broker(broker) as br:
+            await self.publish_native_records(br, queue, self.native_records)
+            await br.start()
+            actual = [
+                await asyncio.wait_for(received.get(), self.timeout)
+                for _ in self.native_records
+            ]
+
+        assert actual == self.expected_records
+
+    async def test_decodes_and_marks_native_tombstone_batches(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+        received: asyncio.Queue[tuple[Any, bool, bytes, bytes | None, int]] = (
+            asyncio.Queue()
+        )
+        args, kwargs = self.get_subscriber_params(queue, batch=True, group_id=queue)
+
+        @broker.subscriber(*args, **kwargs)
+        async def handler(message: Any = Context("message")) -> None:
+            decoded = await message.decode()
+            for body, tombstone, raw in zip(
+                decoded, message.batch_tombstones, message.raw_message, strict=True
+            ):
+                received.put_nowait((
+                    body,
+                    tombstone,
+                    *self.get_native_record_fields(raw),
+                ))
+
+        async with self.patch_broker(broker) as br:
+            await self.publish_native_records(br, queue, self.native_records)
+            await br.start()
+            actual = [
+                await asyncio.wait_for(received.get(), self.timeout)
+                for _ in self.native_records
+            ]
+
+        assert actual == self.expected_records
+
+    async def test_get_one_decodes_and_marks_native_tombstones(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+        args, kwargs = self.get_subscriber_params(queue, group_id=queue)
+        subscriber = broker.subscriber(*args, **kwargs)
+        actual = []
+
+        async with self.patch_broker(broker) as br:
+            await self.publish_native_records(br, queue, self.native_records)
+            await br.start()
+            for _ in self.native_records:
+                message = await subscriber.get_one(timeout=self.timeout)
+                assert message is not None
+                actual.append((
+                    await message.decode(),
+                    message.tombstone,
+                    *self.get_native_record_fields(message.raw_message),
+                ))
+
+        assert actual == self.expected_records
+
+    async def test_iterator_decodes_and_marks_native_tombstones(self, queue: str) -> None:
+        broker = self.get_broker(apply_types=True)
+        args, kwargs = self.get_subscriber_params(queue, group_id=queue)
+        subscriber = broker.subscriber(*args, **kwargs)
+        actual = []
+
+        async with self.patch_broker(broker) as br:
+            await self.publish_native_records(br, queue, self.native_records)
+            await br.start()
+            async with aclosing(aiter(subscriber)) as messages:
+                for _ in self.native_records:
+                    message = await asyncio.wait_for(anext(messages), self.timeout)
+                    actual.append((
+                        await message.decode(),
+                        message.tombstone,
+                        *self.get_native_record_fields(message.raw_message),
+                    ))
+
+        assert actual == self.expected_records

@@ -1,0 +1,1 @@
+NULL_VALUE_SIZE = -1
