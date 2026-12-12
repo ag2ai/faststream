@@ -10,12 +10,16 @@ from tests.brokers.base.testclient import BrokerTestclientTestcase
 
 from .basic import RedisMemoryTestcaseConfig
 from .call_assertions import RedisCallAssertionsTestcase
+from .glob_pattern import RedisGlobPatternTestcase
 
 
 @pytest.mark.redis()
 @pytest.mark.asyncio()
 class TestTestclient(
-    RedisMemoryTestcaseConfig, RedisCallAssertionsTestcase, BrokerTestclientTestcase
+    RedisMemoryTestcaseConfig,
+    RedisCallAssertionsTestcase,
+    RedisGlobPatternTestcase,
+    BrokerTestclientTestcase,
 ):
     @pytest.mark.connected()
     async def test_with_real_testclient(self, queue: str, event: asyncio.Event) -> None:
