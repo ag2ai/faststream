@@ -43,6 +43,7 @@ class NatsPublisher(ArgsContainer):
         # JS
         stream: Union[str, "JStream", None] = None,
         timeout: float | None = None,
+        msg_ttl: float | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -75,6 +76,9 @@ class NatsPublisher(ArgsContainer):
             include_in_schema:
                 Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the publisher persistent or not.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
         """
         super().__init__(
             subject=subject,
@@ -87,6 +91,7 @@ class NatsPublisher(ArgsContainer):
             schema=schema,
             include_in_schema=include_in_schema,
             persistent=persistent,
+            msg_ttl=msg_ttl,
         )
 
 
@@ -129,6 +134,12 @@ class NatsRoute(SubscriberRoute):
         include_in_schema: bool = True,
         persistent: bool = True,
         codec: Optional["CodecProto"] = None,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
     ) -> None:
         """Initialized NatsRoute.
 
@@ -192,6 +203,12 @@ class NatsRoute(SubscriberRoute):
                 Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the subscriber persistent or not.
             codec: Custom codec object.
+            pause_until: Consumer pause until timestamp.
+            name: Consumer name, it doesn't replace durable. Be careful, the consumer remains ephemeral.
+            priority_policy: priority policy for a consumer.
+            priority_timeout: the duration (seconds) after which the client will be unpinned if no new.
+            priority_groups: priority groups this consumer supports.
+            priority_group: specific priority group.
         """
         super().__init__(
             call,
@@ -224,6 +241,12 @@ class NatsRoute(SubscriberRoute):
             include_in_schema=include_in_schema,
             persistent=persistent,
             codec=codec,
+            pause_until=pause_until,
+            name=name,
+            priority_policy=priority_policy,
+            priority_timeout=priority_timeout,
+            priority_groups=priority_groups,
+            priority_group=priority_group,
         )
 
 
