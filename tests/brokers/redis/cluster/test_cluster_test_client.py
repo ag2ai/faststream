@@ -7,6 +7,7 @@ from faststream.redis.testing import FakeProducer
 from tests.brokers.base.testclient import BrokerTestclientTestcase
 from tests.brokers.redis.basic import RedisClusterMemoryTestcaseConfig
 from tests.brokers.redis.call_assertions import RedisCallAssertionsTestcase
+from tests.brokers.redis.glob_pattern import RedisGlobPatternTestcase
 
 
 @pytest.mark.redis_cluster()
@@ -14,6 +15,7 @@ from tests.brokers.redis.call_assertions import RedisCallAssertionsTestcase
 class TestClusterTestClient(
     RedisClusterMemoryTestcaseConfig,
     RedisCallAssertionsTestcase,
+    RedisGlobPatternTestcase,
     BrokerTestclientTestcase,
 ):
     """TestClient tests for RedisClusterBroker (memory-based)."""
