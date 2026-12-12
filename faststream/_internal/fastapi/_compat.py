@@ -12,6 +12,8 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTasks
 from typing_extensions import Never
 
+from faststream._internal._compat import PYDANTIC_V2
+
 if TYPE_CHECKING:
     from fastapi._compat import ModelField
     from fastapi.dependencies.models import Dependant
@@ -347,7 +349,7 @@ class _TombstoneBodyField:
 
 
 def _is_optional_model_body(field: "ModelField") -> bool:
-    if FASTAPI_V2:
+    if PYDANTIC_V2:
         info = field.field_info
         return (
             info.default is None

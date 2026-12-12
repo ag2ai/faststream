@@ -745,10 +745,6 @@ class KafkaBroker(
     ) -> asyncio.Future[RecordMetadata] | RecordMetadata:
         """Publish a message batch.
 
-        A batch containing `TOMBSTONE` confirms every record and returns the
-        metadata for its first input record. With `acks=0`, the result is
-        `None` because Kafka sends no acknowledgement.
-
         Args:
             *messages:
                 Messages bodies to send.
@@ -771,8 +767,12 @@ class KafkaBroker(
                 Do not wait for Kafka publish confirmation.
 
         Returns:
-            `asyncio.Future[RecordMetadata]` if no_confirm = True.
-            `RecordMetadata` if no_confirm = False.
+            `RecordMetadata` identifies the first record's partition and offset.
+            For a tombstone batch without an explicit partition, the method
+            waits for all sends to succeed and returns the first send's metadata.
+            With an explicit partition, the native batch timestamp can be -1.
+            With `no_confirm=True`, the method returns a future that resolves
+            to the same result.
         """
         cmd = KafkaPublishCommand(
             *messages,

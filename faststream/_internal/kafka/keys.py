@@ -62,6 +62,7 @@ def extract_per_message_keys_and_bodies(
 
     for item in batch_bodies:
         body, key = _extract_body_and_key(item)
+        # Each tombstone needs its own identity so reordering keeps its key (#3388).
         bodies.append(Tombstone() if isinstance(body, Tombstone) else body)
         keys.append(key)
         if key is not None:
@@ -103,17 +104,17 @@ def realign_keys(
     aligned_keys = []
     for body in new_bodies:
         if isinstance(body, Tombstone):
-            candidates = [
-                index
-                for index, candidate in enumerate(current_bodies)
-                if index not in used_indexes and isinstance(candidate, Tombstone)
-            ]
-            index = next((i for i in candidates if current_bodies[i] is body), None)
+            index = next(
+                (
+                    i
+                    for i, candidate in enumerate(current_bodies)
+                    if i not in used_indexes and candidate is body
+                ),
+                None,
+            )
             if index is None:
-                if len(candidates) != 1:
-                    msg = "Cannot identify the Kafka tombstone in the rewritten batch"
-                    raise ValueError(msg)
-                index = candidates[0]
+                msg = "Cannot identify the Kafka tombstone in the rewritten batch"
+                raise ValueError(msg)
         else:
             index = next(
                 (
