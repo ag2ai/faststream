@@ -138,6 +138,38 @@ class TestPublish(RedisTestcaseConfig, BrokerPublishTestcase):
 
         assert m.mock.call_args_list[-1].kwargs["maxlen"] == 1
 
+    async def test_response_with_maxlen(
+        self, queue: str, mock: MagicMock, event: asyncio.Event
+    ) -> None:
+        pub_broker = self.get_broker()
+
+        @pub_broker.subscriber(stream=queue)
+        @pub_broker.publisher(stream=queue + "resp")
+        async def handler(msg: Any) -> RedisResponse:
+            return RedisResponse(msg, maxlen=1)
+
+        @pub_broker.subscriber(stream=queue + "resp")
+        async def resp(msg: Any) -> None:
+            event.set()
+            mock(msg)
+
+        with patch.object(Redis, "xadd", spy_decorator(Redis.xadd)) as m:
+            async with self.patch_broker(pub_broker) as br:
+                await br.start()
+
+                await asyncio.wait(
+                    (
+                        asyncio.create_task(br.publish("hi", stream=queue)),
+                        asyncio.create_task(event.wait()),
+                    ),
+                    timeout=3,
+                )
+
+        assert event.is_set()
+        mock.assert_called_once_with("hi")
+
+        assert m.mock.call_args_list[-1].kwargs["maxlen"] == 1
+
     async def test_response(
         self, queue: str, mock: MagicMock, event: asyncio.Event
     ) -> None:
