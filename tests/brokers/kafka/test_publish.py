@@ -10,7 +10,9 @@ from faststream.kafka import TOMBSTONE, KafkaPublishMessage, KafkaResponse
 from faststream.kafka.exceptions import BatchBufferOverflowException
 from tests.brokers.base.publish import (
     BrokerPublishTestcase,
+    KafkaPublisherKeyTestcase,
     KafkaTombstonePublishTestcase,
+    publisher_key_cases,
 )
 
 from .basic import KafkaMemoryTestcaseConfig, KafkaTestcaseConfig
@@ -252,6 +254,28 @@ class TestPublish(KafkaTestcaseConfig, BrokerPublishTestcase):
         assert producer_send_mock.mock_calls[0].kwargs["partition"] == 0
 
     @pytest.mark.asyncio()
+    @publisher_key_cases
+    @pytest.mark.parametrize(
+        "batch", (pytest.param(False, id="single"), pytest.param(True, id="batch"))
+    )
+    async def test_publish_key_override(
+        self, queue: str, key: bytes | None, expected: bytes, batch: bool
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/3355."""
+        broker = self.get_broker()
+        publisher = broker.publisher(queue, key=b"default", batch=batch)
+        args, kwargs = self.get_subscriber_params(queue)
+        subscriber = broker.subscriber(*args, **kwargs)
+
+        async with broker:
+            await broker.start()
+            await publisher.publish("hello", key=key)
+            message = await subscriber.get_one(timeout=self.timeout)
+
+        assert message is not None
+        assert message.raw_message.key == expected
+
+    @pytest.mark.asyncio()
     async def test_batch_publisher_manual_with_key(self, queue: str) -> None:
         pub_broker = self.get_broker(apply_types=True)
 
@@ -463,3 +487,8 @@ class TestTombstonePublish(KafkaMemoryTestcaseConfig, KafkaTombstonePublishTestc
     @staticmethod
     def get_raw_record(record: Any) -> tuple[bytes | None, bytes | None, int]:
         return record.key, record.value, record.partition
+
+
+@pytest.mark.kafka()
+class TestPublisherKey(KafkaMemoryTestcaseConfig, KafkaPublisherKeyTestcase):
+    response_class = KafkaResponse
