@@ -93,7 +93,8 @@ def get_app_schema(
     servers, broker_servers = get_broker_server(*brokers)
 
     list_of_channels_operations = [
-        get_broker_channels(br, servers=srv) for br, srv in broker_servers.items()
+        get_broker_channels(br, servers=srv, server_definitions=servers)
+        for br, srv in broker_servers.items()
     ]
     list_of_channels = (itchannel for itchannel, _ in list_of_channels_operations)
     list_of_operations = (itoperation for _, itoperation in list_of_channels_operations)
@@ -209,6 +210,7 @@ def get_broker_server(
 def get_broker_channels(
     broker: "BrokerUsecase[MsgType, ConnectionType, Any]",
     servers: list[str] | None = None,
+    server_definitions: dict[str, Server] | None = None,
 ) -> tuple[dict[str, Channel], dict[str, Operation]]:
     """Get the broker channels for an application."""
     channels = {}
@@ -218,6 +220,17 @@ def get_broker_channels(
         ref("servers", server_name) for server_name in (servers or ())
     ] or None
 
+    def select_servers(urls: list[str] | None) -> list[dict[str, str]] | None:
+        if urls is None or server_definitions is None:
+            return channel_servers
+        addresses = {((parsed := urlparse(url)).netloc, parsed.path) for url in urls}
+        return [
+            ref("servers", name)
+            for name in (servers or ())
+            if (server_definitions[name].host, server_definitions[name].pathname)
+            in addresses
+        ] or None
+
     for sub in filter(lambda s: s.specification.include_in_schema, broker.subscribers):
         sub_schema = sub.schema()
 
@@ -226,7 +239,9 @@ def get_broker_channels(
         sub_title = sub.specification.config.title_ if len(sub_schema) == 1 else None
 
         for sub_key, sub_channel in sub_schema.items():
-            channel_obj = Channel.from_sub(sub_channel, servers=channel_servers)
+            channel_obj = Channel.from_sub(
+                sub_channel, servers=select_servers(sub_channel.server_urls)
+            )
 
             channel_key = clear_key(sub_key)
             if channel_key in channels:
@@ -261,7 +276,9 @@ def get_broker_channels(
 
     for pub in filter(lambda p: p.specification.include_in_schema, broker.publishers):
         for pub_key, pub_channel in pub.schema().items():
-            channel_obj = Channel.from_pub(pub_channel, servers=channel_servers)
+            channel_obj = Channel.from_pub(
+                pub_channel, servers=select_servers(pub_channel.server_urls)
+            )
 
             channel_key = clear_key(pub_key)
             if channel_key in channels:

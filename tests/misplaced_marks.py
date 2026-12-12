@@ -8,7 +8,7 @@ import pytest
 # CI job runs a test, so a wrong one drops it from a job without failing anything.
 TESTS_ROOT = Path(__file__).parent
 
-BROKERS = ("kafka", "confluent", "rabbit", "nats", "redis", "mqtt")
+BROKERS = ("kafka", "confluent", "rabbit", "nats", "redis", "mqtt", "zmq")
 
 
 @pytest.hookimpl(trylast=True)
