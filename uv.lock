@@ -911,8 +911,6 @@ redis = [
 ]
 zmq = [
     { name = "pyzmq" },
-    { name = "tornado", version = "6.5.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' and sys_platform == 'win32'" },
-    { name = "tornado", version = "6.6.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' and sys_platform == 'win32'" },
 ]
 
 [package.dev-dependencies]
@@ -1065,7 +1063,6 @@ requires-dist = [
     { name = "prometheus-client", marker = "extra == 'prometheus'", specifier = ">=0.20.0,<0.30.0" },
     { name = "pyzmq", marker = "extra == 'zmq'", specifier = ">=27.2,<28" },
     { name = "redis", marker = "extra == 'redis'", specifier = ">=5.0.0,<9.0.0" },
-    { name = "tornado", marker = "sys_platform == 'win32' and extra == 'zmq'", specifier = ">=6.2,<7" },
     { name = "typer", marker = "extra == 'cli'", specifier = ">=0.9,!=0.12,<=0.27.1" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
     { name = "watchfiles", marker = "extra == 'cli'", specifier = ">=0.15.0,<1.4.0" },
@@ -3583,42 +3580,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/35/b9/de2a5c0144d7d75a57ff355c0c24054f965b2dc3036456ae03a51ea6264b/tomli-2.0.2.tar.gz", hash = "sha256:d46d457a85337051c36524bc5349dd91b1877838e2979ac5ced3e710ed8a60ed", size = 16096, upload-time = "2024-10-02T10:46:13.208Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/cf/db/ce8eda256fa131af12e0a76d481711abe4681b6923c27efb9a255c9e4594/tomli-2.0.2-py3-none-any.whl", hash = "sha256:2ebe24485c53d303f690b0ec092806a085f07af5a5aa1464f3931eec36caaa38", size = 13237, upload-time = "2024-10-02T10:46:11.806Z" },
-]
-
-[[package]]
-name = "tornado"
-version = "6.5.10"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version < '3.11'",
-]
-sdist = { url = "https://files.pythonhosted.org/packages/06/61/53d562a57b28c08eda40b258c0f975e360541943ad7c7bef897a40caafda/tornado-6.5.10.tar.gz", hash = "sha256:a6b1ccd08c04b4a06fb5aeb381be99de5ad1e5375c1785e31d78c880feb57687", size = 537910, upload-time = "2026-09-15T13:47:48.73Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/56/ae/047938e828cafc8eca4c908fafb6588fee944e3af39a0af9d7b602499ae5/tornado-6.5.10-cp39-abi3-win32.whl", hash = "sha256:302eb1e0e3e159314eb591920529fdea80acca92df5510a2cec5bbd4f099ec72", size = 468387, upload-time = "2026-09-15T13:47:44.556Z" },
-    { url = "https://files.pythonhosted.org/packages/d8/d4/5901517f05affd752490f6a654ba31b7474664e8dd80bd045a00c220bd88/tornado-6.5.10-cp39-abi3-win_amd64.whl", hash = "sha256:37ae8f150cecfdbf747fc4e12f5e9a97ecd8cf1d4cdb3f119e2de84b11196918", size = 468828, upload-time = "2026-09-15T13:47:45.961Z" },
-    { url = "https://files.pythonhosted.org/packages/f3/1a/fd497f3a7f7b74bb04f4b94536b5c9f80742b5d50501fd27977652ddec16/tornado-6.5.10-cp39-abi3-win_arm64.whl", hash = "sha256:ce045d3c298fddd30e89a2777f97039d1b641eb9518ac7b26a4721903539c694", size = 467847, upload-time = "2026-09-15T13:47:47.283Z" },
-]
-
-[[package]]
-name = "tornado"
-version = "6.6.2"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.15'",
-    "python_full_version >= '3.13' and python_full_version < '3.15'",
-    "(python_full_version >= '3.11' and python_full_version < '3.13' and sys_platform != 'emscripten') or (python_full_version == '3.11.*' and sys_platform == 'emscripten')",
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/6b/2d39e2981c79955ae24297126a381653932c737d67fb9344759798a1fe50/tornado-6.6.2.tar.gz", hash = "sha256:1e33a35c0c4add27f741305ba03a8730db5d15d2198c7bb85101843822bd1595", size = 633019, upload-time = "2026-12-02T19:31:21.471Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/98/a92602f37b8ef1f96d0c386ee9dc149ab24e50a710e69bce18d1f7e029df/tornado-6.6.2-cp311-abi3-win32.whl", hash = "sha256:cb606c1a5707d776c493381543948fd11bcbb6c862b615cb03900b9ab623ea65", size = 543681, upload-time = "2026-12-02T19:30:35.484Z" },
-    { url = "https://files.pythonhosted.org/packages/f7/36/b803e8e9a05eeea529d3f9928c304dce55e11d5cd09f35ee9cea66c15717/tornado-6.6.2-cp311-abi3-win_amd64.whl", hash = "sha256:a45c671e60d7332b5ee722f49b6ae30d343ffb371902b8b56f544676bf2fcaf5", size = 543928, upload-time = "2026-12-02T19:30:36.904Z" },
-    { url = "https://files.pythonhosted.org/packages/8e/8a/aaf2b6d635585a38657c28148fe673ae799cb803a59d0c1742de4332869a/tornado-6.6.2-cp311-abi3-win_arm64.whl", hash = "sha256:be3d8ed2f637466a600f02f0028b81a8ce1311aee6857f7fc04877fe8b58629d", size = 544147, upload-time = "2026-12-02T19:30:38.233Z" },
-    { url = "https://files.pythonhosted.org/packages/1a/26/6075dc94ae09c63a4a2a838f6180680210b3b0f6012d08ce5fce9928d625/tornado-6.6.2-cp314-cp314t-win32.whl", hash = "sha256:8a68d73d1026ecd7a7bccb6064211b7bb882a143a5750783ebcd62ac2f6dbd57", size = 543481, upload-time = "2026-12-02T19:30:56.322Z" },
-    { url = "https://files.pythonhosted.org/packages/bf/03/ee4dd39dc24b4ec075d6d57a55ce5c8770f1012b9f13ed2ba87e7df69bda/tornado-6.6.2-cp314-cp314t-win_amd64.whl", hash = "sha256:0ec44d894b53eff86eeee73f66b21b73333716457f659e3b13a37bd898d275d7", size = 543789, upload-time = "2026-12-02T19:30:57.727Z" },
-    { url = "https://files.pythonhosted.org/packages/4b/00/895b31638c977f471eda91380fcce57d699b81c3b0048817d9ed5853098b/tornado-6.6.2-cp314-cp314t-win_arm64.whl", hash = "sha256:75a92a55ef2c0bb5add8d3ed71d41dd11866f8b7c1cf446fc0816190be236a11", size = 543992, upload-time = "2026-12-02T19:30:59.34Z" },
-    { url = "https://files.pythonhosted.org/packages/fe/3c/5c3382f601dc623ddde59aba4bb3429cf493782970d1ef2dc1e7fd03734b/tornado-6.6.2-cp315-cp315t-win32.whl", hash = "sha256:3318cfc35e26485cf438f9d0f05fa8a90d312a5434a4d4c5780e757f7e7d1482", size = 543481, upload-time = "2026-12-02T19:31:17.279Z" },
-    { url = "https://files.pythonhosted.org/packages/96/9d/a267f6f264f4865721c0e302326dd640d04c5a0cbd7376394c443e2464c2/tornado-6.6.2-cp315-cp315t-win_amd64.whl", hash = "sha256:f0b42d816d789f022a7fddacac5e9c44cc8b6d454044fc49bf486ac0c19fb796", size = 543777, upload-time = "2026-12-02T19:31:18.625Z" },
-    { url = "https://files.pythonhosted.org/packages/1e/98/7fda11f54b5c34546dd7c29431ef4b45b4da3025b81ff16cef311d5da9e6/tornado-6.6.2-cp315-cp315t-win_arm64.whl", hash = "sha256:6f2276c99b391103c8e28799523160b9684b55f68b1e4e87520a10f193a4fcef", size = 543990, upload-time = "2026-12-02T19:31:20.077Z" },
 ]
 
 [[package]]

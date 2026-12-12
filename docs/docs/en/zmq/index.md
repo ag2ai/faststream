@@ -15,6 +15,24 @@ The optional keyword-only `endpoint_aliases` mapping supplies aliases for physic
 or alias as their first positional argument; the integration creates the sockets.
 Pre-created `zmq.Socket` objects are not accepted.
 
+!!! warning "Windows requires a selector event loop"
+    The default Windows `ProactorEventLoop` lacks the `add_reader()` method
+    that pyzmq needs. The `zmq` extra does not install Tornado. Choose a
+    `SelectorEventLoop` when you start the application. FastStream leaves
+    your event loop policy unchanged.
+
+    With the FastStream CLI, install `faststream[zmq,cli]` and run
+    `faststream run main:app --loop asyncio:SelectorEventLoop`.
+
+    On Python 3.12 and later, use
+    `asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
+    On Windows with Python 3.10 or 3.11, call
+    `asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())`
+    before `asyncio.run(main())`.
+
+    If an ASGI server starts the event loop, configure the server to use a
+    selector loop. On Windows this loop does not support asyncio subprocesses.
+
 ## Router pipeline
 
 ```python linenums="1"
@@ -22,6 +40,7 @@ Pre-created `zmq.Socket` objects are not accepted.
 ```
 
 Run this application with `faststream run docs.docs_src.zmq.basic:app`.
+On Windows, append `--loop asyncio:SelectorEventLoop`.
 Each router has one endpoint and a fixed socket pattern:
 
 | Router | Subscriber | Publisher |

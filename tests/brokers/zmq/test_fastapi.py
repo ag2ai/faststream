@@ -69,7 +69,9 @@ def test_real_lifespan(transport: str) -> None:
 
     app.include_router(router)
     try:
-        with TestClient(app) as client:
+        with TestClient(
+            app, backend_options={"loop_factory": asyncio.SelectorEventLoop}
+        ) as client:
             assert client.post("/send", params={"value": "hello"}).json() == "ok"
         assert bodies == ["hello"]
         assert not context.closed
