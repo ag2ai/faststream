@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from fastapi.dependencies.models import Dependant
     from fastapi.requests import Request
 
+    from faststream._internal.types import Decoder
     from faststream.message import StreamMessage
 
 major, minor, patch, *_ = FASTAPI_VERSION.split(".")
@@ -52,9 +53,10 @@ __all__ = (
     "TombstoneBody",
     "bind_tombstone_body",
     "create_response_field",
-    "get_tombstone_body",
+    "prepare_fastapi_body",
     "raise_fastapi_validation_error",
     "solve_faststream_dependency",
+    "wrap_batch_decoder",
 )
 
 
@@ -164,21 +166,55 @@ class TombstoneBody:
     batch: list[Any] | None = None
 
 
-def get_tombstone_body(
-    message: "StreamMessage[Any]", decoded: Any
-) -> TombstoneBody | None:
-    if not message.uses_default_decoder:
-        return None
-    if not message.has_body and _is_empty_body(decoded):
-        return TombstoneBody()
+class _MissingBytes(bytes):
+    __slots__ = ()
 
-    missing = message.batch_body_missing
-    if isinstance(decoded, list) and len(decoded) == len(missing) and any(missing):
-        return TombstoneBody([
-            None if absent and _is_empty_body(item) else item
-            for item, absent in zip(decoded, missing, strict=True)
-        ])
-    return None
+
+class _MissingText(str):  # ruff: ignore[subclass-builtin]
+    __slots__ = ()
+
+
+def wrap_batch_decoder(decoder: "Decoder[Any]") -> "Decoder[Any]":
+    """Keep tombstones attached to their decoded items across middleware calls."""
+
+    async def decode(message: "StreamMessage[Any]") -> Any:
+        items = await decoder(message)
+        missing = message.batch_body_missing
+        if not isinstance(items, list) or len(items) != len(missing) or not any(missing):
+            return items
+
+        # A null record and an empty payload can share the same b"" object.
+        for index, absent in enumerate(missing):
+            if not absent:
+                continue
+            item = items[index]
+            if isinstance(item, bytes) and not item:
+                items[index] = _MissingBytes()
+            elif isinstance(item, str) and not item:
+                items[index] = _MissingText()
+        return items
+
+    return decode
+
+
+def prepare_fastapi_body(
+    message: "StreamMessage[Any]", decoded: Any
+) -> tuple[Any, TombstoneBody | None]:
+    if not message.uses_default_decoder:
+        return decoded, None
+    if not message.has_body and _is_empty_body(decoded):
+        return decoded, TombstoneBody()
+
+    if not isinstance(decoded, list) or not any(message.batch_body_missing):
+        return decoded, None
+
+    raw = decoded.copy()
+    models = decoded.copy()
+    for index, item in enumerate(decoded):
+        if isinstance(item, (_MissingBytes, _MissingText)):
+            raw[index] = b"" if isinstance(item, bytes) else ""
+            models[index] = None
+    return raw, TombstoneBody(models)
 
 
 def bind_tombstone_body(

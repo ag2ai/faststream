@@ -1,6 +1,6 @@
 import asyncio
 import typing
-from collections.abc import AsyncGenerator, Iterator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Annotated, Any
@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 
 from faststream import (
+    BaseMiddleware,
     Context as FSContext,
     Depends as FSDepends,
     Response,
@@ -283,6 +284,16 @@ class _BatchModel(BaseModel):
     x: int
 
 
+class _ReverseBatch(BaseMiddleware):
+    async def consume_scope(
+        self, call_next: Callable[..., Awaitable[Any]], msg: NativeMessage[Any]
+    ) -> Any:
+        batch = await msg.decode()
+        assert isinstance(batch, list)
+        batch.reverse()
+        return await call_next(msg)
+
+
 @pytest.mark.asyncio()
 class KafkaTombstoneFastAPILocalTestcase(BaseTestcaseConfig[Any]):
     router_class: Any
@@ -474,6 +485,45 @@ class KafkaTombstoneFastAPILocalTestcase(BaseTestcaseConfig[Any]):
 
         ordinary, tombstone = received
         assert tombstone == ordinary
+
+    async def test_tombstone_follows_reordered_batch(
+        self, queue: str, mock: Mock
+    ) -> None:
+        router = self.router_class(middlewares=[_ReverseBatch])
+        args, kwargs = self.get_subscriber_params(queue, batch=True)
+
+        @router.subscriber(*args, **kwargs)
+        async def handler(values: list[_BatchModel | None]) -> None:
+            mock(values)
+
+        publisher = router.broker.publisher(queue, batch=True, key=b"key")
+        async with self.patch_broker(router.broker):
+            await publisher.publish(b'{"x": 5}', TOMBSTONE)
+
+        mock.assert_called_once_with([None, _BatchModel(x=5)])
+
+    @pytest.mark.parametrize(
+        "headers",
+        (
+            pytest.param({}, id="bytes"),
+            pytest.param({"content-type": "text/plain"}, id="text"),
+        ),
+    )
+    async def test_reordered_empty_payload_still_requires_a_valid_model(
+        self, queue: str, headers: dict[str, str]
+    ) -> None:
+        router = self.router_class(middlewares=[_ReverseBatch])
+        args, kwargs = self.get_subscriber_params(queue, batch=True)
+
+        @router.subscriber(*args, **kwargs)
+        async def handler(values: list[_BatchModel | None]) -> None: ...
+
+        publisher = router.broker.publisher(queue, batch=True, key=b"key")
+        async with self.patch_broker(router.broker):
+            with pytest.raises(RequestValidationError) as error:
+                await publisher.publish(b"", TOMBSTONE, headers=headers)
+
+        assert [e["loc"][:2] for e in error.value.errors()] == [("body", 1)]
 
     @pytest.mark.parametrize(
         ("annotation", "custom_decoder"),

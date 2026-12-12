@@ -25,7 +25,7 @@ from ._compat import (
     FASTAPI_V121,
     bind_tombstone_body,
     create_response_field,
-    get_tombstone_body,
+    prepare_fastapi_body,
     raise_fastapi_validation_error,
     solve_faststream_dependency,
 )
@@ -173,7 +173,7 @@ def build_faststream_to_fastapi_parser(
 
     async def parsed_consumer(message: "NativeMessage[Any]") -> Any:
         """Wrapper, that parser FastStream message to FastAPI compatible one."""
-        body = await message.decode()
+        body, tombstone = prepare_fastapi_body(message, await message.decode())
 
         fastapi_body: dict[str, Any] | list[Any]
         if first_arg is not None:
@@ -197,7 +197,7 @@ def build_faststream_to_fastapi_parser(
                 path={},
             )
 
-        return await consume(stream_message, message, get_tombstone_body(message, body))
+        return await consume(stream_message, message, tombstone)
 
     return parsed_consumer
 
