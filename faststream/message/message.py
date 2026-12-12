@@ -43,9 +43,13 @@ class StreamMessage(Generic[MsgType]):
         correlation_id: str | None = None,
         message_id: str | None = None,
         source_type: SourceType = SourceType.CONSUME,
+        has_body: bool = True,
+        _batch_body_missing: tuple[bool, ...] = (),
     ) -> None:
         self.raw_message = raw_message
         self.body = body
+        self.has_body = has_body
+        self._batch_body_missing = _batch_body_missing
         self.reply_to = reply_to
         self.content_type = content_type
         self.source_type = source_type
