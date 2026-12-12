@@ -1,55 +1,108 @@
 import asyncio
-import time
+import json
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
-import pytest
+from aiokafka import AIOKafkaConsumer
+from schemas.pydantic import Schema
 
 from faststream.kafka import KafkaBroker
 
-from .schemas.pydantic import Schema
-
-
-@pytest.mark.asyncio()
-@pytest.mark.benchmark(
-    min_time=150,
-    max_time=300,
+from .prefill import BOOTSTRAP_SERVERS
+from .test_basic import (
+    FETCH_MAX_BYTES,
+    MAX_POLL_RECORDS,
+    SequenceTrackingMixin,
+    new_group_id,
 )
-class TestKafkaCase:
+
+
+class TestFaststreamKafkaPydanticCase(SequenceTrackingMixin):
     comment = "Consume Pydantic Model"
     broker_type = "Kafka"
+    max_poll_records = MAX_POLL_RECORDS
+    fetch_max_bytes = FETCH_MAX_BYTES
+    batch = False
+    ack_mode = "ack_first"
 
-    def setup_method(self) -> None:
+    async def setup_method(self, prefill_messages: int, topic: str) -> None:
         self.EVENTS_PROCESSED = 0
+        self._init_sequence_tracking(prefill_messages)
+        self.group_id = new_group_id()
+        self.topic = topic
 
-        broker = self.broker = KafkaBroker(logger=None, graceful_timeout=10)
+        broker = self.broker = KafkaBroker(
+            BOOTSTRAP_SERVERS, logger=None, graceful_timeout=10
+        )
 
-        p = self.publisher = broker.publisher("in")
+        context = broker.context
 
-        @p
-        @broker.subscriber("in")
-        async def handle(message: Schema) -> Schema:
+        @broker.subscriber(
+            topic,
+            group_id=self.group_id,
+            auto_offset_reset="earliest",
+            max_poll_records=MAX_POLL_RECORDS,
+            fetch_max_bytes=FETCH_MAX_BYTES,
+        )
+        async def handle(message: Schema) -> None:  # ruff: ignore[unused-function-argument]
             self.EVENTS_PROCESSED += 1
-            return message
+            self._track_message(context.get_local("message").raw_message.key)
 
         self.handler = handle
 
     @asynccontextmanager
-    async def start(self) -> AsyncGenerator[float, None]:
+    async def start(self) -> AsyncGenerator[None, None]:
         async with self.broker:
             await self.broker.start()
-            start_time = time.time()
+            yield
 
-            await self.publisher.publish({
-                "name": "John",
-                "age": 39,
-                "fullname": "LongString" * 8,
-                "children": [{"name": "Mike", "age": 8, "fullname": "LongString" * 8}],
-            })
 
-            yield start_time
+class TestPureKafkaPydanticCase(SequenceTrackingMixin):
+    comment = "Pure aio-kafka client with pydantic"
+    broker_type = "Kafka"
+    max_poll_records = MAX_POLL_RECORDS
+    fetch_max_bytes = FETCH_MAX_BYTES
+    batch = False
+    ack_mode = "auto_commit"
 
-    async def test_consume_message(self) -> None:
-        async with self.start():
-            await asyncio.sleep(1)
-        assert self.EVENTS_PROCESSED > 1
+    async def setup_method(self, prefill_messages: int, topic: str) -> None:
+        self.EVENTS_PROCESSED = 0
+        self._init_sequence_tracking(prefill_messages)
+        self.group_id = new_group_id()
+        self.topic = topic
+
+    @asynccontextmanager
+    async def start(self) -> AsyncGenerator[None, None]:
+        consumer = AIOKafkaConsumer(
+            self.topic,
+            bootstrap_servers=BOOTSTRAP_SERVERS,
+            group_id=self.group_id,
+            auto_offset_reset="earliest",
+            enable_auto_commit=True,
+            max_poll_records=MAX_POLL_RECORDS,
+            fetch_max_bytes=FETCH_MAX_BYTES,
+        )
+        await consumer.start()
+
+        stop_event = asyncio.Event()
+
+        async def message_loop() -> None:
+            try:
+                async for msg in consumer:
+                    if stop_event.is_set():
+                        break
+                    self.EVENTS_PROCESSED += 1
+                    self._track_message(msg.key)
+                    Schema(**json.loads(msg.value.decode()))
+            except asyncio.CancelledError:
+                pass
+
+        task = asyncio.create_task(message_loop())
+        try:
+            yield
+        finally:
+            stop_event.set()
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+            await consumer.stop()
