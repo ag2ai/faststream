@@ -56,10 +56,12 @@ async def test_shutdown_chains_subscriber_error_when_disconnect_fails() -> None:
     subscriber = broker.subscriber("events")
     subscriber_error = RuntimeError("subscriber stop failed")
     disconnect_error = RuntimeError("disconnect failed")
-    connection = object()
+    new_connection = object()
 
     with (
-        patch.object(broker, "_connect", AsyncMock(return_value=connection)),
+        patch.object(
+            broker, "_connect", AsyncMock(side_effect=[object(), new_connection])
+        ),
         patch.object(subscriber, "stop", AsyncMock(side_effect=subscriber_error)),
         patch.object(
             type(broker.config.broker_config.admin),
@@ -70,13 +72,38 @@ async def test_shutdown_chains_subscriber_error_when_disconnect_fails() -> None:
         await broker.connect()
         with pytest.raises(RuntimeError) as exc:
             await broker.stop()
-        assert await broker.connect() is connection
+        assert await broker.connect() is new_connection
 
     disconnect.assert_awaited_once()
     assert exc.value is disconnect_error
     stop_error = exc.value.__context__
     assert isinstance(stop_error, ExceptionGroup)
     assert stop_error.exceptions == (subscriber_error,)
+
+
+@pytest.mark.kafka()
+@pytest.mark.asyncio()
+async def test_restart_reconnects_after_producer_disconnect_fails() -> None:
+    broker = KafkaBroker()
+    config = broker.config.broker_config
+    error = RuntimeError("producer stop failed")
+
+    with (
+        patch("faststream.kafka.configs.broker.aiokafka.AIOKafkaProducer"),
+        patch.object(type(config.admin), "connect", AsyncMock()) as connect_admin,
+        patch.object(type(config.producer), "connect", AsyncMock()) as connect_producer,
+        patch.object(type(config.admin), "disconnect", AsyncMock()) as stop_admin,
+        patch.object(type(config.producer), "disconnect", AsyncMock(side_effect=error)),
+    ):
+        await broker.start()
+        with pytest.raises(RuntimeError) as exc:
+            await broker.stop()
+        assert exc.value is error
+        stop_admin.assert_awaited_once()
+
+        await broker.start()
+        assert connect_admin.await_count == 2
+        assert connect_producer.await_count == 2
 
 
 @pytest.mark.kafka()
