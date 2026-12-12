@@ -6,9 +6,13 @@ import pytest
 
 from faststream import Context
 from faststream.confluent import TOMBSTONE, KafkaPublishMessage, KafkaResponse
-from tests.brokers.base.publish import BrokerPublishTestcase
+from tests.brokers.base.publish import (
+    BrokerPublishTestcase,
+    KafkaPublisherKeyTestcase,
+    publisher_key_cases,
+)
 
-from .basic import ConfluentTestcaseConfig
+from .basic import ConfluentMemoryTestcaseConfig, ConfluentTestcaseConfig
 
 
 @pytest.mark.connected()
@@ -137,6 +141,28 @@ class TestPublish(ConfluentTestcaseConfig, BrokerPublishTestcase):
 
         assert event.is_set()
         mock.assert_called_once_with(body=b"1")
+
+    @pytest.mark.asyncio()
+    @publisher_key_cases
+    @pytest.mark.parametrize(
+        "batch", (pytest.param(False, id="single"), pytest.param(True, id="batch"))
+    )
+    async def test_publish_key_override(
+        self, queue: str, key: bytes | None, expected: bytes, batch: bool
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/3355."""
+        broker = self.get_broker()
+        publisher = broker.publisher(queue, key=b"default", batch=batch)
+        args, kwargs = self.get_subscriber_params(queue)
+        subscriber = broker.subscriber(*args, **kwargs)
+
+        async with broker:
+            await broker.start()
+            await publisher.publish("hello", key=key)
+            message = await subscriber.get_one(timeout=self.timeout)
+
+        assert message is not None
+        assert message.raw_message.key() == expected
 
     @pytest.mark.asyncio()
     async def test_batch_publisher_manual_with_key(self, queue: str) -> None:
@@ -364,3 +390,8 @@ class TestPublish(ConfluentTestcaseConfig, BrokerPublishTestcase):
         )
 
         assert messages_queue.empty()
+
+
+@pytest.mark.confluent()
+class TestPublisherKey(ConfluentMemoryTestcaseConfig, KafkaPublisherKeyTestcase):
+    response_class = KafkaResponse
