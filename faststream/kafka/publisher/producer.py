@@ -174,7 +174,7 @@ class AioKafkaFastProducerImpl(AioKafkaFastProducer):
             cmd.batch_bodies, self.codec, self.serializer, cmd.key_for
         )
         producer = self._producer.producer
-        records = [
+        records = (
             (
                 cmd.key_for(index),
                 value,
@@ -185,28 +185,28 @@ class AioKafkaFastProducerImpl(AioKafkaFastProducer):
                 ),
             )
             for index, (value, content_type) in enumerate(encoded_batch)
-        ]
+        )
         if explicit and cmd.partition is None:
             assert isinstance(producer, AioKafkaDriver)
+            await producer.partitions_for(cmd.destination)
             prepared = [
-                (
-                    *producer.prepare_record(key=key, value=value, headers=headers),
-                    headers,
+                producer.prepare_record(
+                    cmd.destination, key=key, value=value, headers=headers
                 )
                 for key, value, headers in records
             ]
             pending: list[asyncio.Future[RecordMetadata]] = []
             try:
-                for key, value, headers in prepared:
-                    pending.append(
-                        await producer.send(
-                            cmd.destination,
-                            key=key,
-                            value=value,
-                            timestamp_ms=cmd.timestamp_ms,
-                            headers=headers,
-                        )
+                for record in prepared:
+                    confirmation = await producer.send(
+                        cmd.destination,
+                        key=record.key,
+                        value=record.value,
+                        partition=record.partition,
+                        timestamp_ms=cmd.timestamp_ms,
+                        headers=record.headers,
                     )
+                    pending.append(confirmation)
             except BaseException:
                 for confirmation in pending:
                     confirmation.add_done_callback(_consume_delivery_error)

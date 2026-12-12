@@ -392,7 +392,7 @@ class BatchPublisher(LogicPublisher):
         correlation_id: str | None = None,
         no_confirm: bool = False,
     ) -> Union["asyncio.Future[RecordMetadata]", "RecordMetadata"]:
-        """Publish a message batch as a single request to broker.
+        """Publish a message batch.
 
         Args:
             *messages:
@@ -423,8 +423,12 @@ class BatchPublisher(LogicPublisher):
                 Do not wait for Kafka publish confirmation.
 
         Returns:
-            `asyncio.Future[RecordMetadata]` if no_confirm = True.
-            `RecordMetadata` if no_confirm = False.
+            `RecordMetadata` identifies the first record's partition and offset.
+            For a tombstone batch without an explicit partition, the method
+            waits for all sends to succeed and returns the first send's metadata.
+            With an explicit partition, the native batch timestamp can be -1.
+            With `no_confirm=True`, the method returns a future that resolves
+            to the same result.
         """
         cmd = KafkaPublishCommand(
             *messages,

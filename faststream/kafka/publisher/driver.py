@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 from aiokafka import AIOKafkaProducer
 from aiokafka.errors import MessageSizeTooLargeError
@@ -36,19 +36,16 @@ class AioKafkaDriver(AIOKafkaProducer):  # type: ignore[misc]
 
     def prepare_record(
         self,
+        topic: str,
         *,
         key: Any,
         value: bytes | None,
         headers: list[tuple[str, bytes | None]],
-    ) -> tuple[Any, Any]:
+    ) -> "_PreparedRecord":
         key_serializer = self._batch_key_serializer
         value_serializer = self._batch_value_serializer
-        wire_key = _serialize(key, serializer=key_serializer)
-        wire_value = _serialize_value(value, serializer=value_serializer)
-        # Validate buffer types before enqueueing any record.
-        for payload in (wire_key, wire_value):
-            if payload is not None:
-                memoryview(payload)
+        wire_key = _snapshot(_serialize(key, serializer=key_serializer))
+        wire_value = _snapshot(_serialize_value(value, serializer=value_serializer))
 
         if wire_key is None and wire_value is None:
             msg = "a null Kafka value requires a key that serializes to bytes"
@@ -69,17 +66,34 @@ class AioKafkaDriver(AIOKafkaProducer):  # type: ignore[misc]
                 f"The serialized Kafka record is {size} bytes, exceeding max_request_size"
             )
             raise MessageSizeTooLargeError(msg)
-        return (
-            key if key_serializer is None else _Serialized(wire_key),
-            value
-            if value_serializer is None or isinstance(value, Tombstone)
-            else _Serialized(wire_value),
+        # Match send(): choose the partition while this record's serializers
+        # are still the last ones the configured partitioner has observed.
+        partition = self._partition(topic, None, key, value, wire_key, wire_value)
+        return _PreparedRecord(
+            key=wire_key if key_serializer is None else _Serialized(wire_key),
+            value=wire_value if value_serializer is None else _Serialized(wire_value),
+            partition=partition,
+            headers=headers,
         )
 
 
 @dataclass(frozen=True, slots=True)
 class _Serialized:
     value: bytes | None
+
+
+class _PreparedRecord(NamedTuple):
+    key: bytes | _Serialized | None
+    value: bytes | _Serialized | None
+    partition: int
+    headers: list[tuple[str, bytes | None]]
+
+
+def _snapshot(value: Any) -> bytes | None:
+    if value is None or isinstance(value, bytes):
+        return value
+    # A serializer may reuse a writable buffer on the very next call.
+    return memoryview(value).tobytes()
 
 
 def _serialize(value: Any, *, serializer: Callable[[Any], bytes] | None) -> bytes | None:
