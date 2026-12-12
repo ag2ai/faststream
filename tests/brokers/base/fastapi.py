@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import AsyncGenerator, Iterator
+import typing
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Annotated, Any
@@ -10,9 +11,10 @@ from fastapi import BackgroundTasks, Body, Depends, FastAPI, Header, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import SecurityScopes
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from faststream import (
+    BaseMiddleware,
     Context as FSContext,
     Depends as FSDepends,
     Response,
@@ -275,6 +277,23 @@ class FastAPITestcase(BaseTestcaseConfig[Any]):
         mock.assert_called_once_with(True)
 
 
+_BareList = Annotated[typing.List, Body()]  # ruff: ignore[non-pep585-annotation]
+
+
+class _BatchModel(BaseModel):
+    x: int
+
+
+class _ReverseBatch(BaseMiddleware):
+    async def consume_scope(
+        self, call_next: Callable[..., Awaitable[Any]], msg: NativeMessage[Any]
+    ) -> Any:
+        batch = await msg.decode()
+        assert isinstance(batch, list)
+        batch.reverse()
+        return await call_next(msg)
+
+
 @pytest.mark.asyncio()
 class KafkaTombstoneFastAPILocalTestcase(BaseTestcaseConfig[Any]):
     router_class: Any
@@ -466,6 +485,94 @@ class KafkaTombstoneFastAPILocalTestcase(BaseTestcaseConfig[Any]):
 
         ordinary, tombstone = received
         assert tombstone == ordinary
+
+    async def test_tombstone_follows_reordered_batch(
+        self, queue: str, mock: Mock
+    ) -> None:
+        router = self.router_class(middlewares=[_ReverseBatch])
+        args, kwargs = self.get_subscriber_params(queue, batch=True)
+
+        @router.subscriber(*args, **kwargs)
+        async def handler(values: list[_BatchModel | None]) -> None:
+            mock(values)
+
+        publisher = router.broker.publisher(queue, batch=True, key=b"key")
+        async with self.patch_broker(router.broker):
+            await publisher.publish(b'{"x": 5}', TOMBSTONE)
+
+        mock.assert_called_once_with([None, _BatchModel(x=5)])
+
+    @pytest.mark.parametrize(
+        "headers",
+        (
+            pytest.param({}, id="bytes"),
+            pytest.param({"content-type": "text/plain"}, id="text"),
+        ),
+    )
+    async def test_reordered_empty_payload_still_requires_a_valid_model(
+        self, queue: str, headers: dict[str, str]
+    ) -> None:
+        router = self.router_class(middlewares=[_ReverseBatch])
+        args, kwargs = self.get_subscriber_params(queue, batch=True)
+
+        @router.subscriber(*args, **kwargs)
+        async def handler(values: list[_BatchModel | None]) -> None: ...
+
+        publisher = router.broker.publisher(queue, batch=True, key=b"key")
+        async with self.patch_broker(router.broker):
+            with pytest.raises(RequestValidationError) as error:
+                await publisher.publish(b"", TOMBSTONE, headers=headers)
+
+        assert [e["loc"][:2] for e in error.value.errors()] == [("body", 1)]
+
+    @pytest.mark.parametrize(
+        ("annotation", "custom_decoder"),
+        (
+            pytest.param(list[_BatchModel | None], False, id="list"),
+            pytest.param(list[_BatchModel | None], True, id="custom-decoder"),
+            pytest.param(
+                Sequence[Annotated[_BatchModel | None, Field(description="record")]]
+                | None,
+                False,
+                id="optional-sequence-with-annotated-item",
+            ),
+            pytest.param(_BareList, False, id="bare-typing-list"),
+        ),
+    )
+    async def test_tombstone_batch_binds_each_body_field(
+        self, queue: str, mock: Mock, annotation: Any, custom_decoder: bool
+    ) -> None:
+        async def decoder(_: NativeMessage[Any]) -> list[dict[str, int]]:
+            return [{"x": 7}, {"x": 8}]
+
+        async def parse_raw(values: list[Any]) -> list[Any]:
+            return values
+
+        router = self.router_class()
+        args, kwargs = self.get_subscriber_params(
+            queue, batch=True, decoder=decoder if custom_decoder else None
+        )
+
+        async def handler(
+            msg: Any, raw: Annotated[list[Any], Depends(parse_raw)]
+        ) -> None:
+            mock(msg, raw)
+
+        handler.__annotations__["msg"] = annotation
+        router.subscriber(*args, **kwargs)(handler)
+
+        publisher = router.broker.publisher(queue, batch=True, key=b"key")
+        async with self.patch_broker(router.broker):
+            await publisher.publish(b'{"x": 5}', TOMBSTONE, b"null")
+
+        expected: list[Any]
+        raw: list[Any]
+        if custom_decoder:
+            expected, raw = [_BatchModel(x=7), _BatchModel(x=8)], [{"x": 7}, {"x": 8}]
+        else:
+            raw = [{"x": 5}, b"", None]
+            expected = raw if annotation is _BareList else [_BatchModel(x=5), None, None]
+        mock.assert_called_once_with(expected, raw)
 
 
 @pytest.mark.asyncio()

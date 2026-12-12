@@ -176,6 +176,10 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             extra=self.get_log_context(None),
         )
 
+    @property
+    def _uses_batch_decoder(self) -> bool:
+        return getattr(self._decoder, "__name__", "") == "decode_batch"
+
     def _get_parser_and_decoder(
         self,
         item_parser: Optional["CustomCallable"] = None,
@@ -221,10 +225,8 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             msg = "Cannot use both 'codec' and 'decoder' — 'codec' replaces 'decoder'."
             raise ValueError(msg)
 
-        is_batch = getattr(self._decoder, "__name__", "") == "decode_batch"
-
         if codec:
-            if is_batch:
+            if self._uses_batch_decoder:
                 if isinstance(codec, BatchCodecProto):
                     async_decoder: Decoder[StreamMsgType] = codec.decode_batch
                 else:
@@ -243,6 +245,10 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
 
     def _build_fastdepends_model(self) -> None:
         fd_config = self._outer_config.fd_config
+        default_decoder = self._decoder
+        if fd_config.wrap_batch_decoder is not None and self._uses_batch_decoder:
+            default_decoder = fd_config.wrap_batch_decoder(default_decoder)
+
         # nothing is injected without FastDepends, and FastAPI builds its own model
         driver_annotations = (
             self._outer_config.resolved_underlying_driver_annotations
@@ -255,10 +261,11 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
                 call.item_parser, call.item_decoder
             )
 
+            uses_default_decoder = async_decoder is self._decoder
             call._setup(
                 parser=async_parser,
-                decoder=async_decoder,
-                uses_default_decoder=async_decoder is self._decoder,
+                decoder=default_decoder if uses_default_decoder else async_decoder,
+                uses_default_decoder=uses_default_decoder,
                 config=fd_config,
                 broker_dependencies=self._outer_config.broker_dependencies,
                 _call_decorators=self._call_decorators,

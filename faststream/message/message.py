@@ -49,7 +49,7 @@ class StreamMessage(Generic[MsgType]):
         self.raw_message = raw_message
         self.body = body
         self.has_body = has_body
-        self._batch_body_missing = _batch_body_missing
+        self.__batch_body_missing = _batch_body_missing
         self.reply_to = reply_to
         self.content_type = content_type
         self.source_type = source_type
@@ -70,6 +70,11 @@ class StreamMessage(Generic[MsgType]):
             Any,
             Any,
         ] = {}  # Cache values between filters and tests
+
+    @property
+    def batch_body_missing(self) -> tuple[bool, ...]:
+        """Indicate which records in a batch have no body on the wire."""
+        return self.__batch_body_missing
 
     @property
     def uses_default_decoder(self) -> bool:
