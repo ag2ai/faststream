@@ -1,8 +1,8 @@
 import asyncio
 import gc
 import json
-from abc import abstractmethod
-from typing import Any
+from abc import ABC, abstractmethod
+from typing import Any, Generic, TypeVar
 from unittest.mock import Mock
 
 import anyio
@@ -10,7 +10,7 @@ import pytest
 from dirty_equals import IsPartialDict
 from pydantic import BaseModel
 
-from faststream import Depends
+from faststream import Context, Depends
 from faststream.exceptions import SetupError
 from tests.tools import spy_decorator
 
@@ -540,3 +540,145 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
 
             with pytest.raises(AssertionError, match="Called 2 times"):
                 await publisher.assert_called_once_with({"name": "Jane", "age": 20})
+
+
+_RecordT = TypeVar("_RecordT")
+
+
+@pytest.mark.asyncio()
+class KafkaTombstoneTestclientTestcase(BrokerTestclientTestcase, ABC, Generic[_RecordT]):
+    tombstone: bytes
+    kafka_response: type[Any]
+
+    @abstractmethod
+    def _raw_key_value(self, record: _RecordT) -> tuple[bytes | None, bytes | None]:
+        raise NotImplementedError
+
+    async def test_broker_publish_tombstone(
+        self,
+        queue: str,
+        mock: Mock,
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        args, kwargs = self.get_subscriber_params(queue)
+
+        @broker.subscriber(*args, **kwargs)
+        async def handler(raw: Any = Context("message")) -> None:
+            mock(self._raw_key_value(raw.raw_message))
+
+        async with self.patch_broker(broker) as test:
+            await test.publish(self.tombstone, queue, key=b"delete")
+
+        mock.assert_called_once_with((b"delete", None))
+
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        (
+            pytest.param(None, b"default", id="default-key"),
+            pytest.param(b"", b"", id="empty-key"),
+        ),
+    )
+    async def test_publisher_publish_tombstone(
+        self, queue: str, mock: Mock, key: bytes | None, expected: bytes
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        args, kwargs = self.get_subscriber_params(queue)
+
+        @broker.subscriber(*args, **kwargs)
+        async def handler(raw: Any = Context("message")) -> None:
+            mock(self._raw_key_value(raw.raw_message))
+
+        publisher = broker.publisher(queue, key=b"default")
+        async with self.patch_broker(broker):
+            await publisher.publish(self.tombstone, key=key)
+
+        mock.assert_called_once_with((expected, None))
+
+    @pytest.mark.parametrize(
+        ("key", "expected_key"),
+        (
+            pytest.param(None, b"default", id="default-key"),
+            pytest.param(b"", b"", id="empty-key"),
+        ),
+    )
+    async def test_publish_with_decorated_publisher_tombstone(
+        self, queue: str, mock: Mock, key: bytes | None, expected_key: bytes
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        output_queue = f"{queue}-output"
+
+        args, kwargs = self.get_subscriber_params(queue)
+        output_args, output_kwargs = self.get_subscriber_params(output_queue)
+
+        @broker.subscriber(*output_args, **output_kwargs)
+        async def receive(raw: Any = Context("message")) -> None:
+            mock(self._raw_key_value(raw.raw_message))
+
+        @broker.publisher(output_queue, key=b"default")
+        @broker.subscriber(*args, **kwargs)
+        async def reply() -> Any:
+            return self.kafka_response(self.tombstone, key=key)
+
+        async with self.patch_broker(broker) as test:
+            await test.publish(b"input", queue)
+
+        mock.assert_called_once_with((expected_key, None))
+
+    async def test_publish_batch_with_decorated_publisher_tombstone(
+        self,
+        queue: str,
+        mock: Mock,
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        output_queue = f"{queue}-output"
+
+        args, kwargs = self.get_subscriber_params(queue)
+        output_args, output_kwargs = self.get_subscriber_params(output_queue)
+
+        @broker.subscriber(*output_args, **output_kwargs)
+        async def receive(raw: Any = Context("message")) -> None:
+            mock(self._raw_key_value(raw.raw_message))
+
+        @broker.publisher(output_queue, key=b"default")
+        @broker.subscriber(*args, **kwargs)
+        async def reply() -> Any:
+            return self.kafka_response(self.tombstone, key=b"key")
+
+        async with self.patch_broker(broker) as test:
+            await test.publish_batch(b"input", topic=queue)
+
+        mock.assert_called_once_with((b"key", None))
+
+    async def test_request_with_decorated_publisher_tombstone(
+        self,
+        queue: str,
+        mock: Mock,
+    ) -> None:
+        broker = self.get_broker(apply_types=True)
+        output_queue = f"{queue}-output"
+
+        args, kwargs = self.get_subscriber_params(queue)
+        output_args, output_kwargs = self.get_subscriber_params(output_queue)
+
+        @broker.subscriber(*output_args, **output_kwargs)
+        async def receive(raw: Any = Context("message")) -> None:
+            mock(self._raw_key_value(raw.raw_message))
+
+        @broker.publisher(output_queue, key=b"default")
+        @broker.subscriber(*args, **kwargs)
+        async def reply() -> Any:
+            return self.kafka_response(self.tombstone, key=b"key")
+
+        async with self.patch_broker(broker) as test:
+            response = await test.request(b"input", queue)
+
+            assert self._raw_key_value(response.raw_message) == (b"key", None)
+        mock.assert_called_once_with((b"key", None))
+
+    async def test_rejects_keyless_and_batched_tombstones(self, queue: str) -> None:
+        broker = self.get_broker()
+        async with self.patch_broker(broker) as test:
+            with pytest.raises(ValueError, match="requires a key"):
+                await test.publish(self.tombstone, queue)
+            with pytest.raises(ValueError, match="requires single-record publishing"):
+                await test.publish_batch(b"keep", self.tombstone, topic=queue)
