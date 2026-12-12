@@ -1,5 +1,5 @@
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 from typing_extensions import Self
 
@@ -11,9 +11,6 @@ if TYPE_CHECKING:
 
     from faststream._internal.basic_types import SendableMessage
     from faststream._internal.parser import CodecProto
-
-
-_Key = TypeVar("_Key")
 
 
 class Tombstone(bytes):
@@ -34,20 +31,6 @@ class Tombstone(bytes):
 
 
 TOMBSTONE = Tombstone()
-
-
-def resolve_publish_key(body: object, key: _Key, default: _Key) -> _Key:
-    if isinstance(body, Tombstone) and key is not None:
-        return key
-    return key or default
-
-
-def resolve_batch_publish_key(bodies: Sequence[object], key: _Key, default: _Key) -> _Key:
-    if key is not None and any(
-        isinstance(_batch_body(body), Tombstone) for body in bodies
-    ):
-        return key
-    return key or default
 
 
 def tombstone_to_none(body: bytes | None) -> bytes | None:
