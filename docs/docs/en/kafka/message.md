@@ -103,6 +103,8 @@ Read `#!python msg.tombstone` for a single record or the booleans in `#!python m
 
 A FastAPI subscriber using the default decoder can declare an optional model with a default of `#!python None`. A single Kafka tombstone uses that default, including for embedded bodies and dependency bodies.
 
+With the default FastAPI decoder, a batch subscriber declaring `#!python list[Model | None]` receives `#!python None` at each tombstone position. A `#!python list[bytes]` handler receives `#!python b""` at those positions.
+
 An acknowledged tombstone batch returns the partition and offset of the first input record. Without an explicit partition, FastStream waits for every send to succeed and returns aiokafka’s metadata for the first send. With an explicit partition, aiokafka returns native batch metadata. Its timestamp can be `#!python -1` even when you set `#!python timestamp_ms`.
 
 With `#!python no_confirm=True`, both `#!python broker.publish_batch()` and `#!python publisher.publish()` on a batch publisher return a future that resolves to the same result as a confirmed call.
