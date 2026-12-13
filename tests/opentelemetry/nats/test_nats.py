@@ -83,12 +83,14 @@ class TestTelemetry(NatsTestcaseConfig, LocalTelemetryTestcase):
 
         _, publish, create_process, process = self.get_spans(trace_exporter)
 
-        assert (publish.attributes or {})[
-            SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT
-        ] == expected_msg_count
-        assert (process.attributes or {})[
-            SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT
-        ] == expected_msg_count
+        assert (
+            publish.attributes[SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT]
+            == expected_msg_count
+        )
+        assert (
+            process.attributes[SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT]
+            == expected_msg_count
+        )
         assert len(create_process.links) == expected_link_count
         assert create_process.links[0].attributes == expected_link_attrs
 
@@ -153,9 +155,10 @@ class TestTelemetry(NatsTestcaseConfig, LocalTelemetryTestcase):
         _, publish, create_first, _, create_second, _, create_third, _ = spans
 
         assert len(spans) == expected_span_count
-        assert (publish.attributes or {})[
-            SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT
-        ] == expected_msg_count
+        assert (
+            publish.attributes[SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT]
+            == expected_msg_count
+        )
         for span in (create_first, create_second, create_third):
             assert len(span.links) == expected_link_count
 
@@ -217,9 +220,10 @@ class TestTelemetry(NatsTestcaseConfig, LocalTelemetryTestcase):
 
         assert len(create_batch.links) == expected_msg_count
         assert len(spans) == expected_span_count
-        assert (process.attributes or {})[
-            SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT
-        ] == expected_msg_count
+        assert (
+            process.attributes[SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT]
+            == expected_msg_count
+        )
         assert counter_point(proc_msg).value == expected_msg_count
         assert counter_point(pub_msg).value == expected_msg_count
         assert histogram_point(proc_dur).count == expected_proc_batch_count
