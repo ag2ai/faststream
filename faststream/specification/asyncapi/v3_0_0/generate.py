@@ -180,10 +180,16 @@ def get_broker_server(
             ]
 
         for url in specification.url:
-            parsed_url = urlparse(url if "://" in url else f"//{url}")
+            if specification.protocol == "zmq":
+                broker_meta["x-zmq-endpoint"] = url
+                host, separator, path = url.partition("://")[2].partition("/")
+                pathname = separator + path
+            else:
+                parsed_url = urlparse(url if "://" in url else f"//{url}")
+                host, pathname = parsed_url.netloc, parsed_url.path
             server = Server(
-                host=parsed_url.netloc,
-                pathname=parsed_url.path,
+                host=host,
+                pathname=pathname,
                 **broker_meta,
             )
 
@@ -223,12 +229,21 @@ def get_broker_channels(
     def select_servers(urls: list[str] | None) -> list[dict[str, str]] | None:
         if urls is None or server_definitions is None:
             return channel_servers
-        addresses = {((parsed := urlparse(url)).netloc, parsed.path) for url in urls}
+
+        def matches(server: Server) -> bool:
+            endpoint = getattr(server, "x-zmq-endpoint", None)
+            if endpoint is not None:
+                return endpoint in urls
+            return any(
+                (server.host, server.pathname)
+                == ((parsed := urlparse(url)).netloc, parsed.path)
+                for url in urls
+            )
+
         return [
             ref("servers", name)
             for name in (servers or ())
-            if (server_definitions[name].host, server_definitions[name].pathname)
-            in addresses
+            if matches(server_definitions[name])
         ] or None
 
     for sub in filter(lambda s: s.specification.include_in_schema, broker.subscribers):

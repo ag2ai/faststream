@@ -4,11 +4,13 @@ from typing import TYPE_CHECKING, Any
 from typing_extensions import override
 
 from faststream._internal._compat import json_loads
+from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.parser import DefaultCodec
 from faststream.exceptions import FeatureNotSupportedException
 from faststream.zmq.message import ZMQMessage, ZMQRawMessage
 
 if TYPE_CHECKING:
+    from faststream._internal.types import CustomCallable, Parser
     from faststream.message import StreamMessage
 
 
@@ -31,6 +33,21 @@ def encode_frames(
 
 class ZMQParser:
     __slots__ = ()
+
+    @staticmethod
+    def response_parser(
+        custom: "CustomCallable | None",
+    ) -> "Parser[ZMQRawMessage, ZMQMessage]":
+        if custom is None:
+            return ZMQParser.parse_message
+        parser = ParserComposition(custom, ZMQParser.parse_message)
+
+        async def parse(raw: ZMQRawMessage) -> ZMQMessage:
+            message = await parser(raw)
+            message.correlation_id = ""
+            return message
+
+        return parse
 
     @staticmethod
     async def parse_message(raw: ZMQRawMessage) -> ZMQMessage:

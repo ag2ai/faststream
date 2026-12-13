@@ -1,4 +1,12 @@
-from faststream.zmq.config import TransportConfig
+from urllib.parse import quote
+
+from faststream.zmq.config import Destination, TransportConfig
+
+
+def channel_label(destination: Destination) -> str:
+    return (
+        quote(destination, safe="") if isinstance(destination, str) else str(destination)
+    )
 
 
 def describe_route(

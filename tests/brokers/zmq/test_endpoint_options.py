@@ -5,10 +5,11 @@ import pytest
 import zmq.asyncio
 
 from faststream import FastStream
-from faststream.exceptions import SetupError
+from faststream.exceptions import FeatureNotSupportedException, SetupError
 from faststream.specification import AsyncAPI
 from faststream.zmq import (
     PubSubRouter,
+    PushPullRouter,
     ReqRepRouter,
     TestZMQBroker,
     ZMQBroker,
@@ -16,7 +17,6 @@ from faststream.zmq import (
     ZMQRoute,
 )
 from tests.brokers.zmq.test_pubsub import publish_until
-from tests.brokers.zmq.test_transport import endpoint_for
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
@@ -71,9 +71,11 @@ async def test_mixed_patterns_and_topic_filters(with_real: bool) -> None:
 @pytest.mark.parametrize(
     "with_real", (False, pytest.param(True, marks=pytest.mark.connected))
 )
-async def test_client_pubsub_with_separate_endpoint_and_topic(with_real: bool) -> None:
+async def test_client_pubsub_with_separate_endpoint_and_topic(
+    with_real: bool, unused_tcp_port: int
+) -> None:
     context = zmq.asyncio.Context()
-    endpoint = endpoint_for(context, "tcp")
+    endpoint = f"tcp://127.0.0.1:{unused_tcp_port}"
     receiver = ZMQBroker(zmq_context=context)
     sender = ZMQBroker()
     done = asyncio.Event()
@@ -213,3 +215,126 @@ async def test_publisher_bind_can_be_set_after_subscriber_started() -> None:
         )
     finally:
         await broker.stop()
+
+
+@pytest.mark.connected()
+async def test_direct_publish_uses_router_bind_defaults() -> None:
+    address = "inproc://bound-sub"
+    router = PubSubRouter("bus", subscriber_bind=True, publisher_bind=False)
+    broker = ZMQBroker(routers=(router,), endpoint_aliases={"bus": address})
+    done = asyncio.Event()
+
+    @router.subscriber("events")
+    async def handle(body: str) -> None:
+        done.set()
+
+    async with broker:
+        await broker.start()
+        await publish_until(
+            lambda: broker.publish("hello", address, topic="events"), done
+        )
+
+
+async def test_direct_publish_can_override_router_bind_default() -> None:
+    address = "inproc://override"
+    broker = ZMQBroker(routers=(PubSubRouter(address, publisher_bind=False),))
+    async with TestZMQBroker(broker):
+        await broker.publish("hello", address, topic="events", bind=True)
+        assert broker.config.route(address).publisher_bind
+
+
+@pytest.mark.connected()
+async def test_live_routes_after_fake_publication() -> None:
+    address = "inproc://temporary"
+    async with ZMQBroker() as broker:
+        connection = await broker.connect()
+        async with TestZMQBroker(broker):
+            await broker.publish("fake", address, topic="x")
+        assert address not in connection.routes
+        assert address not in broker.config.routes
+        receiver = broker.subscriber(address)
+        await receiver.start()
+        await broker.publish("real", address)
+        message = await receiver.get_one(timeout=1)
+        assert message is not None
+        assert await message.decode() == "real"
+
+
+@pytest.mark.connected()
+async def test_dynamic_request_bind_override() -> None:
+    async with ZMQBroker() as broker:
+        await broker.start()
+        rpc = broker.router(
+            "inproc://dynamic-rpc", pattern=ZMQPattern.REQ_REP, publisher_bind=True
+        )
+        receiver = rpc.subscriber()
+
+        @receiver
+        async def echo(body: str) -> str:
+            return body
+
+        await receiver.start()
+        publisher = rpc.publisher(bind=False)
+        response = await publisher.request("first", timeout=1)
+        assert await response.decode() == "first"
+
+
+@pytest.mark.connected()
+async def test_dynamic_bind_overrides() -> None:
+    address = "inproc://dynamic-overrides"
+    router = PushPullRouter("jobs")
+    publisher = router.publisher(bind=True)
+    receiver = router.subscriber(bind=False)
+    async with ZMQBroker(endpoint_aliases={"jobs": address}) as broker:
+        connection = await broker.connect()
+        broker.include_router(router)
+        assert connection.route(address).publisher_bind
+        assert not connection.route(address).subscriber_bind
+        connection.socket(address, "publisher")
+        connection.socket(address, "subscriber")
+        await publisher.start()
+        await receiver.start()
+        await publisher.publish("test")
+        message = await receiver.get_one(timeout=1)
+        assert message is not None
+        assert await message.decode() == "test"
+
+
+@pytest.mark.connected()
+async def test_rejected_publication_preserves_endpoint() -> None:
+    address = "inproc://jobs"
+    async with ZMQBroker() as broker:
+        publisher = broker.router("inproc://rpc", pattern=ZMQPattern.REQ_REP).publisher()
+        with pytest.raises(FeatureNotSupportedException, match="request"):
+            await publisher.publish("invalid", address)
+        assert address not in broker.config.routes
+        await broker.subscriber(address).start()
+
+
+@pytest.mark.connected()
+@pytest.mark.parametrize("factory", (True, False))
+async def test_dynamic_bind_defaults(factory: bool) -> None:
+    address = "inproc://dynamic-bind"
+    broker = ZMQBroker()
+    done = asyncio.Event()
+    async with broker:
+        if factory:
+            router = broker.router(
+                address,
+                pattern=ZMQPattern.PUB_SUB,
+                subscriber_bind=True,
+                publisher_bind=False,
+            )
+        else:
+            router = PubSubRouter(address, subscriber_bind=True, publisher_bind=False)
+            broker.include_router(router)
+        receiver = router.subscriber("orders")
+
+        @receiver
+        async def handler(body: str) -> None:
+            done.set()
+
+        await receiver.start()
+        await publish_until(
+            lambda: broker.publish("hello", address, topic="orders"), done
+        )

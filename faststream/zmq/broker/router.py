@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterable, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from typing_extensions import TypedDict, Unpack
 
@@ -16,6 +16,7 @@ from faststream.zmq.message import ZMQRawMessage
 
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
+    from fastapi.params import Depends as FastAPIDepends
 
     from faststream._internal.configs import UnderlyingDriverAnnotations
     from faststream._internal.parser import CodecProto
@@ -41,7 +42,7 @@ class PatternRouterOptions(TypedDict, total=False):
     subscriber_bind: bool | None
     publisher_bind: bool | None
     prefix: str
-    dependencies: Sequence["Dependant"]
+    dependencies: Sequence["Dependant | FastAPIDepends"]
     middlewares: Sequence["BrokerMiddleware[Any, Any]"]
     routers: Iterable["PatternRouter"]
     handlers: Iterable["ZMQRoute"]
@@ -64,7 +65,9 @@ class _EndpointRouter(BoundRegistrator, BrokerRouter[ZMQRawMessage, ZMQBrokerCon
             routers=options.get("routers", ()),
             config=ZMQBrokerConfig(
                 prefix=options.get("prefix", ""),
-                broker_dependencies=options.get("dependencies", ()),
+                broker_dependencies=cast(
+                    "Sequence[Dependant]", options.get("dependencies", ())
+                ),
                 broker_middlewares=options.get("middlewares", ()),
                 broker_codec=options.get("codec"),
                 broker_parser=options.get("parser"),

@@ -73,6 +73,8 @@ class ZMQRouter(StreamRouter[ZMQRawMessage]):
             include_in_schema=include_in_schema,
             **fastapi_options,
         )
+        self.broker.config._subscriber_decorator = self._subscriber_compatibility_wrapper
+        self.broker.config._subscriber_dependencies = cast("Any", self.dependencies)
 
     @override
     def subscriber(

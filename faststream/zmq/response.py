@@ -2,11 +2,13 @@ import math
 from typing import TYPE_CHECKING, Union
 
 from faststream.response import PublishCommand
-from faststream.zmq.config import Destination, message_topic
+from faststream.response.publish_type import PublishType
+from faststream.zmq.config import Destination, RouteKey, ZMQPattern, message_topic
 
 if TYPE_CHECKING:
     from faststream._internal.basic_types import SendableMessage
-    from faststream.response.publish_type import PublishType
+    from faststream._internal.parser import CodecProto
+    from faststream.zmq.message import ZMQReply
 
 
 class ZMQPublishCommand(PublishCommand):
@@ -19,12 +21,21 @@ class ZMQPublishCommand(PublishCommand):
         headers: dict[str, str] | None = None,
         correlation_id: str | None = None,
         timeout: float = 5.0,
-        _publish_type: "PublishType",
+        _publish_type: PublishType,
     ) -> None:
-        self.route = destination if destination is not None else topic
+        route = destination if destination is not None else topic
+        self._address = route.address if isinstance(route, RouteKey) else None
+        if _publish_type in {PublishType.REQUEST, PublishType.REPLY}:
+            self.pattern = ZMQPattern.REQ_REP
+        elif isinstance(route, RouteKey):
+            self.pattern = ZMQPattern.PUB_SUB
+        else:
+            self.pattern = ZMQPattern.PUSH_PULL
+        self.reply: ZMQReply | None = None
+        self.codec: CodecProto | None = None
         super().__init__(
             body=message,
-            destination=message_topic(self.route),
+            destination=message_topic(route),
             headers=headers,
             correlation_id=correlation_id,
             _publish_type=_publish_type,
@@ -33,6 +44,17 @@ class ZMQPublishCommand(PublishCommand):
             msg = "ZeroMQ request timeout must be finite, nonnegative seconds"
             raise ValueError(msg)
         self.timeout = timeout
+
+    @property
+    def route(self) -> Destination:
+        if self._address is None:
+            return self.destination
+        return RouteKey(self._address, self.destination)
+
+    @route.setter
+    def route(self, value: Destination) -> None:
+        self._address = value.address if isinstance(value, RouteKey) else None
+        self.destination = message_topic(value)
 
     @classmethod
     def from_cmd(

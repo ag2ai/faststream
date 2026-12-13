@@ -11,7 +11,6 @@ from faststream.zmq import PubSubRouter, TestZMQBroker, ZMQBroker
 from faststream.zmq.annotations import Socket
 from faststream.zmq.config import ZMQPattern
 from tests.brokers.zmq.test_pubsub import publish_until
-from tests.brokers.zmq.test_transport import endpoint_for
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
@@ -40,9 +39,9 @@ async def test_fake_literal_addresses_ignore_router_prefix() -> None:
 
 
 @pytest.mark.connected()
-async def test_tcp_to_inproc_without_aliases() -> None:
+async def test_tcp_to_inproc_without_aliases(unused_tcp_port: int) -> None:
     context = zmq.asyncio.Context()
-    first = endpoint_for(context, "tcp")
+    first = f"tcp://127.0.0.1:{unused_tcp_port}"
     second = f"inproc://{uuid4()}"
     broker = ZMQBroker(zmq_context=context)
     completed = asyncio.Event()

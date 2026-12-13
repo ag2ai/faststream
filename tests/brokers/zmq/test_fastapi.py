@@ -6,9 +6,10 @@ import zmq.asyncio
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from faststream.zmq import ReqRepRouter, TestZMQBroker
+from faststream import Depends as StreamDepends
+from faststream.exceptions import SetupError
+from faststream.zmq import ReqRepRouter, TestZMQBroker, ZMQPattern
 from faststream.zmq.fastapi import ZMQRouter
-from tests.brokers.zmq.test_transport import endpoint_for
 
 pytestmark = [pytest.mark.zmq]
 
@@ -47,10 +48,8 @@ async def test_http_dependencies_and_zmq() -> None:
 
 
 @pytest.mark.connected()
-@pytest.mark.parametrize("transport", ("tcp", "inproc"))
-def test_real_lifespan(transport: str) -> None:
+def test_real_lifespan(endpoint: str) -> None:
     context = zmq.asyncio.Context()
-    endpoint = endpoint_for(context, transport)
     router = ZMQRouter(endpoint_aliases={"a": endpoint}, zmq_context=context)
     app = FastAPI()
     received = asyncio.Event()
@@ -72,6 +71,9 @@ def test_real_lifespan(transport: str) -> None:
         with TestClient(
             app, backend_options={"loop_factory": asyncio.SelectorEventLoop}
         ) as client:
+            assert client.get("/asyncapi").status_code == 200
+            assert endpoint in client.get("/asyncapi.yaml").text
+            assert client.get("/asyncapi.json").json()["channels"]
             assert client.post("/send", params={"value": "hello"}).json() == "ok"
         assert bodies == ["hello"]
         assert not context.closed
@@ -80,3 +82,225 @@ def test_real_lifespan(transport: str) -> None:
         socket.close(0)
     finally:
         context.term()
+
+
+@pytest.mark.connected()
+@pytest.mark.parametrize("include_first", (False, True))
+def test_included_dependencies(include_first: bool) -> None:
+    seen: list[str] = []
+
+    def authorize() -> None:
+        seen.append("authorized")
+
+    def validate() -> None:
+        seen.append("validated")
+
+    def check_router() -> None:
+        seen.append("router")
+
+    def check_subscriber() -> None:
+        seen.append("subscriber")
+
+    router = ZMQRouter(dependencies=[Depends(authorize)])
+    rpc = ReqRepRouter("inproc://dependencies", dependencies=[Depends(check_router)])
+
+    if include_first:
+        router.include_router(rpc, dependencies=[Depends(validate)])
+
+    @rpc.subscriber(dependencies=[Depends(check_subscriber)])
+    async def echo(body: str) -> str:
+        seen.append(body)
+        return body
+
+    if not include_first:
+        router.include_router(rpc, dependencies=[Depends(validate)])
+
+    @router.post("/request")
+    async def request() -> str:
+        response = await router.broker.request("hello", rpc.endpoint, timeout=1)
+        return str(await response.decode())
+
+    app = FastAPI()
+    app.include_router(router)
+    with TestClient(
+        app, backend_options={"loop_factory": asyncio.SelectorEventLoop}
+    ) as client:
+        assert client.post("/request").json() == "hello"
+    assert seen == [
+        "authorized",
+        "authorized",
+        "validated",
+        "router",
+        "subscriber",
+        "hello",
+    ]
+
+
+@pytest.mark.connected()
+def test_no_interactive_actions() -> None:
+    router = ZMQRouter()
+    app = FastAPI()
+    app.include_router(router)
+    with TestClient(
+        app, backend_options={"loop_factory": asyncio.SelectorEventLoop}
+    ) as client:
+        assert "AsyncApiTryItPlugin" not in client.get("/asyncapi").text
+        assert client.post("/asyncapi/try", json={}).status_code == 404
+
+
+@pytest.mark.asyncio()
+async def test_dependency_iterator_on_fallback() -> None:
+    seen: list[str] = []
+
+    def authorize() -> None:
+        seen.append("authorized")
+
+    router = ZMQRouter()
+    address = "inproc://fallback"
+    subscriber = router.subscriber(address, dependencies=iter([Depends(authorize)]))
+
+    @subscriber(filter=lambda _: False)
+    async def skipped(body: str) -> None:
+        pytest.fail(body)
+
+    @subscriber
+    async def fallback(body: str) -> None:
+        seen.append(body)
+
+    app = FastAPI()
+    app.include_router(router)
+    async with TestZMQBroker(router.broker):
+        await router.broker.publish("hello", address)
+    assert seen == ["authorized", "hello"]
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("deny_first", (True, False))
+async def test_factory_dependencies(deny_first: bool) -> None:
+    seen: list[str] = []
+
+    def authorize() -> None:
+        seen.append("router")
+        if deny_first:
+            raise PermissionError
+
+    def deny() -> None:
+        seen.append("subscriber")
+        raise PermissionError
+
+    router = ZMQRouter(dependencies=[Depends(authorize)])
+    rpc = router.broker.router("inproc://factory", pattern=ZMQPattern.REQ_REP)
+
+    @rpc.subscriber(dependencies=[Depends(deny)])
+    async def echo(body: str) -> str:
+        seen.append(body)
+        return body
+
+    app = FastAPI()
+    app.include_router(router)
+    async with TestZMQBroker(router.broker):
+        with pytest.raises(asyncio.TimeoutError):
+            await router.broker.request("private", rpc.endpoint, timeout=0.1)
+    assert seen == (["router"] if deny_first else ["router", "subscriber"])
+
+
+@pytest.mark.asyncio()
+async def test_attached_router_dependencies() -> None:
+    seen: list[str] = []
+
+    def authorize() -> None:
+        seen.append("authorized")
+
+    def deny() -> None:
+        seen.append("denied")
+        raise PermissionError
+
+    router = ZMQRouter(dependencies=[Depends(authorize)])
+    rpc = router.broker.router("inproc://attached", pattern=ZMQPattern.REQ_REP)
+
+    @rpc.subscriber()
+    async def echo(body: str) -> str:
+        seen.append(body)
+        return body
+
+    router.include_router(rpc, dependencies=[Depends(deny)])
+    router.include_router(rpc)
+    with pytest.raises(SetupError, match="first including"):
+        router.include_router(rpc, dependencies=[Depends(authorize)])
+    app = FastAPI()
+    app.include_router(router)
+    async with TestZMQBroker(router.broker):
+        with pytest.raises(asyncio.TimeoutError):
+            await router.broker.request("private", rpc.endpoint, timeout=0.1)
+    assert seen == ["authorized", "denied"]
+
+
+@pytest.mark.asyncio()
+async def test_dependency_denial() -> None:
+    seen: list[str] = []
+
+    def deny() -> None:
+        seen.append("denied")
+        raise PermissionError
+
+    router = ZMQRouter()
+    rpc = ReqRepRouter("inproc://protected")
+
+    @rpc.subscriber(dependencies=[Depends(deny)])
+    async def echo(body: str) -> str:
+        seen.append(body)
+        return body
+
+    router.include_router(rpc)
+    app = FastAPI()
+    app.include_router(router)
+    async with TestZMQBroker(router.broker):
+        with pytest.raises(asyncio.TimeoutError):
+            await router.broker.request("private", rpc.endpoint, timeout=0.1)
+    assert seen == ["denied"]
+
+
+@pytest.mark.asyncio()
+async def test_incompatible_depends() -> None:
+    router = ZMQRouter()
+    rpc = ReqRepRouter("inproc://wrong-deps", dependencies=[StreamDepends(suffix)])
+
+    @rpc.subscriber()
+    async def echo(body: str) -> str:
+        return body
+
+    router.include_router(rpc)
+    with pytest.raises(SetupError, match=r"fastapi\.Depends"):
+        async with TestZMQBroker(router.broker):
+            pass
+
+
+@pytest.mark.asyncio()
+async def test_stacked_dependencies() -> None:
+    seen: list[str] = []
+
+    def authorize_first() -> None:
+        seen.append("first")
+
+    def authorize_second() -> None:
+        seen.append("second")
+
+    router = ZMQRouter()
+    first = ReqRepRouter("inproc://first", dependencies=[Depends(authorize_first)])
+    second = ReqRepRouter("inproc://second", dependencies=[Depends(authorize_second)])
+
+    @first.subscriber()
+    @second.subscriber()
+    async def echo(body: str) -> str:
+        return body
+
+    router.include_router(first)
+    router.include_router(second)
+    app = FastAPI()
+    app.include_router(router)
+    async with TestZMQBroker(router.broker):
+        for rpc in (first, second):
+            response = await router.broker.request("hello", rpc.endpoint, timeout=1)
+            assert await response.decode() == "hello"
+        assert echo.mock.call_count == 2
+    assert seen == ["first", "second"]

@@ -7,8 +7,9 @@ import pytest
 import zmq
 import zmq.asyncio
 
+from faststream.exceptions import SetupError
 from faststream.zmq import PubSubRouter, TestZMQBroker, ZMQBroker
-from tests.brokers.zmq.test_transport import endpoint_for
+from faststream.zmq.annotations import ZMQMessage
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
@@ -24,11 +25,24 @@ async def publish_until(send: Callable[[], Awaitable[None]], done: asyncio.Event
 
 
 @pytest.mark.connected()
-@pytest.mark.parametrize("transport", ("tcp", "inproc"))
+@pytest.mark.parametrize("publish", (True, False))
+async def test_multipart_conflation(publish: bool) -> None:
+    address = "inproc://conflated"
+    router = PubSubRouter(address, publisher_bind=publish, subscriber_bind=not publish)
+    broker = ZMQBroker(routers=[router], socket_options={zmq.CONFLATE: 1})
+    async with broker:
+        if publish:
+            with pytest.raises(SetupError, match="CONFLATE"):
+                await broker.publish("created", address, topic="orders")
+        else:
+            with pytest.raises(SetupError, match="CONFLATE"):
+                await router.subscriber().start()
+
+
+@pytest.mark.connected()
 @pytest.mark.parametrize("subscriber_bind", (True, False))
-async def test_shared_socket_prefix_fanout(transport: str, subscriber_bind: bool) -> None:
+async def test_shared_socket_prefix_fanout(endpoint: str, subscriber_bind: bool) -> None:
     context = zmq.asyncio.Context()
-    endpoint = endpoint_for(context, transport)
     broker = ZMQBroker(endpoint_aliases={"bus": endpoint}, zmq_context=context)
     router = PubSubRouter(
         "bus", subscriber_bind=subscriber_bind, publisher_bind=not subscriber_bind
@@ -66,10 +80,8 @@ async def test_shared_socket_prefix_fanout(transport: str, subscriber_bind: bool
 
 
 @pytest.mark.connected()
-@pytest.mark.parametrize("transport", ("tcp", "inproc"))
-async def test_native_pub_sub(transport: str) -> None:
+async def test_native_pub_sub(endpoint: str) -> None:
     context = zmq.asyncio.Context()
-    endpoint = endpoint_for(context, transport)
     broker = ZMQBroker(endpoint_aliases={"bus": endpoint}, zmq_context=context)
     router = PubSubRouter("bus")
     broker.include_router(router)
@@ -95,10 +107,8 @@ async def test_native_pub_sub(transport: str) -> None:
 
 
 @pytest.mark.connected()
-@pytest.mark.parametrize("transport", ("tcp", "inproc"))
-async def test_publish_to_native_sub(transport: str) -> None:
+async def test_publish_to_native_sub(endpoint: str) -> None:
     context = zmq.asyncio.Context()
-    endpoint = endpoint_for(context, transport)
     broker = ZMQBroker(
         endpoint_aliases={"a": endpoint},
         zmq_context=context,
@@ -184,3 +194,51 @@ async def test_slow_subscriber_can_use_framework_workers() -> None:
             await asyncio.wait_for(second.wait(), 1)
         finally:
             release.set()
+
+
+@pytest.mark.connected()
+async def test_manual_sub_burst() -> None:
+    address = "inproc://burst"
+    router = PubSubRouter(address)
+    broker = ZMQBroker(routers=[router], socket_options={zmq.RCVHWM: 8})
+    receiver = router.subscriber("jobs")
+    async with broker:
+        await broker.start()
+        connection = await broker.connect()
+        publisher = connection.socket(address, "publisher")
+        for index in range(64):
+            await publisher.send_multipart([b"jobs", str(index).encode()])
+        for index in range(64):
+            message = await receiver.get_one(timeout=0.5)
+            assert message is not None
+            assert await message.decode() == index
+
+
+@pytest.mark.parametrize(
+    "with_real",
+    (
+        pytest.param(False, id="fake"),
+        pytest.param(True, marks=pytest.mark.connected, id="real"),
+    ),
+)
+@pytest.mark.parametrize("prefix", ("", "orders."))
+async def test_published_topic(with_real: bool, prefix: str) -> None:
+    address = "inproc://orders"
+    router = PubSubRouter(address)
+    broker = ZMQBroker(routers=[router])
+    received: asyncio.Future[tuple[str, str | None, bytes]] = (
+        asyncio.get_running_loop().create_future()
+    )
+
+    @router.subscriber(prefix)
+    async def handle(body: str, message: ZMQMessage) -> None:
+        raw = message.raw_message
+        received.set_result((raw.topic, raw.subscription, raw.frames[0]))
+
+    async with TestZMQBroker(broker, with_real=with_real):
+        await broker.publish("created", address, topic="orders.created")
+        assert await asyncio.wait_for(received, 1) == (
+            "orders.created",
+            prefix,
+            b"orders.created",
+        )

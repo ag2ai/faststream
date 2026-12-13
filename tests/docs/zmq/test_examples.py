@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from docs.docs_src.zmq import basic, client, fastapi, native, pubsub, rpc, shared_context
 from faststream.zmq import TestZMQBroker, ZMQBroker
-from tests.brokers.zmq.test_transport import endpoint_for
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
@@ -42,9 +41,9 @@ async def test_shared_context_and_native_examples() -> None:
 
 
 @pytest.mark.connected()
-async def test_standalone_client_example() -> None:
+async def test_standalone_client_example(unused_tcp_port: int) -> None:
     context = zmq.asyncio.Context()
-    endpoint = endpoint_for(context, "tcp")
+    endpoint = f"tcp://127.0.0.1:{unused_tcp_port}"
     broker = ZMQBroker(endpoint_aliases={"test-topic": endpoint}, zmq_context=context)
     received = asyncio.Event()
 

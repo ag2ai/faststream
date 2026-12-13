@@ -23,8 +23,11 @@ class ZMQMetricsSettingsProvider(
         self,
         msg: "StreamMessage[ZMQRawMessage]",
     ) -> ConsumeAttrs:
+        raw = msg.raw_message
         return {
-            "destination_name": msg.raw_message.topic,
+            "destination_name": raw.topic
+            if raw.subscription is None
+            else raw.subscription,
             "message_size": len(msg.body),
             "messages_count": 1,
         }

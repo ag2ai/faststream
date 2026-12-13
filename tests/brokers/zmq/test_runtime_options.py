@@ -4,7 +4,8 @@ import pytest
 import zmq
 import zmq.asyncio
 
-from faststream.exceptions import IncorrectState, SetupError
+from faststream.exceptions import FeatureNotSupportedException, IncorrectState, SetupError
+from faststream.zmq import ZMQBroker
 from faststream.zmq.config import TransportConfig, ZMQPattern, resolve_aliases
 from faststream.zmq.runtime import ZMQConnection
 
@@ -44,7 +45,7 @@ async def test_bind_rollback_and_thread_ownership() -> None:
     try:
         with pytest.raises(zmq.ZMQError):
             runtime.socket("a", "subscriber")
-        peer.close(0)
+        peer.unbind("inproc://rollback")
         receiver = runtime.socket("a", "subscriber")
         with pytest.raises(IncorrectState):
             await asyncio.to_thread(runtime.socket, "a", "publisher")
@@ -71,7 +72,7 @@ async def test_native_request_socket_ownership() -> None:
         runtime.close()
 
 
-async def test_native_prefix_subscription() -> None:
+async def test_native_subscription_without_prefix() -> None:
     runtime = ZMQConnection({
         "a": TransportConfig(
             endpoint="inproc://native-prefix", pattern=ZMQPattern.PUB_SUB
@@ -83,12 +84,81 @@ async def test_native_prefix_subscription() -> None:
 
     async def exchange() -> list[bytes]:
         while True:
-            await peer.send_multipart([b"ab", b"hello"])
+            await peer.send_multipart([b"orders", b"hello"])
             if await receiver.poll(10):
                 return await receiver.recv_multipart()
 
     try:
-        assert await asyncio.wait_for(exchange(), 2) == [b"ab", b"hello"]
+        assert await asyncio.wait_for(exchange(), 2) == [b"orders", b"hello"]
     finally:
         peer.close(0)
         runtime.close()
+
+
+@pytest.mark.parametrize(
+    ("pattern", "bind"),
+    (
+        pytest.param(ZMQPattern.PUSH_PULL, False, id="push"),
+        pytest.param(ZMQPattern.PUB_SUB, False, id="pub"),
+        pytest.param(ZMQPattern.REQ_REP, True, id="bound-req"),
+    ),
+)
+async def test_native_request_constraints(pattern: ZMQPattern, bind: bool) -> None:
+    runtime = ZMQConnection({
+        "rpc": TransportConfig(
+            endpoint="inproc://invalid-req", pattern=pattern, publisher_bind=bind
+        )
+    })
+    try:
+        with pytest.raises(FeatureNotSupportedException, match="req_rep"):
+            runtime.socket("rpc", "request")
+        if pattern == ZMQPattern.REQ_REP:
+            with pytest.raises(FeatureNotSupportedException, match="publisher_bind"):
+                runtime.socket("rpc", "publisher")
+    finally:
+        runtime.close()
+
+
+async def test_cross_thread_publish_preserves_routes() -> None:
+    address = "inproc://other-thread"
+    broker = ZMQBroker()
+    async with broker:
+
+        def publish() -> None:
+            asyncio.run(broker.publish("hello", address, topic="test"))
+
+        with pytest.raises(IncorrectState, match="owning thread"):
+            await asyncio.to_thread(publish)
+        with pytest.raises(asyncio.TimeoutError):
+            await broker.request("hello", address, timeout=0.01)
+
+
+@pytest.mark.parametrize("target", ("broker", "subscriber", "connection", "async_close"))
+async def test_cross_thread_shutdown(target: str) -> None:
+    address = "inproc://thread"
+    broker = ZMQBroker()
+    subscriber = broker.subscriber(address)
+    async with broker:
+        await broker.start()
+        connection = await broker.connect()
+        socket = connection.socket(address, "subscriber")
+
+        def stop() -> None:
+            if target == "broker":
+                asyncio.run(broker.stop())
+            elif target == "subscriber":
+                asyncio.run(subscriber.stop())
+            elif target == "connection":
+                connection.close()
+            else:
+                asyncio.run(connection.aclose())
+
+        with pytest.raises(IncorrectState, match="owning thread"):
+            await asyncio.to_thread(stop)
+        assert broker.running
+        assert subscriber.running
+        assert not socket.closed
+        await broker.publish("next", address)
+        message = await subscriber.get_one(timeout=1)
+        assert message is not None
+        assert await message.decode() == "next"

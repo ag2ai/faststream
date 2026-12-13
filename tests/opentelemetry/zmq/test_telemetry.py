@@ -7,10 +7,39 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
-from faststream.zmq import TestZMQBroker, ZMQBroker
+from faststream.opentelemetry.consts import MESSAGING_DESTINATION_PUBLISH_NAME
+from faststream.zmq import TestZMQBroker, ZMQBroker, ZMQPattern
 from faststream.zmq.opentelemetry import ZMQTelemetryMiddleware
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
+
+
+@pytest.mark.parametrize("prefix", ("orders.", ""))
+async def test_consumer_subscription(prefix: str) -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    broker = ZMQBroker(middlewares=[ZMQTelemetryMiddleware(tracer_provider=provider)])
+    router = broker.router("inproc://events", pattern=ZMQPattern.PUB_SUB)
+
+    @router.subscriber(prefix)
+    async def handle(body: str) -> None:
+        pass
+
+    try:
+        topics = ["orders.1", "orders.2"]
+        async with TestZMQBroker(broker):
+            for topic in topics:
+                await broker.publish("test", router.endpoint, topic=topic)
+        spans = [s for s in exporter.get_finished_spans() if s.name.endswith(" process")]
+        assert [s.name for s in spans] == [f"{prefix} process"] * len(topics)
+        assert [
+            s.attributes[MESSAGING_DESTINATION_PUBLISH_NAME]
+            for s in spans
+            if s.attributes
+        ] == topics
+    finally:
+        provider.shutdown()
 
 
 async def test_success_error_and_timeout_spans() -> None:

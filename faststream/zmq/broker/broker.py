@@ -1,8 +1,11 @@
+import asyncio
 import logging
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
+import anyio
 import zmq.asyncio
 from fast_depends import Provider, dependency_provider
 from typing_extensions import Unpack
@@ -22,10 +25,12 @@ from faststream.zmq.broker.router import (
     PubSubRouter,
     PushPullRouter,
     ReqRepRouter,
+    _EndpointRouter,
 )
 from faststream.zmq.config import (
     EndpointOptions,
     ZMQPattern,
+    address_of,
     resolve_aliases,
 )
 from faststream.zmq.message import ZMQMessage, ZMQRawMessage
@@ -50,6 +55,8 @@ if TYPE_CHECKING:
 class ZMQBroker(
     ZMQRegistrator, BrokerUsecase[ZMQRawMessage, ZMQConnection, ZMQBrokerConfig]
 ):
+    _supports_try_it_out = False
+
     def __init__(
         self,
         *,
@@ -105,7 +112,7 @@ class ZMQBroker(
             config=config,
             routers=routers,
             specification=BrokerSpec(
-                url=list(dict.fromkeys(r.endpoint for r in resolved.values())),
+                url=[],
                 protocol="zmq",
                 protocol_version="1",
                 description=description,
@@ -167,18 +174,26 @@ class ZMQBroker(
         return router
 
     def _prepare_routes(self) -> None:
-        for sub in self.subscribers:
-            cast("ZMQSubscriber", sub).prepare()
-        for pub in self.publishers:
-            cast("ZMQPublisher", pub).prepare()
-        self._specification.url = list(
-            dict.fromkeys(route.endpoint for route in self.config.routes.values())
-        )
+        if self.config.broker_config._connection is None:
+            self.config.broker_config.reset_routes()
+        for router in self.routers:
+            if isinstance(router, _EndpointRouter):
+                router.prepare(self.config.broker_config)
+        for item in (*self.subscribers, *self.publishers):
+            endpoint = cast("ZMQSubscriber | ZMQPublisher", item)
+            endpoint.prepare()
 
     @property
     def specification(self) -> BrokerSpec:
-        self._prepare_routes()
-        return self._specification
+        config = self.config.broker_config
+        if config._connection is None:
+            self._prepare_routes()
+        urls: dict[str, None] = {}
+        for item in (*self.subscribers, *self.publishers):
+            endpoint = cast("ZMQSubscriber | ZMQPublisher", item)
+            if endpoint.specification.include_in_schema:
+                urls[config.schema_address(address_of(endpoint.destination))] = None
+        return replace(self._specification, url=list(urls))
 
     @specification.setter
     def specification(self, value: BrokerSpec) -> None:
@@ -191,6 +206,7 @@ class ZMQBroker(
             context=self._zmq_context,
             socket_options=self._socket_options,
             send_timeout=self._send_timeout,
+            max_requests=self.config.max_requests,
         )
         self.config.broker_config._connection = connection
         return connection
@@ -212,13 +228,32 @@ class ZMQBroker(
         exc_val: BaseException | None = None,
         exc_tb: TracebackType | None = None,
     ) -> None:
+        if self._connection is not None:
+            self._connection._check_owner()
+        with anyio.CancelScope(shield=True):
+            shutdown = asyncio.create_task(self._shutdown(exc_type, exc_val, exc_tb))
+            try:
+                await asyncio.shield(shutdown)
+            except asyncio.CancelledError:
+                await shutdown
+                raise
+
+    async def _shutdown(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         try:
             await super().stop(exc_type, exc_val, exc_tb)
         finally:
-            if self._connection is not None:
-                self._connection.close()
+            self.running = False
+            connection = self._connection
             self._connection = None
             self.config.broker_config._connection = None
+            self.config.broker_config.reset_routes()
+            if connection is not None:
+                await connection.aclose()
 
     async def ping(self, timeout: float | None = None) -> bool:
         return self._connection is not None and not self._connection.closed
@@ -264,20 +299,16 @@ class ZMQBroker(
         correlation_id: str | None = None,
     ) -> ZMQMessage:
         validate_metadata(headers, correlation_id)
-        destination = self.config.configure_endpoint(
-            EndpointOptions(address=endpoint, pattern=ZMQPattern.REQ_REP),
-            role="publisher",
+        cmd = ZMQPublishCommand(
+            message,
+            headers=headers,
+            correlation_id=correlation_id,
+            timeout=timeout,
+            _publish_type=PublishType.REQUEST,
         )
+        cmd.route = endpoint
         response: ZMQMessage = await self._basic_request(
-            ZMQPublishCommand(
-                message,
-                destination=destination,
-                headers=headers,
-                correlation_id=correlation_id,
-                timeout=timeout,
-                _publish_type=PublishType.REQUEST,
-            ),
-            producer=self.config.producer,
+            cmd, producer=self.config.producer
         )
         return response
 

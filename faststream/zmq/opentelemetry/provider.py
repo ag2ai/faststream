@@ -37,7 +37,8 @@ class ZMQTelemetrySettingsProvider(
         self,
         msg: "StreamMessage[ZMQRawMessage]",
     ) -> str:
-        return msg.raw_message.topic
+        raw = msg.raw_message
+        return raw.topic if raw.subscription is None else raw.subscription
 
     def get_publish_attrs_from_cmd(
         self,

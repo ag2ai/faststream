@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
@@ -16,7 +17,6 @@ from faststream.zmq import (
     ZMQPattern,
 )
 from tests.brokers.zmq.test_pubsub import publish_until
-from tests.brokers.zmq.test_transport import endpoint_for
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
@@ -29,10 +29,11 @@ pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
         pytest.param("inproc", marks=pytest.mark.connected),
     ),
 )
-async def test_standalone_pattern_routers_pipeline(mode: str) -> None:
+async def test_standalone_pattern_routers_pipeline(
+    mode: str, endpoint_for: Callable[[str], str]
+) -> None:
     context = zmq.asyncio.Context()
-    transport = "tcp" if mode == "tcp" else "inproc"
-    incoming, events, rpc = (endpoint_for(context, transport) for _ in range(3))
+    incoming, events, rpc = (endpoint_for(mode) for _ in range(3))
     broker = ZMQBroker(zmq_context=context)
     jobs = PushPullRouter(incoming)
     notifications = PubSubRouter(events)
@@ -121,10 +122,8 @@ async def test_broker_router_factory(
 
 
 @pytest.mark.connected()
-@pytest.mark.parametrize("transport", ("tcp", "inproc"))
-async def test_pubsub_alias_prefix_and_native_peer(transport: str) -> None:
+async def test_pubsub_alias_prefix_and_native_peer(endpoint: str) -> None:
     context = zmq.asyncio.Context()
-    endpoint = endpoint_for(context, transport)
     broker = ZMQBroker(endpoint_aliases={"bus": endpoint}, zmq_context=context)
     router = PubSubRouter("bus", prefix="orders.", subscriber_bind=False)
     done = asyncio.Event()
@@ -199,3 +198,17 @@ async def test_pubsub_topic_override_does_not_resolve_an_alias(with_real: bool) 
     broker.include_router(router)
     async with TestZMQBroker(broker, with_real=with_real):
         await publish_until(lambda: publisher.publish("hello", topic="created"), done)
+
+
+@pytest.mark.connected()
+@pytest.mark.parametrize(
+    ("pattern", "kind"), ((ZMQPattern.PUB_SUB, zmq.SUB), (ZMQPattern.REQ_REP, zmq.REP))
+)
+async def test_native_pattern_without_handlers(pattern: ZMQPattern, kind: int) -> None:
+    broker = ZMQBroker(endpoint_aliases={"a": "inproc://native"})
+    broker.router("a", pattern=pattern)
+    async with broker:
+        connection = await broker.connect()
+        socket = connection.socket("a", "subscriber")
+        assert socket.getsockopt(zmq.TYPE) == kind
+        assert connection.socket("inproc://native", "subscriber") is socket

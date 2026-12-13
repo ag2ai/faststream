@@ -16,11 +16,10 @@ from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 from faststream.exceptions import SetupError
 
 if TYPE_CHECKING:
-    from fast_depends.core import CallModel
     from fast_depends.dependencies import Dependant
 
     from faststream._internal.basic_types import Decorator
-    from faststream._internal.di import FastDependsConfig
+    from faststream._internal.di.config import BuiltDependant, FastDependsConfig
     from faststream._internal.endpoint.publisher import PublisherProto
     from faststream._internal.endpoint.subscriber import SubscriberUsecase
     from faststream.message import StreamMessage
@@ -45,7 +44,6 @@ class HandlerCallWrapper(CallAssertions, Generic[P_HandlerParams, T_HandlerRetur
     """A generic class to wrap handler calls."""
 
     future: Optional["asyncio.Future[Any]"]
-    _wrapped_call: Callable[..., Awaitable[Any]] | None
     # The handler as it was written, kept as written so that composing it again
     # from an unchanged declaration produces an unchanged result.
     _declared_call: Callable[P_HandlerParams, T_HandlerReturn]
@@ -64,7 +62,6 @@ class HandlerCallWrapper(CallAssertions, Generic[P_HandlerParams, T_HandlerRetur
         "_publishers",
         "_recorder",
         "_subscribers",
-        "_wrapped_call",
         "future",
         "is_test",
     )
@@ -77,7 +74,6 @@ class HandlerCallWrapper(CallAssertions, Generic[P_HandlerParams, T_HandlerRetur
         """Initialize a handler."""
         self._declared_call = call
         self._composed_call = call
-        self._wrapped_call = None
 
         self._publishers = []
         self._subscribers = []
@@ -102,12 +98,16 @@ class HandlerCallWrapper(CallAssertions, Generic[P_HandlerParams, T_HandlerRetur
         """The composed call, under the name it had before the two were kept apart."""
         return self._composed_call
 
-    async def call_wrapped(self, message: "StreamMessage[Any]") -> Any:
+    async def call_wrapped(
+        self,
+        message: "StreamMessage[Any]",
+        *,
+        wrapped_call: Callable[..., Awaitable[Any]],
+    ) -> Any:
         """Calls the wrapped function with the given message."""
-        assert self._wrapped_call, "You should use `set_wrapped` first"
         if self.is_test:
             await self._recorder.record(message)
-        return await self._wrapped_call(message)
+        return await wrapped_call(message)
 
     def set_wrapped(
         self,
@@ -115,7 +115,7 @@ class HandlerCallWrapper(CallAssertions, Generic[P_HandlerParams, T_HandlerRetur
         dependencies: Sequence["Dependant"],
         _call_decorators: Reversible["Decorator"],
         config: "FastDependsConfig",
-    ) -> "CallModel":
+    ) -> "BuiltDependant":
         # Composed from the declaration rather than from the last composition:
         # `build_call` answers with the call it decorated, so reading that back
         # as the input would decorate it again, one more layer per build.
@@ -125,8 +125,7 @@ class HandlerCallWrapper(CallAssertions, Generic[P_HandlerParams, T_HandlerRetur
             call_decorators=_call_decorators,
         )
         self._composed_call = dependent.original_call
-        self._wrapped_call = dependent.wrapped_call
-        return dependent.dependent
+        return dependent
 
     async def wait_call(self, timeout: float | None = None) -> None:
         """Waits for a call with an optional timeout."""

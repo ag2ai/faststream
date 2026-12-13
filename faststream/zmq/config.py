@@ -1,8 +1,9 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
+from urllib.parse import quote
 
-from faststream.exceptions import SetupError
+from faststream.exceptions import FeatureNotSupportedException, SetupError
 
 
 class ZMQPattern(str, Enum):
@@ -21,6 +22,11 @@ class TransportConfig:
     subscriber_bind: bool = True
     publisher_bind: bool = False
 
+    def validate_request(self) -> None:
+        if self.pattern != ZMQPattern.REQ_REP or self.publisher_bind:
+            msg = "request() requires req_rep with publisher_bind=False"
+            raise FeatureNotSupportedException(msg)
+
     def __post_init__(self) -> None:
         if not self.endpoint.startswith(("tcp://", "inproc://", "ipc://")):
             msg = "ZeroMQ endpoint must use tcp://, inproc:// or ipc://"
@@ -33,7 +39,7 @@ class RouteKey:
     topic: str
 
     def __str__(self) -> str:
-        return f"{self.address}:{self.topic}"
+        return f"{quote(self.address, safe='')}:{quote(self.topic, safe='')}"
 
 
 Destination = str | RouteKey
@@ -48,6 +54,9 @@ def address_of(destination: Destination) -> str:
 
 
 def resolve_aliases(endpoint_aliases: Mapping[str, str]) -> dict[str, TransportConfig]:
+    if any(not alias or "://" in alias for alias in endpoint_aliases):
+        msg = "ZeroMQ endpoint aliases must be nonempty names without ://"
+        raise SetupError(msg)
     return {
         alias: TransportConfig(endpoint=endpoint)
         for alias, endpoint in endpoint_aliases.items()

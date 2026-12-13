@@ -3,7 +3,7 @@ from faststream.specification.asyncapi.utils import resolve_payloads
 from faststream.specification.schema import Message, Operation, SubscriberSpec
 from faststream.zmq.broker.config import ZMQBrokerConfig
 from faststream.zmq.config import Destination, message_topic
-from faststream.zmq.specification import describe_route
+from faststream.zmq.specification import channel_label, describe_route
 from faststream.zmq.subscriber.config import ZMQSubscriberSpecificationConfig
 
 
@@ -22,13 +22,10 @@ class ZMQSubscriberSpecification(
 
     @property
     def channel_labels(self) -> list[str]:
-        return [str(self.destination)]
+        return [channel_label(self.destination)]
 
     def get_schema(self) -> dict[str, SubscriberSpec]:
-        self._outer_config.configure_endpoint(
-            self.config.endpoint, role="subscriber", prefix=self._outer_config.prefix
-        )
-        route = self._outer_config.route(self.destination)
+        route = self._outer_config.schema_route(self.config.endpoint, role="subscriber")
         return {
             self.name: SubscriberSpec(
                 address=self.topic,

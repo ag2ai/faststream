@@ -4,7 +4,7 @@ from faststream.specification.schema import Message, Operation, PublisherSpec
 from faststream.zmq.broker.config import ZMQBrokerConfig
 from faststream.zmq.config import Destination, message_topic
 from faststream.zmq.publisher.config import ZMQPublisherSpecificationConfig
-from faststream.zmq.specification import describe_route
+from faststream.zmq.specification import channel_label, describe_route
 
 
 class ZMQPublisherSpecification(
@@ -22,13 +22,10 @@ class ZMQPublisherSpecification(
 
     @property
     def name(self) -> str:
-        return self.config.title_ or f"{self.destination}:Publisher"
+        return self.config.title_ or f"{channel_label(self.destination)}:Publisher"
 
     def get_schema(self) -> dict[str, PublisherSpec]:
-        self._outer_config.configure_endpoint(
-            self.config.endpoint, role="publisher", prefix=self._outer_config.prefix
-        )
-        route = self._outer_config.route(self.destination)
+        route = self._outer_config.schema_route(self.config.endpoint, role="publisher")
         return {
             self.name: PublisherSpec(
                 address=self.topic,

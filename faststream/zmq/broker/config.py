@@ -1,8 +1,11 @@
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from faststream._internal.configs import (
     BrokerConfig,
+    ConfigComposition,
     UnderlyingDriverAnnotation,
     UnderlyingDriverAnnotations,
 )
@@ -16,6 +19,8 @@ from faststream.zmq.config import (
 )
 
 if TYPE_CHECKING:
+    from faststream._internal.parser import CodecProto
+    from faststream._internal.types import CustomCallable
     from faststream.zmq.runtime import ZMQConnection
 
 
@@ -56,17 +61,78 @@ class ZMQBrokerConfig(BrokerConfig):
     _patterns: dict[str, ZMQPattern] = field(default_factory=dict, repr=False)
     _binds: dict[tuple[str, str], bool] = field(default_factory=dict, repr=False)
 
+    _defaults: dict[tuple[str, str], bool] = field(default_factory=dict, repr=False)
+
+    _aliases: dict[str, TransportConfig] = field(init=False, repr=False)
+    _addresses: dict[str, set[str]] = field(default_factory=dict, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self._aliases = self.routes.copy()
+        self.reset_routes()
+
+    def reset_routes(self) -> None:
+        self.routes = self._aliases.copy()
+        self._patterns.clear()
+        self._binds.clear()
+        self._defaults.clear()
+        self._addresses.clear()
+        for address, route in self.routes.items():
+            self._addresses.setdefault(route.endpoint, set()).add(address)
+
+    @contextmanager
+    def registering_routes(
+        self, *, temporary: bool = False
+    ) -> Generator[None, None, None]:
+        connection = self.connection
+        connection._check_open()
+        routes = self.routes.copy()
+        patterns = self._patterns.copy()
+        binds = self._binds.copy()
+        defaults = self._defaults.copy()
+        addresses = {key: value.copy() for key, value in self._addresses.items()}
+        native_routes = connection.routes.copy()
+        native_addresses = {
+            key: value.copy() for key, value in connection._addresses.items()
+        }
+        restore = True
+        try:
+            yield
+            restore = temporary
+        finally:
+            if restore:
+                self.routes = routes
+                self._patterns = patterns
+                self._binds = binds
+                self._defaults = defaults
+                self._addresses = addresses
+                connection.routes = native_routes
+                connection._addresses = native_addresses
+
+    @property
+    def outbound_codec(self) -> "CodecProto | None":
+        return self.broker_codec
+
+    def set_bind_default(self, endpoint: str, role: str, bind: bool | None) -> None:
+        if bind is not None:
+            if self._connection is not None:
+                self._connection._check_open()
+            key = endpoint, role
+            if self._defaults.setdefault(key, bind) != bind:
+                msg = f"Conflicting ZeroMQ {role} bind defaults for {endpoint!r}"
+                raise SetupError(msg)
+
     def configure_endpoint(
         self, options: EndpointOptions, *, role: str, prefix: str = ""
     ) -> Destination:
+        if self._connection is not None:
+            self._connection._check_open()
         current = self.route(options.address)
         endpoint = current.endpoint
         pattern = options.pattern
+        if self._connection is not None:
+            self._connection._check_pattern(endpoint, pattern)
         previous = self._patterns.get(endpoint)
-        if previous == pattern and (
-            options.bind is None or self._binds.get((endpoint, role)) == options.bind
-        ):
-            return options.destination(prefix)
         if previous is not None and previous != pattern:
             msg = f"Conflicting ZeroMQ patterns for {endpoint!r}"
             raise SetupError(msg)
@@ -78,31 +144,61 @@ class ZMQBrokerConfig(BrokerConfig):
             msg = f"Conflicting ZeroMQ {role} bind settings for {endpoint!r}"
             raise SetupError(msg)
 
-        pub_sub = pattern == ZMQPattern.PUB_SUB
-        updated = TransportConfig(
-            endpoint=endpoint,
-            pattern=pattern,
-            subscriber_bind=(
-                options.bind
-                if role == "subscriber" and options.bind is not None
-                else self._binds.get((endpoint, "subscriber"), not pub_sub)
-            ),
-            publisher_bind=(
-                options.bind
-                if role == "publisher" and options.bind is not None
-                else self._binds.get((endpoint, "publisher"), pub_sub)
-            ),
-        )
+        updated = self._transport(endpoint, options, role)
         if updated != current:
             if self._connection is not None:
                 self._connection.configure_endpoint(updated)
-            for address, route in self.routes.items():
-                if route.endpoint == endpoint:
-                    self.routes[address] = updated
+            for address in self._addresses[endpoint]:
+                self.routes[address] = updated
         self._patterns[endpoint] = pattern
         if options.bind is not None:
             self._binds[key] = options.bind
         return options.destination(prefix)
+
+    def schema_address(self, address: str) -> str:
+        if "://" in address:
+            return address
+        if address not in self._aliases:
+            msg = f"Unknown ZeroMQ endpoint alias {address!r}. Configure endpoint_aliases first."
+            raise SetupError(msg)
+        return self._aliases[address].endpoint
+
+    def schema_route(self, options: EndpointOptions, *, role: str) -> TransportConfig:
+        return self._transport(self.schema_address(options.address), options, role)
+
+    def _transport(
+        self, endpoint: str, options: EndpointOptions, role: str
+    ) -> TransportConfig:
+        pub_sub = options.pattern == ZMQPattern.PUB_SUB
+
+        def bind_for(side: str, default: bool) -> bool:
+            if role == side and options.bind is not None:
+                return options.bind
+            key = endpoint, side
+            return self._binds.get(key, self._defaults.get(key, default))
+
+        return TransportConfig(
+            endpoint=endpoint,
+            pattern=options.pattern,
+            subscriber_bind=bind_for("subscriber", not pub_sub),
+            publisher_bind=bind_for("publisher", pub_sub),
+        )
+
+    def request_route(self, destination: Destination) -> TransportConfig:
+        if self._connection is not None:
+            self._connection._check_open()
+        address = address_of(destination)
+        if (
+            "://" in address
+            and address not in self.routes
+            and address not in self._addresses
+        ):
+            return TransportConfig(endpoint=address, pattern=ZMQPattern.REQ_REP)
+        self.configure_endpoint(
+            EndpointOptions(address=address, pattern=ZMQPattern.REQ_REP),
+            role="publisher",
+        )
+        return self.routes[address]
 
     def route(self, destination: Destination) -> TransportConfig:
         address = address_of(destination)
@@ -111,12 +207,16 @@ class ZMQBrokerConfig(BrokerConfig):
         if "://" not in address:
             msg = f"Unknown ZeroMQ endpoint alias {address!r}. Configure endpoint_aliases first."
             raise SetupError(msg)
-        route = next(
-            (r for r in self.routes.values() if r.endpoint == address), None
-        ) or TransportConfig(endpoint=address)
+        aliases = self._addresses.get(address)
+        route = (
+            self.routes[next(iter(aliases))]
+            if aliases
+            else TransportConfig(endpoint=address)
+        )
         if self._connection is not None:
             self._connection.add_route(address, route)
         self.routes[address] = route
+        self._addresses.setdefault(route.endpoint, set()).add(address)
         return route
 
     @property
@@ -125,3 +225,50 @@ class ZMQBrokerConfig(BrokerConfig):
             msg = "ZeroMQ broker is not connected. Call connect() first."
             raise IncorrectState(msg)
         return self._connection
+
+
+class EndpointConfig:
+    __slots__ = ("_config", "_local_decoding")
+
+    def __init__(
+        self, config: ConfigComposition[ZMQBrokerConfig], *, local_decoding: bool = False
+    ) -> None:
+        self._config = config
+        self._local_decoding = local_decoding
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._config, name)
+
+    @property
+    def broker_parser(self) -> "CustomCallable | None":
+        return next(
+            (c.broker_parser for c in _scopes(self._config) if c.broker_parser), None
+        )
+
+    @property
+    def broker_decoder(self) -> "CustomCallable | None":
+        return None if self._local_decoding else self._decoding_scope().broker_decoder
+
+    @property
+    def broker_codec(self) -> "CodecProto | None":
+        return None if self._local_decoding else self._decoding_scope().broker_codec
+
+    @property
+    def outbound_codec(self) -> "CodecProto | None":
+        return next(
+            (c.broker_codec for c in _scopes(self._config) if c.broker_codec), None
+        )
+
+    def _decoding_scope(self) -> BrokerConfig:
+        for config in _scopes(self._config):
+            if config.broker_codec or config.broker_decoder:
+                return config
+        return self._config.broker_config
+
+
+def _scopes(config: ConfigComposition[ZMQBrokerConfig]) -> Iterator[BrokerConfig]:
+    for item in reversed(config.configs):
+        if isinstance(item, ConfigComposition):
+            yield from _scopes(item)
+        else:
+            yield item
