@@ -1,7 +1,7 @@
 from collections.abc import Callable, Mapping
 from copy import copy
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias
 from unittest.mock import MagicMock
 
 from faststream._internal.constants import EMPTY
@@ -166,6 +166,45 @@ class CallAssertions:
         return self._recorder
 
 
+class BrokerCallAssertions(CallAssertions):
+    """Build Call expectations with a broker's own fields and message reader."""
+
+    __slots__ = ()
+
+    _read_field: ClassVar[FieldReader]
+
+    def _expected_call(
+        self,
+        body: Any = EMPTY,
+        /,
+        *,
+        headers: Any = EMPTY,
+        correlation_id: Any = EMPTY,
+        reply_to: Any = EMPTY,
+        content_type: Any = EMPTY,
+        path: Any = EMPTY,
+        context: Mapping[str, Any] = EMPTY,
+        **broker_fields: Any,
+    ) -> "ExpectedCall":
+        return ExpectedCall(
+            body=body,
+            headers=headers,
+            correlation_id=correlation_id,
+            reply_to=reply_to,
+            content_type=content_type,
+            path=path,
+            context=context,
+            broker_fields=BrokerFields(
+                {
+                    name: value
+                    for name, value in broker_fields.items()
+                    if value is not EMPTY
+                },
+                type(self)._read_field,
+            ),
+        )
+
+
 class CallRecorder:
     """Records the messages an endpoint saw under a test broker and compares them."""
 
@@ -323,6 +362,32 @@ class BrokerFields:
     # Under the names the broker's `publish()` takes; a field not asked for is absent
     values: Mapping[str, Any]
     read: FieldReader
+
+
+def field_reader(
+    broker: str,
+    record: type,
+    read: Callable[[Any, str], Any],
+) -> FieldReader:
+    """The reader of a broker's raw message: `read(raw, name)` once the message is its.
+
+    Args:
+        broker: The broker's name, for the refusal of another broker's message.
+        record: The client's message class; a raw message of another class is refused.
+        read: Takes the field off the raw message, under the name `publish()` gives it.
+    """
+
+    def read_field(name: str, message: "StreamMessage[Any]") -> Any:
+        raw = message.raw_message
+        if not isinstance(raw, record):
+            msg = (
+                f"`{name}` is a {broker} field, and this "
+                f"`{type(message).__name__}` did not come from {broker}."
+            )
+            raise SetupError(msg)
+        return read(raw, name)
+
+    return read_field
 
 
 @dataclass(slots=True)

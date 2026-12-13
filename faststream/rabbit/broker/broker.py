@@ -22,6 +22,7 @@ from faststream._internal.di import FastDependsConfig
 from faststream._internal.types import IdGenerator
 from faststream.message import gen_cor_id
 from faststream.middlewares import AckPolicy
+from faststream.rabbit.address import publish_routing_key
 from faststream.rabbit.configs import RabbitBrokerConfig
 from faststream.rabbit.helpers.channel_manager import ChannelManagerImpl
 from faststream.rabbit.helpers.declarer import RabbitDeclarerImpl
@@ -386,7 +387,7 @@ class RabbitBroker(
         """
         cmd = RabbitPublishCommand(
             message,
-            routing_key=routing_key or RabbitQueue.validate(queue).routing(),
+            routing_key=publish_routing_key(queue, routing_key),
             exchange=RabbitExchange.validate(exchange),
             correlation_id=correlation_id or self.config.id_generator(),
             app_id=self.config.app_id,
@@ -467,7 +468,7 @@ class RabbitBroker(
         """
         cmd = RabbitPublishCommand(
             message,
-            routing_key=routing_key or RabbitQueue.validate(queue).routing(),
+            routing_key=publish_routing_key(queue, routing_key),
             exchange=RabbitExchange.validate(exchange),
             correlation_id=correlation_id or self.config.id_generator(),
             app_id=self.config.app_id,

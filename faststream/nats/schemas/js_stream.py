@@ -58,9 +58,12 @@ class JStream(NameRequired):
         mirror_direct: bool | None = None,
         allow_msg_schedules: bool | None = None,
         allow_atomic: bool | None = None,
+        allow_msg_counter: bool | None = None,
         declare: bool = True,
+        allow_msg_ttl: bool | None = None,
+        subject_delete_marker_ttl: float | None = None,  # in seconds
     ) -> None:
-        """Initialized JSrream.
+        """Initialized JS stream.
 
         Args:
             name:
@@ -134,8 +137,15 @@ class JStream(NameRequired):
                 Should allow message schedules.
             allow_atomic:
                 Should allow atomic batch publish. Requires NATS server 2.12 or later.
+            allow_msg_counter:
+                Should make the stream a distributed counter. The stream then accepts
+                only counter increments. Requires NATS server 2.12 or later.
             declare:
                 Whether to create stream automatically or just connect to it.
+            allow_msg_ttl:
+                Should allow per-message TTL via Nats-TTL header.
+            subject_delete_marker_ttl:
+                Enables server-side delete markers for TTL/purge events, observable by watchers.
         """
         super().__init__(name)
 
@@ -170,7 +180,10 @@ class JStream(NameRequired):
             mirror_direct=mirror_direct,
             allow_msg_schedules=allow_msg_schedules,
             allow_atomic=allow_atomic,
+            allow_msg_counter=allow_msg_counter,
             subjects=[],  # use subjects from builder in declaration
+            allow_msg_ttl=allow_msg_ttl,
+            subject_delete_marker_ttl=subject_delete_marker_ttl,
         )
 
 

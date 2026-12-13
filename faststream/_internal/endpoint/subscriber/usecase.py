@@ -24,9 +24,11 @@ from faststream._internal.endpoint.usecase import Endpoint
 from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.parser import BatchCodecProto
 from faststream._internal.types import (
-    AsyncCallable,
+    Decoder,
     MsgType,
     P_HandlerParams,
+    Parser,
+    StreamMsgType,
     T_HandlerReturn,
 )
 from faststream._internal.utils.functions import to_async
@@ -61,7 +63,6 @@ if TYPE_CHECKING:
         CustomCallable,
         Filter,
     )
-    from faststream.message import StreamMessage
     from faststream.middlewares import BaseMiddleware
     from faststream.response import Response
     from faststream.specification.schema import SubscriberSpec
@@ -76,7 +77,7 @@ class _CallOptions(NamedTuple):
     codec: Optional["CodecProto"] = None
 
 
-class SubscriberUsecase(Endpoint, Generic[MsgType]):
+class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
     """A class representing an asynchronous handler."""
 
     __slots__ = (
@@ -101,9 +102,9 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
 
     def __init__(
         self,
-        config: "SubscriberUsecaseConfig",
+        config: "SubscriberUsecaseConfig[MsgType, StreamMsgType]",
         specification: "SubscriberSpecification",
-        calls: "CallsCollection[MsgType]",
+        calls: "CallsCollection[MsgType, StreamMsgType]",
     ) -> None:
         """Initialize a new instance of the class."""
         super().__init__(config._outer_config)
@@ -175,11 +176,15 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
             extra=self.get_log_context(None),
         )
 
+    @property
+    def _uses_batch_decoder(self) -> bool:
+        return getattr(self._decoder, "__name__", "") == "decode_batch"
+
     def _get_parser_and_decoder(
         self,
         item_parser: Optional["CustomCallable"] = None,
         item_decoder: Optional["CustomCallable"] = None,
-    ) -> tuple[AsyncCallable, AsyncCallable]:
+    ) -> tuple[Parser[MsgType, StreamMsgType], Decoder[StreamMsgType]]:
         """Method to resolve parsers with priority.
 
         First priority
@@ -201,7 +206,9 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
         if parser := (
             item_parser or self._call_options.parser or self._outer_config.broker_parser
         ):
-            async_parser: AsyncCallable = ParserComposition(parser, self._parser)
+            async_parser: Parser[MsgType, StreamMsgType] = ParserComposition(
+                parser, self._parser
+            )
         else:
             async_parser = self._parser
 
@@ -218,12 +225,10 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
             msg = "Cannot use both 'codec' and 'decoder' — 'codec' replaces 'decoder'."
             raise ValueError(msg)
 
-        is_batch = getattr(self._decoder, "__name__", "") == "decode_batch"
-
         if codec:
-            if is_batch:
+            if self._uses_batch_decoder:
                 if isinstance(codec, BatchCodecProto):
-                    async_decoder: AsyncCallable = codec.decode_batch
+                    async_decoder: Decoder[StreamMsgType] = codec.decode_batch
                 else:
                     msg = (
                         "Batch subscriber requires a codec implementing BatchCodecProto."
@@ -240,6 +245,10 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
 
     def _build_fastdepends_model(self) -> None:
         fd_config = self._outer_config.fd_config
+        default_decoder = self._decoder
+        if fd_config.wrap_batch_decoder is not None and self._uses_batch_decoder:
+            default_decoder = fd_config.wrap_batch_decoder(default_decoder)
+
         # nothing is injected without FastDepends, and FastAPI builds its own model
         driver_annotations = (
             self._outer_config.resolved_underlying_driver_annotations
@@ -252,9 +261,11 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
                 call.item_parser, call.item_decoder
             )
 
+            uses_default_decoder = async_decoder is self._decoder
             call._setup(
                 parser=async_parser,
-                decoder=async_decoder,
+                decoder=default_decoder if uses_default_decoder else async_decoder,
+                uses_default_decoder=uses_default_decoder,
                 config=fd_config,
                 broker_dependencies=self._outer_config.broker_dependencies,
                 _call_decorators=self._call_decorators,
@@ -359,7 +370,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
     ]:
         total_deps = (*self._call_options.dependencies, *dependencies)
         async_filter = cast(
-            "AsyncFilter[StreamMessage[MsgType]]",
+            "AsyncFilter[StreamMsgType]",
             to_async(filter),
         )
 
@@ -370,7 +381,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
             handler._subscribers.append(self)
 
             self.calls.add_call(
-                HandlerItem[MsgType](
+                HandlerItem[MsgType, StreamMsgType](
                     handler=handler,
                     filter=async_filter,
                     item_parser=parser,
@@ -522,7 +533,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
 
     def __get_response_publisher(
         self,
-        message: "StreamMessage[MsgType]",
+        message: StreamMsgType,
     ) -> Iterable["PublisherProto"]:
         if not message.reply_to or self._no_reply:
             return ()
@@ -532,16 +543,16 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
     @abstractmethod
     def _make_response_publisher(
         self,
-        message: "StreamMessage[MsgType]",
+        message: StreamMsgType,
     ) -> Iterable["PublisherProto"]:
         raise NotImplementedError
 
     @abstractmethod
-    async def get_one(self, *, timeout: float = 5) -> Optional["StreamMessage[MsgType]"]:
+    async def get_one(self, *, timeout: float = 5) -> StreamMsgType | None:
         raise NotImplementedError
 
     @abstractmethod
-    def __aiter__(self) -> AsyncIterator["StreamMessage[MsgType]"]:
+    def __aiter__(self) -> AsyncIterator[StreamMsgType]:
         # NOTE: not `async def` on purpose. Implementations are async generators,
         # so calling `__aiter__()` returns the iterator itself, not a coroutine.
         # Declaring it `async` here would type it as `Coroutine[..., AsyncIterator]`,
@@ -550,7 +561,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType]):
 
     def get_log_context(  # ruff: ignore[no-self-use]
         self,
-        message: Optional["StreamMessage[MsgType]"],
+        message: StreamMsgType | None,
     ) -> dict[str, str]:
         """Generate log context."""
         return {

@@ -1,3 +1,5 @@
+from json import JSONDecodeError
+
 import pytest
 from dirty_equals import IsUUID
 
@@ -28,7 +30,12 @@ class TestCustomParser(KafkaTestcaseConfig, CustomParserTestcase):
     pass
 
 
-def make_message(headers: list[tuple[str, bytes | None]]) -> ConsumerRecord[None, bytes]:
+def make_message(
+    headers: list[tuple[str, bytes | None]],
+    *,
+    value: bytes | None = b'{"value": 1}',
+    serialized_value_size: int | None = None,
+) -> ConsumerRecord[None, bytes | None]:
     return ConsumerRecord(
         topic="test-topic",
         partition=0,
@@ -36,12 +43,51 @@ def make_message(headers: list[tuple[str, bytes | None]]) -> ConsumerRecord[None
         timestamp=0,
         timestamp_type=0,
         key=None,
-        value=b'{"value": 1}',
+        value=value,
         checksum=None,
         serialized_key_size=0,
-        serialized_value_size=12,
+        serialized_value_size=(
+            serialized_value_size
+            if serialized_value_size is not None
+            else (-1 if value is None else len(value))
+        ),
         headers=headers,
     )
+
+
+@pytest.mark.kafka()
+@pytest.mark.asyncio()
+class TestParseTombstones:
+    @pytest.mark.parametrize(
+        ("wire_value", "decoded_value", "tombstone"),
+        (
+            pytest.param(None, b"", True, id="null-deserialized-to-bytes"),
+            pytest.param(b"null", None, False, id="payload-deserialized-to-none"),
+        ),
+    )
+    async def test_uses_the_wire_value_to_detect_tombstones(
+        self,
+        wire_value: bytes | None,
+        decoded_value: bytes | None,
+        tombstone: bool,
+    ) -> None:
+        parser = AioKafkaParser(msg_class=KafkaMessage, regex=None)
+        # A deserializer can change the value, but not its original wire size.
+        record = make_message(
+            [],
+            value=decoded_value,
+            serialized_value_size=-1 if wire_value is None else len(wire_value),
+        )
+        message = await parser.parse_message(record)
+
+        assert isinstance(message, KafkaMessage)
+        assert (message.body, message.tombstone) == (decoded_value or b"", tombstone)
+
+    async def test_empty_json_payload_is_not_decoded_as_a_tombstone(self) -> None:
+        parser = AioKafkaParser(msg_class=KafkaMessage, regex=None)
+        empty = make_message([("content-type", b"application/json")], value=b"")
+        with pytest.raises(JSONDecodeError):
+            await parser.decode_message(await parser.parse_message(empty))
 
 
 @pytest.mark.kafka()

@@ -19,6 +19,7 @@ class NatsResponse(Response):
         correlation_id: str | None = None,
         stream: str | None = None,
         schedule: Optional["Schedule"] = None,
+        msg_ttl: float | None = None,
     ) -> None:
         super().__init__(
             body=body,
@@ -27,6 +28,7 @@ class NatsResponse(Response):
         )
         self.stream = stream
         self.schedule = schedule
+        self.msg_ttl = msg_ttl
 
     @override
     def as_publish_command(self) -> "NatsPublishCommand":
@@ -39,6 +41,7 @@ class NatsResponse(Response):
             subject="",
             stream=self.stream,
             schedule=self.schedule,
+            msg_ttl=self.msg_ttl,
         )
 
 
@@ -56,6 +59,7 @@ class NatsPublishCommand(BatchPublishCommand):
         schedule: Optional["Schedule"] = None,
         batch_id: str | None = None,
         _publish_type: PublishType,
+        msg_ttl: float | None = None,
     ) -> None:
         super().__init__(
             message,
@@ -71,6 +75,7 @@ class NatsPublishCommand(BatchPublishCommand):
         self.timeout = timeout
         self.schedule = schedule
         self.batch_id = batch_id
+        self.msg_ttl = msg_ttl
 
     def headers_to_publish(self, *, js: bool = False) -> dict[str, str]:
         headers = {}
@@ -116,9 +121,33 @@ class NatsPublishCommand(BatchPublishCommand):
             body.append(f"stream={self.stream}")
         if self.reply_to:
             body.append(f"reply_to='{self.reply_to}'")
+        if self.msg_ttl:
+            body.append(f"msg_ttl='{self.msg_ttl}'")
         body.extend((
             f"headers={self.headers}",
             f"correlation_id='{self.correlation_id}'",
             f"publish_type={self.publish_type}",
         ))
         return f"{self.__class__.__name__}({', '.join(body)})"
+
+
+class NatsPublishIncrementCommand(NatsPublishCommand):
+    """A command that adds a value to a distributed counter."""
+
+    def __init__(
+        self,
+        value: int,
+        *,
+        subject: str,
+        timeout: float = 0.5,
+    ) -> None:
+        # A counter stream rejects a message that has a body
+        super().__init__(
+            b"",
+            subject=subject,
+            headers={"Nats-Incr": f"{value:+d}"},
+            timeout=timeout,
+            _publish_type=PublishType.PUBLISH,
+        )
+
+        self.value = value

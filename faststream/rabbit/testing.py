@@ -352,21 +352,22 @@ def _is_handler_matches(
 ) -> bool:
     headers = headers or {}
     exchange = RabbitExchange.validate(exchange)
+    handler_exchange = handler.exchange
 
-    if handler.exchange.name != exchange.name:
+    if handler_exchange.name != exchange.name:
         return False
 
-    if handler.exchange.type == ExchangeType.DIRECT:
+    if handler_exchange.type == ExchangeType.DIRECT:
         return handler.routing() == routing_key
 
-    if handler.exchange.type == ExchangeType.FANOUT:
+    if handler_exchange.type == ExchangeType.FANOUT:
         return True
 
-    if handler.exchange.type == ExchangeType.TOPIC:
+    if handler_exchange.type == ExchangeType.TOPIC:
         return apply_pattern(handler.routing(), routing_key)
 
-    if handler.exchange.type == ExchangeType.HEADERS:
-        queue_headers = (handler.queue.bind_arguments or {}).copy()
+    if handler_exchange.type == ExchangeType.HEADERS:
+        queue_headers = (handler.declared_queue.bind_arguments or {}).copy()
 
         if not queue_headers:
             return True

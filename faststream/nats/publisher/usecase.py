@@ -1,10 +1,12 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.publisher import PublisherUsecase
+from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 from faststream._internal.utils.path import Address
+from faststream.nats.call_wrapper import NatsCallAssertions, NatsHandlerCallWrapper
 from faststream.nats.response import NatsPublishCommand
 from faststream.nats.schemas.js_stream import NATS_ADDRESS_SYNTAX
 from faststream.response.publish_type import PublishType
@@ -22,7 +24,7 @@ if TYPE_CHECKING:
     from .config import NatsPublisherConfig
 
 
-class LogicPublisher(PublisherUsecase):
+class LogicPublisher(NatsCallAssertions, PublisherUsecase):
     """A class to represent a NATS publisher."""
 
     __slots__ = (
@@ -34,6 +36,7 @@ class LogicPublisher(PublisherUsecase):
     )
 
     _outer_config: "NatsBrokerConfig"
+    _call_wrapper_class = NatsHandlerCallWrapper
 
     def __init__(
         self,
@@ -48,6 +51,18 @@ class LogicPublisher(PublisherUsecase):
         self.timeout = config.timeout or 0.5
         self.headers = config.headers or {}
         self.reply_to = config.reply_to
+        self.msg_ttl = config.msg_ttl
+
+    @override
+    def __call__(
+        self,
+        func: Callable[P_HandlerParams, T_HandlerReturn],
+    ) -> "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]":
+        # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
+        return cast(
+            "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
+            super().__call__(func),
+        )
 
     @property
     def subject(self) -> "Address":
@@ -66,6 +81,7 @@ class LogicPublisher(PublisherUsecase):
         correlation_id: str | None = None,
         stream: None = None,
         timeout: float | None = None,
+        msg_ttl: float | None = None,
     ) -> None: ...
 
     @overload
@@ -78,6 +94,7 @@ class LogicPublisher(PublisherUsecase):
         correlation_id: str | None = None,
         stream: str | None = None,
         timeout: float | None = None,
+        msg_ttl: float | None = None,
     ) -> "PubAck": ...
 
     @override
@@ -90,6 +107,7 @@ class LogicPublisher(PublisherUsecase):
         correlation_id: str | None = None,
         stream: str | None = None,
         timeout: float | None = None,
+        msg_ttl: float | None = None,
     ) -> Optional["PubAck"]:
         """Publish message directly.
 
@@ -112,6 +130,9 @@ class LogicPublisher(PublisherUsecase):
                 Can be omitted without any effect if you doesn't want PubAck frame.
             timeout:
                 Timeout to send message to NATS.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `None` if you publishes a regular message.
@@ -126,6 +147,7 @@ class LogicPublisher(PublisherUsecase):
             stream=stream or getattr(self.stream, "name", None),
             timeout=timeout or self.timeout,
             _publish_type=PublishType.PUBLISH,
+            msg_ttl=msg_ttl or self.msg_ttl,
         )
 
         response: PubAck | None
@@ -185,6 +207,7 @@ class LogicPublisher(PublisherUsecase):
         correlation_id: str | None = None,
         stream: str | None = None,
         timeout: float = 0.5,
+        msg_ttl: float | None = None,
     ) -> "NatsMessage":
         """Make a synchronous request to outer subscriber.
 
@@ -207,6 +230,9 @@ class LogicPublisher(PublisherUsecase):
                 This allows to make RPC calls over JetStream subjects.
             timeout:
                 Timeout to send message to NATS.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `faststream.nats.message.NatsMessage` object as an outer subscriber response.
@@ -219,6 +245,7 @@ class LogicPublisher(PublisherUsecase):
             correlation_id=correlation_id or self._outer_config.id_generator(),
             stream=stream or getattr(self.stream, "name", None),
             _publish_type=PublishType.REQUEST,
+            msg_ttl=msg_ttl or self.msg_ttl,
         )
 
         if cmd.stream:

@@ -1,6 +1,5 @@
-import re
 import uuid
-from collections.abc import AsyncGenerator, Generator, Iterable, Iterator, Sequence
+from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass
@@ -29,7 +28,7 @@ from faststream._internal.testing.broker import (
 )
 from faststream.exceptions import SetupError, SubscriberNotFound
 from faststream.redis.broker.broker import RedisBroker
-from faststream.redis.configs.state import RedisClusterConnectionState
+from faststream.redis.configs.state import ConnectionState, RedisClusterConnectionState
 from faststream.redis.message import (
     BatchListMessage,
     BatchStreamMessage,
@@ -63,7 +62,7 @@ __all__ = (
 
 @dataclass(kw_only=True)
 class Entry:
-    handler: "LogicSubscriber"
+    handler: "LogicSubscriber[Any, Any]"
     msg: Any
 
 
@@ -82,7 +81,7 @@ class PEL:
     def _put(
         self,
         msg: Any,
-        handler: "LogicSubscriber",
+        handler: "LogicSubscriber[Any, Any]",
         correlation_id: PELKey,
     ) -> None:
         self.entries.update({correlation_id: Entry(msg=msg, handler=handler)})
@@ -176,20 +175,21 @@ class TestRedisBroker(
         self,
         broker: RedisBroker,
         publisher: "LogicPublisher",
-    ) -> tuple["LogicSubscriber", bool]:
-        sub: LogicSubscriber | None = None
+    ) -> tuple["LogicSubscriber[Any, Any]", bool]:
+        sub: LogicSubscriber[Any, Any] | None = None
 
         named_property = publisher.subscriber_property(name_only=True)
-        visitors = (ChannelVisitor(), ListVisitor(), StreamVisitor())
+        connection = broker.config.broker_config.connection
 
-        for handler in (
-            s for b in self.brokers for s in b.subscribers
-        ):  # pragma: no branch
-            handler = cast("LogicSubscriber", handler)
-            for visitor in visitors:
-                if visitor.visit(**named_property, sub=handler):
-                    sub = handler
-                    break
+        for b in self.brokers:  # pragma: no branch
+            subscribers_connection = b.config.broker_config.connection
+            visitors = _create_visitors(connection, subscribers_connection)
+            for handler in b.subscribers:
+                handler = cast("LogicSubscriber[Any, Any]", handler)
+                for visitor in visitors:
+                    if visitor.visit(**named_property, sub=handler):
+                        sub = handler
+                        break
 
         if sub is None:
             is_real = False
@@ -254,10 +254,6 @@ class FakeProducer(RedisFastProducer):
         self.codec = broker.config.broker_codec or DefaultCodec()
         self.pel = pel or PEL()
 
-    @property
-    def subscribers(self) -> "Iterable[LogicSubscriber]":
-        return (cast("LogicSubscriber", s) for b in self.brokers for s in b.subscribers)
-
     @override
     def _build_child(self, **kwargs: Any) -> "FakeProducer":
         return FakeProducer(
@@ -278,11 +274,9 @@ class FakeProducer(RedisFastProducer):
             codec=self.codec,
         )
         destination = _make_destination_kwargs(cmd)
-        visitors = (ChannelVisitor(), ListVisitor(), StreamVisitor())
         session_id = uuid.uuid4()
         for visitor, visited_ch, handler in self._find_handlers(
             destination=destination,
-            visitors=visitors,
             cmd=cmd,
             session_id=session_id,
         ):
@@ -308,12 +302,10 @@ class FakeProducer(RedisFastProducer):
         )
 
         destination = _make_destination_kwargs(cmd)
-        visitors = (ChannelVisitor(), ListVisitor(), StreamVisitor())
         session_id = uuid.uuid4()
 
         for visitor, visited_ch, handler in self._find_handlers(
             destination=destination,
-            visitors=visitors,
             cmd=cmd,
             session_id=session_id,
         ):
@@ -345,11 +337,10 @@ class FakeProducer(RedisFastProducer):
 
         for visitor, visited_ch, handler in self._find_handlers(
             {"list": cmd.destination},
-            (ListVisitor(),),
             cmd=cmd,
             session_id=session_id,
         ):
-            casted_handler = cast("_ListHandlerMixin", handler)
+            casted_handler = cast("_ListHandlerMixin[Any, Any]", handler)
 
             messages = [data_to_send] if casted_handler.list_sub.batch else data_to_send
             for body in messages:
@@ -366,7 +357,7 @@ class FakeProducer(RedisFastProducer):
     async def _execute_handler(
         self,
         msg: Any,
-        handler: "LogicSubscriber",
+        handler: "LogicSubscriber[Any, Any]",
         session_id: uuid.UUID,
     ) -> "PubSubMessage":
         result = await handler.process_message(msg)
@@ -388,31 +379,35 @@ class FakeProducer(RedisFastProducer):
     def _find_handlers(
         self,
         destination: "_DestinationKwargs",
-        visitors: "Sequence[Visitor]",
         cmd: "RedisPublishCommand",
         session_id: uuid.UUID,
-    ) -> "Iterator[tuple[Visitor, str, LogicSubscriber]]":
+    ) -> "Iterator[tuple[Visitor, str, LogicSubscriber[Any, Any]]]":
         published_groups: set[tuple[str, str]] = set()
+        connection = self.broker.config.broker_config.connection
 
-        for handler in self.subscribers:  # pragma: no branch
-            for visitor in visitors:
-                visited_ch = visitor.visit(**destination, sub=handler)
-                if visited_ch is None:
-                    continue
-                if not self._return_handlers(
-                    handler=handler,
-                    visited_ch=visited_ch,
-                    published_groups=published_groups,
-                    cmd=cmd,
-                    session_id=session_id,
-                ):
+        for b in self.brokers:  # pragma: no branch
+            subscribers_connection = b.config.broker_config.connection
+            visitors = _create_visitors(connection, subscribers_connection)
+            for handler in b.subscribers:
+                handler = cast("LogicSubscriber[Any, Any]", handler)
+                for visitor in visitors:
+                    visited_ch = visitor.visit(**destination, sub=handler)
+                    if visited_ch is None:
+                        continue
+                    if not self._return_handlers(
+                        handler=handler,
+                        visited_ch=visited_ch,
+                        published_groups=published_groups,
+                        cmd=cmd,
+                        session_id=session_id,
+                    ):
+                        break
+                    yield visitor, visited_ch, handler
                     break
-                yield visitor, visited_ch, handler
-                break
 
     def _return_handlers(
         self,
-        handler: "LogicSubscriber",
+        handler: "LogicSubscriber[Any, Any]",
         visited_ch: str,
         published_groups: set[tuple[str, str]],
         cmd: "RedisPublishCommand",
@@ -435,7 +430,7 @@ class FakeProducer(RedisFastProducer):
 
     def _check_pel(
         self,
-        handler: "LogicSubscriber",
+        handler: "LogicSubscriber[Any, Any]",
         cmd: "RedisPublishCommand",
         session_id: uuid.UUID,
     ) -> Optional["Entry"]:
@@ -449,7 +444,7 @@ class FakeProducer(RedisFastProducer):
 
     def _put_pel(
         self,
-        handler: "LogicSubscriber",
+        handler: "LogicSubscriber[Any, Any]",
         msg: Any,
         cmd: "RedisPublishCommand",
         session_id: uuid.UUID,
@@ -468,7 +463,7 @@ class FakeProducer(RedisFastProducer):
     def _remove_pel(
         self,
         result: "Response",
-        handler: "LogicSubscriber",
+        handler: "LogicSubscriber[Any, Any]",
         session_id: uuid.UUID,
     ) -> None:
         if result.correlation_id and not _handler_no_ack(handler):
@@ -508,18 +503,33 @@ class Visitor(Protocol):
         channel: str | None,
         list: str | None,
         stream: str | None,
-        sub: "LogicSubscriber",
+        sub: "LogicSubscriber[Any, Any]",
     ) -> str | None: ...
 
-    def get_message(self, channel: str, body: Any, sub: "LogicSubscriber") -> Any: ...
+    def get_message(
+        self, channel: str, body: Any, sub: "LogicSubscriber[Any, Any]"
+    ) -> Any: ...
 
 
 class ChannelVisitor(Visitor):
+    def __init__(
+        self,
+        *,
+        channel_encoding: str = "utf-8",
+        pattern_encoding: str = "utf-8",
+        channel_encoding_errors: str = "strict",
+        pattern_encoding_errors: str = "strict",
+    ) -> None:
+        self.channel_encoding = channel_encoding
+        self.pattern_encoding = pattern_encoding
+        self.channel_encoding_errors = channel_encoding_errors
+        self.pattern_encoding_errors = pattern_encoding_errors
+
     @override
     def visit(
         self,
         *,
-        sub: "LogicSubscriber",
+        sub: "LogicSubscriber[Any, Any]",
         channel: str | None = None,
         list: str | None = None,
         stream: str | None = None,
@@ -529,19 +539,21 @@ class ChannelVisitor(Visitor):
 
         sub_channel = sub.channel
 
-        if (
-            sub_channel.pattern
-            and bool(
-                re.fullmatch(
-                    # Real Redis globs match the whole channel name, not a prefix.
-                    # Escaped wholesale and then opened back up at the wildcard,
-                    # the way `REDIS_ADDRESS_SYNTAX` does it: a Broker address may
-                    # hold a literal brace, and `{2}` left bare is a quantifier.
-                    re.escape(sub_channel.name).replace(r"\*", ".*"),
-                    channel or "",
-                ),
-            )
-        ) or channel == sub_channel.name:
+        if sub_channel.pattern:
+            # A pattern is a Redis PSUBSCRIBE glob, not a broker address
+            # template: it must not fall back to literal equality.
+            if _redis_glob_matches(
+                sub_channel.name,
+                channel,
+                self.pattern_encoding,
+                self.channel_encoding,
+                self.pattern_encoding_errors,
+                self.channel_encoding_errors,
+            ):
+                return channel
+            return None
+
+        if channel == sub_channel.name:
             return channel
 
         return None
@@ -571,7 +583,7 @@ class ListVisitor(Visitor):
     def visit(
         self,
         *,
-        sub: "LogicSubscriber",
+        sub: "LogicSubscriber[Any, Any]",
         channel: str | None = None,
         list: str | None = None,
         stream: str | None = None,
@@ -589,7 +601,7 @@ class ListVisitor(Visitor):
         self,
         channel: str,
         body: Any,
-        sub: "_ListHandlerMixin",
+        sub: "_ListHandlerMixin[Any, Any]",
     ) -> Any:
         if sub.list_sub.batch:
             return BatchListMessage(
@@ -610,7 +622,7 @@ class StreamVisitor(Visitor):
     def visit(
         self,
         *,
-        sub: "LogicSubscriber",
+        sub: "LogicSubscriber[Any, Any]",
         channel: str | None = None,
         list: str | None = None,
         stream: str | None = None,
@@ -628,7 +640,7 @@ class StreamVisitor(Visitor):
         self,
         channel: str,
         body: Any,
-        sub: "_StreamHandlerMixin",
+        sub: "_StreamHandlerMixin[Any, Any]",
     ) -> Any:
         message: BatchStreamMessage | DefaultStreamMessage
         if sub.stream_sub.batch:
@@ -655,6 +667,192 @@ class StreamVisitor(Visitor):
         return message
 
 
+def _create_visitors(
+    channel_connection: ConnectionState[Any],
+    subscribers_connection: ConnectionState[Any],
+) -> tuple[Visitor, ...]:
+    """Build the visitors shared by publishing and handler lookup.
+
+    The publisher channel is decoded with its own connection settings, while a
+    ``pattern=True`` subscriber matches with the settings of its own broker.
+    """
+    return (
+        ChannelVisitor(
+            channel_encoding=channel_connection.encoding,
+            pattern_encoding=subscribers_connection.encoding,
+            channel_encoding_errors=channel_connection.encoding_errors,
+            pattern_encoding_errors=subscribers_connection.encoding_errors,
+        ),
+        ListVisitor(),
+        StreamVisitor(),
+    )
+
+
+_REDIS_GLOB_STAR = ord("*")
+_REDIS_GLOB_QUESTION = ord("?")
+_REDIS_GLOB_OPEN_BRACKET = ord("[")
+_REDIS_GLOB_CLOSE_BRACKET = ord("]")
+_REDIS_GLOB_BACKSLASH = ord("\\")
+_REDIS_GLOB_NEGATION = ord("^")
+_REDIS_GLOB_RANGE_SEPARATOR = ord("-")
+
+
+def _signed_byte(value: int) -> int:
+    """Read a pattern byte as C's signed `char` on x86-64 and Windows."""
+    return value - 256 if value > 127 else value
+
+
+def _redis_glob_match_class(
+    pattern: bytes,
+    pattern_index: int,
+    subject_byte: int,
+) -> tuple[bool, int]:
+    """Match one character class, returning the result and its end index."""
+    pattern_end = len(pattern)
+
+    pattern_index += 1  # skip '['
+    negate = (
+        pattern_index < pattern_end and pattern[pattern_index] == _REDIS_GLOB_NEGATION
+    )
+    if negate:
+        pattern_index += 1
+
+    matched = False
+    while True:
+        if (
+            pattern_index < pattern_end
+            and pattern[pattern_index] == _REDIS_GLOB_BACKSLASH
+            and pattern_end - pattern_index >= 2
+        ):
+            pattern_index += 1
+            if pattern[pattern_index] == subject_byte:
+                matched = True
+        elif (
+            pattern_index < pattern_end
+            and pattern[pattern_index] == _REDIS_GLOB_CLOSE_BRACKET
+        ):
+            break
+        elif pattern_index >= pattern_end:
+            # An unterminated class ends with the pattern.
+            pattern_index -= 1
+            break
+        elif (
+            pattern_end - pattern_index >= 3
+            and pattern[pattern_index + 1] == _REDIS_GLOB_RANGE_SEPARATOR
+        ):
+            # Redis reads the bounds as `char`. Sign-extend them to mirror the
+            # signed-char builds (x86-64, Windows); unsigned-char platforms
+            # differ only for non-ASCII bounds.
+            start = _signed_byte(pattern[pattern_index])
+            end = _signed_byte(pattern[pattern_index + 2])
+            subject = _signed_byte(subject_byte)
+            if start > end:
+                start, end = end, start
+            if start <= subject <= end:
+                matched = True
+            pattern_index += 2
+        elif pattern[pattern_index] == subject_byte:
+            matched = True
+        pattern_index += 1
+
+    return (not matched if negate else matched), pattern_index
+
+
+def _redis_glob_match(pattern: bytes, channel: bytes) -> bool:
+    """Match the whole channel, mirroring `stringmatchlen_impl`.
+
+    The C recursion for `*` is kept iterative. Only the innermost active star
+    needs to be tracked, while `star_depth` preserves Redis' nesting guard.
+    """
+    pattern_end = len(pattern)
+    channel_end = len(channel)
+
+    pattern_index = 0
+    subject_index = 0
+    last_star: tuple[int, int] | None = None
+    star_depth = 0
+
+    while True:
+        while pattern_index < pattern_end and subject_index < channel_end:
+            byte = pattern[pattern_index]
+
+            if byte == _REDIS_GLOB_STAR:
+                while pattern_index + 1 < pattern_end and (
+                    pattern[pattern_index + 1] == _REDIS_GLOB_STAR
+                ):
+                    pattern_index += 1
+                if pattern_end - pattern_index == 1:
+                    return True
+                if star_depth >= 1000:
+                    # Redis aborts once matching nests deeper than 1000.
+                    return False
+                star_depth += 1
+                last_star = (pattern_index + 1, subject_index)
+                pattern_index += 1
+                continue
+
+            if byte == _REDIS_GLOB_QUESTION:
+                subject_index += 1
+            elif byte == _REDIS_GLOB_OPEN_BRACKET:
+                matched, pattern_index = _redis_glob_match_class(
+                    pattern, pattern_index, channel[subject_index]
+                )
+                if not matched:
+                    break
+                subject_index += 1
+            elif byte == _REDIS_GLOB_BACKSLASH:
+                if pattern_end - pattern_index >= 2:
+                    pattern_index += 1
+                if pattern[pattern_index] != channel[subject_index]:
+                    break
+                subject_index += 1
+            elif byte != channel[subject_index]:
+                break
+            else:
+                subject_index += 1
+
+            pattern_index += 1
+            if subject_index == channel_end:
+                while pattern_index < pattern_end and (
+                    pattern[pattern_index] == _REDIS_GLOB_STAR
+                ):
+                    pattern_index += 1
+                break
+
+        if pattern_index == pattern_end and subject_index == channel_end:
+            return True
+
+        if last_star is None:
+            return False
+
+        pattern_index, subject_index = last_star
+        subject_index += 1
+        if subject_index >= channel_end:
+            return False
+        last_star = (pattern_index, subject_index)
+
+
+def _redis_glob_matches(
+    pattern: str,
+    channel: str,
+    pattern_encoding: str = "utf-8",
+    channel_encoding: str = "utf-8",
+    pattern_encoding_errors: str = "strict",
+    channel_encoding_errors: str = "strict",
+) -> bool:
+    """Match a channel against a Redis PSUBSCRIBE glob pattern.
+
+    A port of `stringmatchlen_impl` from `redis/src/util.c`: matching is done
+    over each side's configured encoding bytes. Redis encodes the subscriber's
+    pattern and the publisher's channel independently, so `?` and character
+    classes consume one pattern byte and one channel byte, not code points.
+    """
+    return _redis_glob_match(
+        pattern.encode(pattern_encoding, errors=pattern_encoding_errors),
+        channel.encode(channel_encoding, errors=channel_encoding_errors),
+    )
+
+
 class _DestinationKwargs(TypedDict, total=False):
     channel: str
     list: str
@@ -676,17 +874,17 @@ def _make_destination_kwargs(cmd: RedisPublishCommand) -> _DestinationKwargs:
     return destination
 
 
-def _handler_group(handler: "LogicSubscriber") -> str | None:
+def _handler_group(handler: "LogicSubscriber[Any, Any]") -> str | None:
     if isinstance(handler, _StreamHandlerMixin):
         return handler.stream_sub.group
     return None
 
 
-def _handler_no_ack(handler: "LogicSubscriber") -> bool:
+def _handler_no_ack(handler: "LogicSubscriber[Any, Any]") -> bool:
     return isinstance(handler, _StreamHandlerMixin) and handler.stream_sub.no_ack
 
 
-def _handler_min_idle_time(handler: "LogicSubscriber") -> int | None:
+def _handler_min_idle_time(handler: "LogicSubscriber[Any, Any]") -> int | None:
     if isinstance(handler, _StreamHandlerMixin):
         return handler.stream_sub.min_idle_time
     return None

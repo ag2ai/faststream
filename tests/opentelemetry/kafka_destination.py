@@ -5,6 +5,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.sdk.trace import Span, SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.semconv.trace import SpanAttributes as SpanAttr
@@ -97,7 +98,7 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
         assert attrs[SpanAttr.MESSAGING_DESTINATION_NAME] == queue
 
     @pytest.mark.parametrize("max_attributes", (pytest.param(2, id="two-slots"),))
-    async def test_batch_with_two_attribute_slots_keeps_legacy_topic(
+    async def test_batch_with_two_attribute_slots_preserves_attribute_priority(
         self,
         queue: str,
         mock: MagicMock,
@@ -120,9 +121,31 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             await asyncio.wait_for(event.wait(), timeout=self.timeout)
 
         mock.assert_called_once_with([0, 1])
-        attrs = self.process_span(trace_exporter).attributes or {}
-        assert attrs[MESSAGING_DESTINATION_PUBLISH_NAME] == queue
-        assert SpanAttr.MESSAGING_DESTINATION_NAME not in attrs
+        span = next(
+            span
+            for span in self.get_spans(trace_exporter)
+            if span.name == f"{queue} process"
+        )
+        attrs = span.attributes or {}
+
+        # SDK versions differ on which end of the attribute list they drop.
+        expected = BoundedAttributes(
+            2,
+            {
+                SpanAttr.MESSAGING_SYSTEM: "kafka",
+                SpanAttr.MESSAGING_MESSAGE_ID: "unused",
+                MESSAGING_DESTINATION_PUBLISH_NAME: queue,
+                SpanAttr.MESSAGING_OPERATION: Action.PROCESS,
+            },
+        )
+        assert span.kind is SpanKind.CONSUMER
+        assert attrs.keys() == expected.keys()
+        assert attrs.get(MESSAGING_DESTINATION_PUBLISH_NAME) == expected.get(
+            MESSAGING_DESTINATION_PUBLISH_NAME
+        )
+        assert attrs.get(SpanAttr.MESSAGING_OPERATION) == expected.get(
+            SpanAttr.MESSAGING_OPERATION
+        )
 
     @pytest.mark.connected()
     async def test_same_topic_across_partitions_exports_both_topic_keys(

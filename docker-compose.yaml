@@ -58,7 +58,7 @@ services:
         for node in 1 2 3; do
           redis-server --port 700$$node --bind 127.0.0.1 --cluster-enabled yes \
             --cluster-bus-port-protected-mode no --cluster-config-file nodes-$$node.conf \
-            --cluster-node-timeout 5000 --appendonly no --save '' &
+            --cluster-node-timeout 5000 --appendonly no --save '' --cluster-bus-port-protected-mode no &
         done
         for p in 7001 7002 7003; do
           echo "waiting for port $$p ..."

@@ -9,7 +9,11 @@ import pytest
 from dirty_equals import IsNow
 
 from faststream import Context
-from faststream.rabbit import RabbitExchange, RabbitMessage, RabbitResponse
+from faststream.rabbit import (
+    RabbitExchange,
+    RabbitMessage,
+    RabbitResponse,
+)
 from faststream.rabbit.publisher.producer import AioPikaFastProducerImpl
 from tests.brokers.base.publish import BrokerPublishTestcase
 from tests.tools import spy_decorator
