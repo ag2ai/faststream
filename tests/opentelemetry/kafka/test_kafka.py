@@ -40,7 +40,7 @@ class TestTelemetry(KafkaTestcaseConfig, LocalTelemetryTestcase):
         msg: str,
         parent_span_id: int | None = None,
     ) -> None:
-        attrs = span.attributes or {}
+        attrs = span.attributes
         assert attrs[SpanAttr.MESSAGING_SYSTEM] == self.messaging_system
         assert attrs[SpanAttr.MESSAGING_MESSAGE_CONVERSATION_ID] == IsUUID
         assert span.name == f"{self.destination_name(queue)} {action}"
@@ -116,12 +116,14 @@ class TestTelemetry(KafkaTestcaseConfig, LocalTelemetryTestcase):
         spans = self.get_spans(trace_exporter)
         _, publish, create_process, process = spans
 
-        assert (publish.attributes or {})[
-            SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT
-        ] == expected_msg_count
-        assert (process.attributes or {})[
-            SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT
-        ] == expected_msg_count
+        assert (
+            publish.attributes[SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT]
+            == expected_msg_count
+        )
+        assert (
+            process.attributes[SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT]
+            == expected_msg_count
+        )
         assert len(create_process.links) == expected_link_count
         assert create_process.links[0].attributes == expected_link_attrs
         self.assert_metrics(metrics, count=expected_msg_count)
@@ -186,9 +188,10 @@ class TestTelemetry(KafkaTestcaseConfig, LocalTelemetryTestcase):
         create_processes = [spans[2], spans[4], spans[6]]
 
         assert len(spans) == expected_span_count
-        assert (publish.attributes or {})[
-            SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT
-        ] == expected_msg_count
+        assert (
+            publish.attributes[SpanAttr.MESSAGING_BATCH_MESSAGE_COUNT]
+            == expected_msg_count
+        )
         for cp in create_processes:
             assert len(cp.links) == expected_link_count
 

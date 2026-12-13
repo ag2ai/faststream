@@ -157,7 +157,7 @@ testing = [
     "uvloop>=0.15.1; sys_platform != 'win32' and (sys_platform != 'cygwin' and platform_python_implementation != 'PyPy')",
     "psutil==7.2.2",
     "prometheus-client==0.26.0",
-    "opentelemetry-sdk==1.45.1",
+    "opentelemetry-sdk==1.46.1",
 ]
 
 dev = [
