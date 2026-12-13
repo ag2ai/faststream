@@ -45,6 +45,7 @@ from faststream.exceptions import SetupError
 from faststream.middlewares import BaseMiddleware
 from faststream.specification.asyncapi.site import get_asyncapi_html
 
+from ._compat import wrap_batch_decoder
 from .config import FastAPIConfig
 from .get_dependant import get_fastapi_dependant
 from .route import wrap_callable_to_fastapi_compatible
@@ -150,6 +151,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
             broker,
             config=FastDependsConfig(
                 get_dependent=get_fastapi_dependant,
+                wrap_batch_decoder=wrap_batch_decoder,
                 context=context or ContextRepo(),
             ),
             specification=specification,

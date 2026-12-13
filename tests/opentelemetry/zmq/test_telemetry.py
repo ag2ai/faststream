@@ -62,10 +62,7 @@ async def test_success_error_and_timeout_spans() -> None:
                 await client.publish("error", "a")
         spans = exporter.get_finished_spans()
         assert any(s.status.status_code == StatusCode.ERROR for s in spans)
-        assert all(
-            s.attributes is not None and s.attributes["messaging.system"] == "zmq"
-            for s in spans
-        )
+        assert all(s.attributes["messaging.system"] == "zmq" for s in spans)
     finally:
         provider.shutdown()
 

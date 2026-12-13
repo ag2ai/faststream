@@ -96,7 +96,7 @@ class LocalTelemetryTestcase(BaseTestcaseConfig[Any]):
         msg: str,
         parent_span_id: int | None = None,
     ) -> None:
-        attrs = span.attributes or {}
+        attrs = span.attributes
         assert attrs[SpanAttr.MESSAGING_SYSTEM] == self.messaging_system, attrs[
             SpanAttr.MESSAGING_SYSTEM
         ]
