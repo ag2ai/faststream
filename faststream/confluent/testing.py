@@ -210,8 +210,8 @@ class FakeProducer(AsyncConfluentFastProducer):
         """Publish a batch of messages to the Kafka broker."""
         serializer = self.broker.config.fd_config._serializer
 
-        encoded = await encode_kafka_batch(
-            cmd.batch_bodies, self.codec, serializer, cmd.key_for, cmd.partition
+        encoded, _ = await encode_kafka_batch(
+            cmd.batch_bodies, self.codec, serializer, cmd.key_for
         )
 
         for handler in _find_handler(
