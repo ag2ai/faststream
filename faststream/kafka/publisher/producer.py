@@ -103,8 +103,9 @@ class AioKafkaFastProducerImpl(AioKafkaFastProducer):
         self._producer = RealProducer(producer)
 
     async def disconnect(self) -> None:
-        await self._producer.stop()
+        producer = self._producer
         self._producer = EmptyProducerState()
+        await producer.stop()
 
     def __bool__(self) -> bool:
         return bool(self._producer)

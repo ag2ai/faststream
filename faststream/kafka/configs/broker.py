@@ -105,7 +105,8 @@ class KafkaBrokerConfig(BrokerConfig):
         self.builder = partial(aiokafka.AIOKafkaConsumer, **consumer_options)
 
     async def disconnect(self) -> "None":
-        await self.admin.disconnect()
-
-        if not self.consumer_only:
-            await self.producer.disconnect()
+        try:
+            await self.admin.disconnect()
+        finally:
+            if not self.consumer_only:
+                await self.producer.disconnect()
