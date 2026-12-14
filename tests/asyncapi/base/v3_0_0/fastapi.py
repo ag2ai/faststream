@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any
 
 import pytest
@@ -21,6 +22,9 @@ class PublicResult(BaseModel):
 class EventTime(BaseModel):
     model_config = ConfigDict(ser_json_temporal="milliseconds")
     timestamp: datetime = Field(serialization_alias="eventTime")
+
+
+SerializedInt = Annotated[int, PlainSerializer(str, return_type=str)]
 
 
 class FastAPITestCase:
@@ -116,15 +120,82 @@ class FastAPITestCase:
         router = self.router_class()
 
         @router.subscriber("requests", title="RPC")
-        async def handler(
-            msg: str,
-        ) -> Annotated[int, PlainSerializer(str, return_type=str)]:
+        async def handler(msg: str) -> SerializedInt:
             return 42
+
+        @router.subscriber("amount", title="Amount")
+        async def amount(msg: str) -> Annotated[Decimal, Field(description="Price")]: ...
 
         doc = AsyncAPI(router.broker).to_specification().to_jsonable()
         assert (
             doc["components"]["schemas"]["RPC:Reply:Message:Payload"]["type"] == "integer"
         )
+        schema = doc["components"]["schemas"]["Amount:Reply:Message:Payload"]
+        assert schema["type"] == "number"
+        assert schema["description"] == "Price"
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(
+        ("annotation", "value", "inferred", "explicit", "item_type"),
+        (
+            pytest.param(list[SerializedInt], 42, 42, "42", "integer", id="serializer"),
+            pytest.param(
+                list[Decimal], Decimal("2.25"), 2.25, "2.25", "number", id="decimal"
+            ),
+            pytest.param(
+                list[timedelta],
+                timedelta(seconds=12),
+                12.0,
+                "PT12S",
+                "number",
+                id="duration",
+            ),
+        ),
+    )
+    async def test_reply_collection_encoding(
+        self, annotation: Any, value: Any, inferred: Any, explicit: str, item_type: str
+    ) -> None:
+        router = self.router_class()
+
+        @router.subscriber("inferred", title="Inferred")
+        async def infer(msg: str) -> annotation:
+            return [value]
+
+        @router.subscriber("explicit", title="Explicit", response_model=annotation)
+        async def model(msg: str) -> annotation:
+            return [value]
+
+        async with self.broker_wrapper(router.broker) as broker:
+            for name, expected in (("inferred", inferred), ("explicit", explicit)):
+                response = await broker.request("hello", name)
+                assert await response.decode() == [expected]
+
+        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
+        schemas = doc["components"]["schemas"]
+        assert schemas["Inferred:Reply:Message:Payload"]["items"]["type"] == item_type
+        assert schemas["Explicit:Reply:Message:Payload"]["items"]["type"] == "string"
+
+    @pytest.mark.asyncio()
+    async def test_reply_content_type(self) -> None:
+        router = self.router_class()
+
+        @router.subscriber("inferred", title="Inferred")
+        async def inferred(msg: str) -> timedelta:
+            return timedelta(seconds=12)
+
+        @router.subscriber("explicit", title="Explicit", response_model=timedelta)
+        async def explicit(msg: str) -> timedelta:
+            return timedelta(seconds=12)
+
+        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
+        async with self.broker_wrapper(router.broker) as broker:
+            for name in ("Inferred", "Explicit"):
+                response = await broker.request("hello", name.lower())
+                message = doc["components"]["messages"][f"{name}:Reply:Message"]
+                assert (
+                    message.get("contentType", doc["defaultContentType"])
+                    == response.content_type
+                )
 
     def test_reply_on_router_broker(self) -> None:
         router = self.router_class()
@@ -145,6 +216,26 @@ class FastAPITestCase:
 
         document = AsyncAPI(router.broker).to_specification().to_jsonable()
         assert document["components"]["messages"]["RPC:Reply:Message"]["payload"] == {}
+
+    def test_reply_preserves_annotation_metadata(self) -> None:
+        router = self.router_class()
+
+        @router.subscriber("requests", title="RPC")
+        async def handler(
+            msg: Annotated[str, "customer name"],
+        ) -> Annotated[int, "customer number"]:
+            return len(msg)
+
+        @router.subscriber("forward", title="Forward")
+        async def forward(msg: str) -> "PublicResult": ...
+
+        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
+        assert (
+            doc["components"]["schemas"]["RPC:Reply:Message:Payload"]["type"] == "integer"
+        )
+        assert doc["components"]["messages"]["Forward:Reply:Message"]["payload"] == {
+            "$ref": "#/components/schemas/PublicResult"
+        }
 
     @pytest.mark.asyncio()
     async def test_fastapi_full_information(self) -> None:

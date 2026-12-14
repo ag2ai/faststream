@@ -161,8 +161,15 @@ For a FastAPI router, an explicit `response_model` takes precedence over the
 return annotation. Set `response_model=None` to leave the reply schema
 unconstrained. Without a model override, `-> None` describes an empty reply,
 while `Any` or a missing annotation leaves the payload unconstrained.
+For example, FastAPI encodes a return value annotated with `list[Decimal]`
+as JSON numbers. With `response_model=list[Decimal]`, it encodes the values
+as strings.
+
+With the default codec, a handler returning `str` sends plain text.
+Its reply message sets `contentType` to `text/plain`.
 If filtered handlers have different return types, the reply lists the
-possible schemas under `anyOf`.
+possible schemas under `anyOf`. When they mix text and JSON, the message
+omits `contentType` and inherits the document's default.
 
 ## Generate Schema.json, customize and serve it
 

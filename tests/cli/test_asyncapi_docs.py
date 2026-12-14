@@ -1,11 +1,15 @@
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, TextIO
+from unittest.mock import patch
 
 import httpx2
 import pytest
 import yaml
+from typer.testing import CliRunner
 
+from faststream._internal.cli.main import cli
 from tests.cli import interfaces
 from tests.marks import require_aiokafka, skip_macos, skip_windows
 
@@ -279,6 +283,64 @@ def test_serve_asyncapi_docs_from_file(
 
         assert "<title>FastStream AsyncAPI</title>" in response.text
         assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "extension", (pytest.param("json", id="json"), pytest.param("yaml", id="yaml"))
+)
+def test_serve_preserves_replies(
+    runner: CliRunner,
+    tmp_path: Path,
+    extension: str,
+) -> None:
+    channel = {"$ref": "#/channels/responses"}
+    address = {
+        "location": "$message.header#/reply_to",
+        "description": "Return address",
+        "x-source": "caller",
+    }
+    replies = {
+        "channelOnly": {"channel": channel},
+        "inline": {"address": address, "x-extra": True},
+        "byReference": {"$ref": "#/components/replies/Response"},
+        "addressReference": {
+            "channel": channel,
+            "address": {"$ref": "#/components/replyAddresses/Inbox"},
+        },
+    }
+    document = {
+        "asyncapi": "3.0.0",
+        "info": {"title": "RPC", "version": "1.0"},
+        "channels": {
+            "requests": {"address": "requests", "messages": {}},
+            "responses": {"messages": {}},
+        },
+        "operations": {
+            name: {
+                "action": "receive",
+                "channel": {"$ref": "#/channels/requests"},
+                "reply": reply,
+            }
+            for name, reply in replies.items()
+        },
+        "components": {
+            "replies": {"Response": {"channel": channel}},
+            "replyAddresses": {"Inbox": address},
+        },
+    }
+    path = tmp_path / f"schema.{extension}"
+    path.write_text(
+        json.dumps(document) if extension == "json" else yaml.safe_dump(document),
+        encoding="utf-8",
+    )
+    with patch("faststream._internal.cli.docs.serve_app") as serve:
+        result = runner.invoke(cli, ["docs", "serve", str(path)])
+
+    assert result.exit_code == 0, result.output
+    served = serve.call_args.args[0].to_jsonable()
+    assert {k: v["reply"] for k, v in served["operations"].items()} == replies
+    assert served["components"]["replies"] == {"Response": {"channel": channel}}
+    assert served["components"]["replyAddresses"] == {"Inbox": address}
 
 
 @skip_windows

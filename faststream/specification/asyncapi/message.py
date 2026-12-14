@@ -1,7 +1,8 @@
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from inspect import Parameter
 from types import UnionType
-from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Union, get_args, get_origin
 from urllib.parse import unquote
 
 from fast_depends.core import CallModel
@@ -21,7 +22,6 @@ from faststream.exceptions import SetupError
 from faststream.response import Response
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from typing import Protocol
 
     from fast_depends.library.serializer import SerializerProto
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 
 _DEFINITIONS = ("$defs", "definitions")
+_CONTAINERS = frozenset({list, tuple, set, frozenset, dict, Mapping, Sequence})
 
 
 def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
@@ -46,22 +47,42 @@ def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
     return _payload_schema(serializer, list(binding.params), prefix)
 
 
-def generic_response_type(annotation: Any) -> Any:
-    """The broker encodes the returned object without the handler's type adapter."""
-    if get_origin(annotation) is Annotated:
+def generic_response_type(
+    annotation: Any, *, overrides: Mapping[type, Any] | None = None
+) -> Any:
+    """Follow the generic encoder through containers, leaving model fields intact."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
         base, *metadata = get_args(annotation)
+        result = generic_response_type(base, overrides=overrides)
+        if result is Any and base is not Any:
+            return Any
         keep = [
             m for m in metadata if not isinstance(m, (PlainSerializer, WrapSerializer))
         ]
-        if len(keep) != len(metadata):
-            return Annotated[(base, *keep)] if keep else base
-    if get_origin(annotation) in {Union, UnionType} and any(
-        isinstance(arm, type) and issubclass(arm, Response)
-        for arm in get_args(annotation)
-    ):
-        # Pydantic silently drops opaque union members.
-        return Any
+        if result is not base or len(keep) != len(metadata):
+            return Annotated[(result, *keep)] if keep else result
+    elif origin in _CONTAINERS or origin in {Union, UnionType}:
+        args = get_args(annotation)
+        if origin in {Union, UnionType}:
+            # Pydantic silently drops opaque Response members from unions.
+            if any(_is_response_type(arg) for arg in args):
+                return Any
+            origin = Union
+        normalized = tuple(
+            generic_response_type(arg, overrides=overrides) for arg in args
+        )
+        if any(a is not b for a, b in zip(args, normalized, strict=True)):
+            return origin[normalized]
+    elif overrides and isinstance(annotation, type):
+        return overrides.get(annotation, annotation)
     return annotation
+
+
+def _is_response_type(annotation: Any) -> bool:
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    return isinstance(annotation, type) and issubclass(annotation, Response)
 
 
 def parse_handler_response(call: "CallModel | _ResponseSchema") -> dict[str, Any] | None:
@@ -93,10 +114,49 @@ def parse_handler_response(call: "CallModel | _ResponseSchema") -> dict[str, Any
             return None
         raise
     except TypeError as exc:
-        # MsgSpec cannot describe arbitrary Python objects such as Response.
-        if str(exc).startswith("Generating JSON schema for custom types requires"):
+        # MsgSpec raises TypeError for unsupported types and unions. Never
+        # suppress errors from a user-provided schema hook or another backend.
+        if isinstance(call, CallModel) and _unsupported_msgspec_type(
+            call.serializer_cls, exc
+        ):
             return None
         raise
+
+
+def _unsupported_msgspec_type(
+    serializer: "SerializerProto | None", exc: TypeError
+) -> bool:
+    try:
+        from fast_depends.msgspec import MsgSpecSerializer  # ruff: ignore[import-outside-top-level]
+    except ImportError:
+        return False
+    return isinstance(serializer, MsgSpecSerializer) and (
+        serializer.schema_hook is None
+        # A hook can decline a custom type by raising NotImplementedError.
+        or str(exc).startswith("Generating JSON schema for custom types requires")
+    )
+
+
+def is_text_response(call: "CallModel | _ResponseSchema", schema: dict[str, Any]) -> bool:
+    """Only strings handed to the default broker encoder are sent as plain text."""
+    if not isinstance(call, CallModel):
+        # FastAPI converts the result to JSON-compatible values before sending.
+        return schema.get("type") == "string"
+    if call.serializer is None:
+        return False
+    # A JSON string schema alone also matches bytes, decimals and timestamps.
+    return _is_string_type(call.serializer.response_option["return"].field_type)
+
+
+def _is_string_type(annotation: Any) -> bool:
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _is_string_type(get_args(annotation)[0])
+    if origin is Literal:
+        return all(isinstance(value, str) for value in get_args(annotation))
+    if origin in {Union, UnionType}:
+        return all(_is_string_type(arg) for arg in get_args(annotation))
+    return isinstance(annotation, type) and issubclass(annotation, str)
 
 
 def payload_schema(

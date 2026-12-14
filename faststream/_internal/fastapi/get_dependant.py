@@ -1,23 +1,24 @@
 import inspect
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields
+from datetime import timedelta
+from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, cast, get_args, get_origin
 
 from fast_depends.library.serializer import OptionItem
 from fast_depends.pydantic import PydanticSerializer
-from fast_depends.utils import (
-    get_typed_annotation,
-    get_typed_signature as get_handler_signature,
-)
+from fast_depends.utils import get_typed_annotation
 from fastapi import params
 from fastapi.datastructures import DefaultPlaceholder
 from fastapi.dependencies.models import Dependant
 from fastapi.dependencies.utils import (
     get_dependant,
     get_parameterless_sub_dependant,
+    get_typed_annotation as resolve_annotation,
     get_typed_signature,
 )
-from pydantic import Field, TypeAdapter
+from fastapi.encoders import ENCODERS_BY_TYPE
+from pydantic import Field, PlainSerializer, TypeAdapter
 from pydantic.fields import FieldInfo
 from pydantic.json_schema import GenerateJsonSchema
 from typing_extensions import override
@@ -29,6 +30,13 @@ if TYPE_CHECKING:
     from fastapi.dependencies import models
     from pydantic.fields import ModelField  # type: ignore[attr-defined]
     from pydantic.json_schema import JsonSchemaValue
+
+
+# jsonable_encoder uses numbers for these scalar values outside Pydantic models.
+_ENCODED_TYPES: dict[type, Any] = {
+    tp: Annotated[tp, PlainSerializer(ENCODERS_BY_TYPE[tp], return_type=float)]
+    for tp in (Decimal, timedelta)
+}
 
 
 class _ResponseSchema(GenerateJsonSchema):
@@ -76,10 +84,15 @@ class _FastStreamDependant(Dependant):
             by_alias = response.by_alias
         else:
             # Without a response field FastAPI calls jsonable_encoder with its defaults.
-            _, annotation = get_handler_signature(self.call)
-            if annotation is inspect.Parameter.empty:
+            try:
+                annotation = inspect.signature(self.call).return_annotation
+                if annotation is inspect.Signature.empty:
+                    return None
+                globalns = getattr(inspect.unwrap(self.call), "__globals__", {})
+                annotation = resolve_annotation(annotation, globalns)
+            except NameError:
                 return None
-            annotation = generic_response_type(annotation)
+            annotation = generic_response_type(annotation, overrides=_ENCODED_TYPES)
             by_alias = True
 
         return TypeAdapter(annotation).json_schema(

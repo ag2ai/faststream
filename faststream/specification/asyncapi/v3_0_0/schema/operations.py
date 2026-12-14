@@ -18,14 +18,15 @@ class Action(str, Enum):
     RECEIVE = "receive"
 
 
-class OperationReplyAddress(BaseModel):
+class OperationReplyAddress(BaseModel, extra="allow"):
     location: str
+    description: str | None = None
 
 
-class OperationReply(BaseModel):
-    channel: Reference
-    messages: list[Reference]
-    address: OperationReplyAddress | None = None
+class OperationReply(BaseModel, extra="allow"):
+    channel: Reference | None = None
+    messages: list[Reference] | None = None
+    address: Reference | OperationReplyAddress | None = None
 
 
 class Operation(BaseModel):
@@ -50,7 +51,7 @@ class Operation(BaseModel):
     bindings: OperationBinding | None = None
 
     messages: list[Reference] = Field(default_factory=list)
-    reply: OperationReply | None = None
+    reply: Reference | OperationReply | None = None
 
     security: dict[str, list[str]] | None = None
 

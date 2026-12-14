@@ -24,6 +24,7 @@ class Reply:
     operation: Operation
     channel_key: str
     payloads: list[dict[str, Any]]
+    content_type: str | None
     header: str | None
 
     def register(
@@ -44,6 +45,7 @@ class Reply:
         payloads = [_register_payload(p, title, schemas) for p in self.payloads]
         messages[title] = Message(
             title=title,
+            contentType=self.content_type,
             payload=payloads[0] if len(payloads) == 1 else {"anyOf": payloads},
         )
         channels[name] = Channel(

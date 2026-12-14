@@ -7,9 +7,11 @@ from typing_extensions import (
 )
 
 from faststream._internal.configs import BrokerConfig, SubscriberSpecificationConfig
+from faststream._internal.constants import ContentTypes
 from faststream._internal.endpoint.specification import EndpointSpecification
 from faststream.exceptions import SetupError
 from faststream.specification.asyncapi.message import (
+    is_text_response,
     parse_handler_params,
     parse_handler_response,
 )
@@ -103,9 +105,10 @@ class SubscriberSpecification(
 
         return payloads
 
-    def get_reply_payloads(self) -> list[dict[str, Any]]:
-        """Return the possible response bodies of the prepared handlers."""
+    def get_reply_payloads(self) -> tuple[list[dict[str, Any]], str | None]:
+        """Return the possible response bodies and their shared media type."""
         payloads: list[dict[str, Any]] = []
+        text_only = self._outer_config.broker_codec is None
         for item in self.calls:
             call = item.dependant
             if call is None:
@@ -113,9 +116,10 @@ class SubscriberSpecification(
                 raise SetupError(msg)
 
             payload = parse_handler_response(call) or {}
+            text_only = text_only and is_text_response(call, payload)
             if payload not in payloads:
                 payloads.append(payload)
-        return payloads
+        return payloads, ContentTypes.TEXT.value if text_only else None
 
     @property
     @abstractmethod

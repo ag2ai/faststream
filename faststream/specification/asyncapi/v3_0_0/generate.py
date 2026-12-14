@@ -234,10 +234,10 @@ def get_broker_channels(
     for sub in filter(lambda s: s.specification.include_in_schema, broker.subscribers):
         sub_schema = sub.schema()
         destination = sub.specification.reply_destination
-        reply_payloads = (
+        reply_payloads, reply_content_type = (
             sub.specification.get_reply_payloads()
             if replies is not None and not sub.no_reply and destination is not None
-            else []
+            else ([], None)
         )
 
         # A title cannot name the operations of several channels: written once
@@ -282,6 +282,7 @@ def get_broker_channels(
                     operation=operations[operation_key],
                     channel_key=channel_key,
                     payloads=reply_payloads,
+                    content_type=reply_content_type,
                     header=destination.header,
                 )
 

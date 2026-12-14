@@ -1,4 +1,5 @@
-from typing import TYPE_CHECKING, Annotated, Any
+from decimal import Decimal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import pydantic
 import pytest
@@ -28,6 +29,9 @@ class In(pydantic.BaseModel):
 
 class Out(pydantic.BaseModel):
     result: str
+
+
+SerializedInt = Annotated[int, pydantic.PlainSerializer(str, return_type=str)]
 
 
 class ReplyTestcase(AsyncAPI300Factory):
@@ -131,6 +135,16 @@ class ReplyTestcase(AsyncAPI300Factory):
         @broker.subscriber("mixed", title="Mixed")
         async def mixed() -> int | Response: ...
 
+        @broker.subscriber("annotated", title="Annotated")
+        async def annotated() -> Annotated[
+            Response | str, pydantic.Field(description="value")
+        ]: ...
+
+        @broker.subscriber("member", title="Member")
+        async def member() -> (
+            Annotated[Response, pydantic.Field(description="value")] | str
+        ): ...
+
         @broker.subscriber("skipped", title="Skipped")
         async def skipped() -> SkipJsonSchema[int]: ...
 
@@ -140,6 +154,8 @@ class ReplyTestcase(AsyncAPI300Factory):
         assert messages["Unknown:Reply:Message"]["payload"] == {}
         assert messages["Wrapped:Reply:Message"]["payload"] == {}
         assert messages["Mixed:Reply:Message"]["payload"] == {}
+        assert messages["Annotated:Reply:Message"]["payload"] == {}
+        assert messages["Member:Reply:Message"]["payload"] == {}
         assert messages["Skipped:Reply:Message"]["payload"] == {}
 
     def test_filtered_reply(self) -> None:
@@ -178,6 +194,38 @@ class ReplyTestcase(AsyncAPI300Factory):
         assert_local_refs_resolve(doc)
         assert self.get_spec(broker).to_jsonable() == doc
 
+    def test_reply_content_type(self) -> None:
+        broker = self.broker_class()
+
+        @broker.subscriber("text", title="Text")
+        async def text() -> str: ...
+
+        @broker.subscriber("status", title="Status")
+        async def status() -> Annotated[Literal["pending", "done"], pydantic.Field()]: ...
+
+        @broker.subscriber("amount", title="Amount")
+        async def amount() -> Decimal: ...
+
+        @broker.subscriber("binary", title="Binary")
+        async def binary() -> bytes: ...
+
+        sub = broker.subscriber("mixed", title="Mixed")
+
+        @sub(filter=lambda _: True)
+        async def first() -> str: ...
+
+        @sub
+        async def second() -> Out: ...
+
+        doc = self.get_spec(broker).to_jsonable()
+        messages = doc["components"]["messages"]
+        assert messages["Text:Reply:Message"]["contentType"] == "text/plain"
+        assert messages["Status:Reply:Message"]["contentType"] == "text/plain"
+        assert doc["defaultContentType"] == "application/json"
+        for name in ("Amount", "Binary", "Mixed"):
+            assert "contentType" not in messages[f"{name}:Reply:Message"]
+        assert len(messages["Mixed:Reply:Message"]["payload"]["anyOf"]) == 2
+
     def test_reply_unresolved_annotation(self) -> None:
         broker = self.broker_class(apply_types=False)
 
@@ -191,36 +239,61 @@ class ReplyTestcase(AsyncAPI300Factory):
         broker = self.broker_class()
 
         @broker.subscriber("requests", title="RPC")
-        async def handler() -> Annotated[
-            int, pydantic.PlainSerializer(str, return_type=str)
-        ]:
+        async def handler() -> SerializedInt:
             return 42
 
-        doc = self.get_spec(broker).to_jsonable()
-        assert (
-            doc["components"]["schemas"]["RPC:Reply:Message:Payload"]["type"] == "integer"
-        )
+        @broker.subscriber("nested", title="Nested")
+        async def nested() -> list[dict[str, SerializedInt | None]]: ...
 
-    def test_msgspec_reply_schema_hook_error(self) -> None:
+        doc = self.get_spec(broker).to_jsonable()
+        schemas = doc["components"]["schemas"]
+        assert schemas["RPC:Reply:Message:Payload"]["type"] == "integer"
+        items = schemas["Nested:Reply:Message:Payload"]["items"]
+        assert items["additionalProperties"]["anyOf"] == [
+            {"type": "integer"},
+            {"type": "null"},
+        ]
+
+    @pytest.mark.parametrize(
+        "disabled",
+        (pytest.param(False, id="automatic"), pytest.param(True, id="no-reply")),
+    )
+    def test_msgspec_reply_schema_hook_error(self, disabled: bool) -> None:
         def hook(annotation: type) -> dict[str, Any]:
             msg = "schema_hook failed"
             raise TypeError(msg)
 
         broker = self.broker_class(serializer=MsgSpecSerializer(schema_hook=hook))
 
-        @broker.subscriber("requests", title="RPC")
+        @broker.subscriber("requests", title="RPC", no_reply=disabled)
         async def handler() -> Opaque: ...
 
         # Even an unsupported response must leave the 2.6 export untouched.
         AsyncAPI(broker, schema_version="2.6.0").to_specification()
-        with pytest.raises(TypeError, match="schema_hook failed"):
-            self.get_spec(broker)
+        if disabled:
+            doc = self.get_spec(broker).to_jsonable()
+            assert "reply" not in doc["operations"]["RPC"]
+        else:
+            with pytest.raises(TypeError, match="schema_hook failed"):
+                self.get_spec(broker)
 
-    def test_opaque_msgspec_reply(self) -> None:
-        broker = self.broker_class(serializer=MsgSpecSerializer())
+    @pytest.mark.parametrize(
+        ("annotation", "apply_types"),
+        (
+            pytest.param(Opaque, True, id="opaque"),
+            pytest.param(Literal["pending", 42], True, id="mixed-literals"),
+            pytest.param(list[int] | list[str], False, id="array-union"),
+            pytest.param(Response | int, False, id="response-union"),
+            pytest.param("Unavailable", False, id="unresolved"),
+        ),
+    )
+    def test_unsupported_msgspec_reply(self, annotation: Any, apply_types: bool) -> None:
+        broker = self.broker_class(
+            serializer=MsgSpecSerializer(), apply_types=apply_types
+        )
 
         @broker.subscriber("requests", title="RPC")
-        async def handler() -> Opaque: ...
+        async def handler() -> annotation: ...
 
         doc = self.get_spec(broker).to_jsonable()
         assert doc["components"]["messages"]["RPC:Reply:Message"]["payload"] == {}
