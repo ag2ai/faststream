@@ -348,6 +348,15 @@ async def test_rpc_reports_failed_recovery(
     error: int, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     address = "inproc://failed-recovery"
+    expected = f"Failed to restore ZeroMQ REP socket for {address!r}"
+    recovery_failed = asyncio.Event()
+
+    class RecoveryFilter(logging.Filter):
+        def filter(self, record: logging.LogRecord) -> bool:
+            if record.getMessage() == expected:
+                recovery_failed.set()
+            return True
+
     broker = ZMQBroker(
         endpoint_aliases={"rpc": address}, logger=logging.getLogger(__name__)
     )
@@ -373,9 +382,11 @@ async def test_rpc_reports_failed_recovery(
         assert (subscriber.running, shared.running, manual.running) == (True, True, True)
         bind = Mock(side_effect=zmq.ZMQError(error))
         monkeypatch.setattr(zmq.asyncio.Socket, "bind", bind)
-        with pytest.raises(asyncio.TimeoutError):
-            await broker.request("close", address, timeout=0.2)
-        assert f"Failed to restore ZeroMQ REP socket for {address!r}" in caplog.messages
+        with caplog.filtering(RecoveryFilter()):
+            with pytest.raises(asyncio.TimeoutError):
+                await broker.request("close", address, timeout=0.2)
+            await asyncio.wait_for(recovery_failed.wait(), timeout=2)
+        assert expected in caplog.messages
         assert (subscriber.running, shared.running, manual.running) == (
             False,
             False,
