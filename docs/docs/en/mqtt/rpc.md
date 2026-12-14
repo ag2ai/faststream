@@ -14,9 +14,9 @@ FastStream mirrors the [RabbitMQ RPC](../rabbit/rpc.md){.internal-link} style: `
 
 ## MQTT 5.0 (recommended)
 
-Use `version="5.0"` (the default). The producer uses zmqtt’s **`request()`**, which allocates a private **response topic**, subscribes, publishes with **Correlation Data**, and waits for one matching PUBLISH.
+With `version="5.0"` (the default), zmqtt subscribes to the response topic before publishing the request and waits for a reply with matching **Correlation Data**.
 
-- You usually **do not** pass `reply_to` — it is generated for you.
+- Pass `reply_to` to `broker.request()` or `publisher.request()` to set the **Response Topic**. Use a topic without wildcards. If you omit it, zmqtt generates a private topic.
 - **`correlation_id`** and **`headers`** are supported on the request and are carried in `PublishProperties`.
 
 The handler side receives `MQTTMessage.reply_to` and `correlation_id` populated from **Response Topic** and **Correlation Data**. When your handler returns a value (or a [`Response`](../rabbit/rpc.md){.internal-link} object), FastStream publishes the reply to that response topic with the same correlation.
