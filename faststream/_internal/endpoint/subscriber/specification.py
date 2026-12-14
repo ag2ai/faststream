@@ -1,4 +1,5 @@
 from abc import abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from typing_extensions import (
@@ -8,7 +9,10 @@ from typing_extensions import (
 from faststream._internal.configs import BrokerConfig, SubscriberSpecificationConfig
 from faststream._internal.endpoint.specification import EndpointSpecification
 from faststream.exceptions import SetupError
-from faststream.specification.asyncapi.message import parse_handler_params
+from faststream.specification.asyncapi.message import (
+    parse_handler_params,
+    parse_handler_response,
+)
 from faststream.specification.asyncapi.utils import to_camelcase
 
 if TYPE_CHECKING:
@@ -24,6 +28,13 @@ T_SpecificationConfig = TypeVar313(
     default=SubscriberSpecificationConfig,
 )
 T_BrokerConfig = TypeVar313("T_BrokerConfig", bound=BrokerConfig, default=BrokerConfig)
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyDestination:
+    """Where the parser finds the reply address, if exposed as a header."""
+
+    header: str | None = None
 
 
 class SubscriberSpecification(
@@ -47,6 +58,11 @@ class SubscriberSpecification(
     @property
     def call_name(self) -> str:
         return self.calls.name or "Subscriber"
+
+    @property
+    def reply_destination(self) -> ReplyDestination | None:
+        """A native reply address by default, or None for unsupported transports."""
+        return ReplyDestination()
 
     def _channel_key(self, address: str, *, split: bool) -> str:
         """The key one address's channel goes under.
@@ -85,6 +101,20 @@ class SubscriberSpecification(
                 ),
             )
 
+        return payloads
+
+    def get_reply_payloads(self) -> list[dict[str, Any]]:
+        """Return the possible response bodies of the prepared handlers."""
+        payloads: list[dict[str, Any]] = []
+        for item in self.calls:
+            call = item.dependant
+            if call is None:
+                msg = "You should setup `Handler` at first."
+                raise SetupError(msg)
+
+            payload = parse_handler_response(call) or {}
+            if payload not in payloads:
+                payloads.append(payload)
         return payloads
 
     @property

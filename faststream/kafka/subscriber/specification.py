@@ -1,4 +1,7 @@
-from faststream._internal.endpoint.subscriber import SubscriberSpecification
+from faststream._internal.endpoint.subscriber import (
+    ReplyDestination,
+    SubscriberSpecification,
+)
 from faststream._internal.utils.path import Address
 from faststream.kafka.configs import KafkaBrokerConfig
 from faststream.kafka.subscriber.usecase import KAFKA_ADDRESS_SYNTAX
@@ -13,6 +16,8 @@ class KafkaSubscriberSpecification(
     SubscriberSpecification[KafkaBrokerConfig, KafkaSubscriberSpecificationConfig],
 ):
     __slots__ = ()
+
+    reply_destination = ReplyDestination(header="reply_to")
 
     @property
     def topics(self) -> list[str]:

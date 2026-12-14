@@ -14,7 +14,7 @@ def test_a_shared_subscription_is_not_part_of_the_address() -> None:
     """
     broker = MQTTBroker()
 
-    @broker.subscriber("test", shared="group")
+    @broker.subscriber("test", shared="group", no_reply=True)
     async def handle(body: str) -> None: ...
 
     ((name, channel),) = get_3_0_0_schema(broker)["channels"].items()

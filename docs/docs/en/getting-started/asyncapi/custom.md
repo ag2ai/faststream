@@ -138,6 +138,32 @@ you should see the payload schema described in your documentation:
 
 Your **AsyncAPI** documentation now showcases well-structured payload information.
 
+## Document an RPC reply
+
+When a caller supplies a reply destination, FastStream can send the handler's
+return value there automatically. Annotate the return type to document the
+response in **AsyncAPI 3**.
+
+```python linenums="1" hl_lines="17-19"
+{! docs_src/getting_started/asyncapi/rpc.py !}
+```
+
+In the generated document, the `Greet` operation receives a `GreetingRequest`.
+Its `reply` points to the `Greet:Reply` channel, whose message carries a
+`Greeting`. The channel has no fixed address because the caller chooses it.
+You can still attach publishers to the handler. Each has its own operation.
+
+Set `no_reply=True` on the subscriber to disable automatic replies and omit
+`reply` from the document. Transports without automatic reply support and
+AsyncAPI 2.6 documents also omit it.
+
+For a FastAPI router, an explicit `response_model` takes precedence over the
+return annotation. Set `response_model=None` to leave the reply schema
+unconstrained. Without a model override, `-> None` describes an empty reply,
+while `Any` or a missing annotation leaves the payload unconstrained.
+If filtered handlers have different return types, the reply lists the
+possible schemas under `anyOf`.
+
 ## Generate Schema.json, customize and serve it
 
 To take customization to the next level, you can manually modify the schema.json file. Follow these steps:

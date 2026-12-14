@@ -20,10 +20,28 @@
           "$ref": "#/servers/development"
         }
       ]
+    },
+    "test_test:Handle:Reply": {
+      "messages": {
+        "Message": {
+          "$ref": "#/components/messages/test_test:Handle:Reply:Message"
+        }
+      },
+      "servers": [
+        {
+          "$ref": "#/servers/development"
+        }
+      ]
     }
   },
   "components": {
     "messages": {
+      "test_test:Handle:Reply:Message": {
+        "payload": {
+          "type": "null"
+        },
+        "title": "test_test:Handle:Reply:Message"
+      },
       "test_test:Handle:SubscribeMessage": {
         "correlationId": {
           "location": "$message.header#/correlation_id"
@@ -55,7 +73,20 @@
         {
           "$ref": "#/channels/test_test:Handle/messages/SubscribeMessage"
         }
-      ]
+      ],
+      "reply": {
+        "address": {
+          "location": "$message.header#/reply_to"
+        },
+        "channel": {
+          "$ref": "#/channels/test_test:Handle:Reply"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/test_test:Handle:Reply/messages/Message"
+          }
+        ]
+      }
     }
   },
   "servers": {

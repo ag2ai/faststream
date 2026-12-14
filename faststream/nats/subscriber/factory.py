@@ -12,7 +12,10 @@ from nats.js.client import (
 )
 
 from faststream._internal.constants import EMPTY
-from faststream._internal.endpoint.subscriber import SubscriberSpecification
+from faststream._internal.endpoint.subscriber import (
+    ReplyDestination,
+    SubscriberSpecification,
+)
 from faststream._internal.endpoint.subscriber.call_item import CallsCollection
 from faststream.exceptions import SetupError
 from faststream.middlewares import AckPolicy
@@ -213,6 +216,7 @@ def create_subscriber(
             queue=queue,
         )
 
+    specification_config.reply_destination = ReplyDestination(header="reply_to")
     if max_workers > 1:
         if pull_sub is not None:
             return ConcurrentPullStreamSubscriber(
@@ -232,6 +236,7 @@ def create_subscriber(
 
     if pull_sub is not None:
         if pull_sub.batch:
+            specification_config.reply_destination = None
             return BatchPullStreamSubscriber(
                 **subscriber_options,
                 pull_sub=pull_sub,

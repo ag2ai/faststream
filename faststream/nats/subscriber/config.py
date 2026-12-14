@@ -6,6 +6,7 @@ from faststream._internal.configs import (
     SubscriberUsecaseConfig,
 )
 from faststream._internal.constants import EMPTY
+from faststream._internal.endpoint.subscriber import ReplyDestination
 from faststream.middlewares import AckPolicy
 from faststream.nats.configs import NatsBrokerConfig
 
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 class NatsSubscriberSpecificationConfig(SubscriberSpecificationConfig):
     subject: str
     queue: str | None
+    reply_destination: ReplyDestination | None = field(default_factory=ReplyDestination)
     # A JetStream consumer may address a stream through `filter_subjects` instead of `subject`,
     # so the specification layer needs them to render a meaningful address.
     filter_subjects: list[str] = field(default_factory=list)

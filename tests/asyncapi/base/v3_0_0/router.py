@@ -159,4 +159,4 @@ class RouterTestcase(AsyncAPI300Factory):
 
         schema = self.get_spec(broker).to_jsonable()
 
-        assert len(schema["channels"]) == 2
+        assert len(schema["channels"]) == 3

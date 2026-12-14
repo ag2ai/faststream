@@ -545,6 +545,8 @@ exclude-classes = '''
 '''
 
 [tool.typos.default.extend-identifiers]
+# Pydantic's JSON serialization setting for dates and times.
+ser_json_temporal = "ser_json_temporal"
 # Contributor handles in the generated release notes. Names, not misspellings.
 WellFREEzZ = "WellFREEzZ"
 RinZ27 = "RinZ27"

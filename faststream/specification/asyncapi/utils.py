@@ -101,7 +101,13 @@ def _rewrite_schema_ref(value: str, root_ref: str, names: dict[str, str]) -> str
     return value
 
 
-def move_schema_refs(original: Any, *, root_name: str, components: dict[str, Any]) -> Any:
+def move_schema_refs(
+    original: Any,
+    *,
+    root_name: str,
+    components: dict[str, Any],
+    component_name: str | None = None,
+) -> Any:
     """Move local definitions to AsyncAPI components without changing data literals."""
     data = deepcopy(original)
     known: ChainMap[str, Any] = ChainMap({}, components)
@@ -118,7 +124,8 @@ def move_schema_refs(original: Any, *, root_name: str, components: dict[str, Any
             return schema
         schema = schema.copy()
         if namespace and register:
-            payload_name = clear_key(schema.get("title", root_name))
+            payload_name = component_name if namespace == root_name else None
+            payload_name = payload_name or clear_key(schema.get("title", root_name))
             definitions = {
                 name: child
                 for key in ("$defs", "definitions")
@@ -201,9 +208,15 @@ def move_schema_refs(original: Any, *, root_name: str, components: dict[str, Any
         return schema
 
     title = data.get("title", root_name) if isinstance(data, dict) else root_name
+    # prepare_payload may have inlined a recursive root definition. Its local
+    # references must follow the root if a different component owns its title.
+    names = {title: component_name} if component_name is not None else {}
     try:
         return visit(
-            data, ref("components", "schemas", clear_key(title))["$ref"], {}, root_name
+            data,
+            ref("components", "schemas", component_name or clear_key(title))["$ref"],
+            names,
+            root_name,
         )
     finally:
         # Avoid retaining the component registry until cyclic garbage collection.

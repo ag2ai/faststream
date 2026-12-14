@@ -8,7 +8,7 @@ from tests.asyncapi.base.v3_0_0.basic import get_3_0_0_schema
 def test_every_address_is_named_as_declared() -> None:
     broker = MQTTBroker()
 
-    @broker.subscriber("logs/{level}")
+    @broker.subscriber("logs/{level}", no_reply=True)
     async def handle_logs(body: str) -> None: ...
 
     broker.publisher("cache{{shard}}")
@@ -31,7 +31,7 @@ def test_a_router_prefix_is_named_as_declared() -> None:
     broker = MQTTBroker()
     router = MQTTRouter(prefix="app{{v1}}/")
 
-    @router.subscriber("logs/{level}")
+    @router.subscriber("logs/{level}", no_reply=True)
     async def handle_logs(body: str) -> None: ...
 
     router.publisher("cache")

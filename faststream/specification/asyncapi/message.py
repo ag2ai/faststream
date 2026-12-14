@@ -1,19 +1,33 @@
 from copy import deepcopy
 from inspect import Parameter
-from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
+from types import UnionType
+from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
 from urllib.parse import unquote
 
+from fast_depends.core import CallModel
 from fast_depends.library.schema_processing import process_schema
 from fast_depends.library.serializer import OptionItem
+from fast_depends.pydantic import PydanticSerializer
+from pydantic import PlainSerializer, WrapSerializer
+from pydantic.errors import (
+    PydanticInvalidForJsonSchema,
+    PydanticSchemaGenerationError,
+    PydanticUserError,
+)
+from pydantic_core import PydanticOmit
 
 from faststream._internal.di.body import BodyBinding
 from faststream.exceptions import SetupError
+from faststream.response import Response
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from typing import Protocol
 
-    from fast_depends.core import CallModel
     from fast_depends.library.serializer import SerializerProto
+
+    class _ResponseSchema(Protocol):
+        def get_response_schema(self) -> dict[str, Any] | None: ...
 
 
 _DEFINITIONS = ("$defs", "definitions")
@@ -30,6 +44,59 @@ def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
         msg = "AsyncAPI requires a serializer with JSON Schema support."
         raise SetupError(msg)
     return _payload_schema(serializer, list(binding.params), prefix)
+
+
+def generic_response_type(annotation: Any) -> Any:
+    """The broker encodes the returned object without the handler's type adapter."""
+    if get_origin(annotation) is Annotated:
+        base, *metadata = get_args(annotation)
+        keep = [
+            m for m in metadata if not isinstance(m, (PlainSerializer, WrapSerializer))
+        ]
+        if len(keep) != len(metadata):
+            return Annotated[(base, *keep)] if keep else base
+    if get_origin(annotation) in {Union, UnionType} and any(
+        isinstance(arm, type) and issubclass(arm, Response)
+        for arm in get_args(annotation)
+    ):
+        # Pydantic silently drops opaque union members.
+        return Any
+    return annotation
+
+
+def parse_handler_response(call: "CallModel | _ResponseSchema") -> dict[str, Any] | None:
+    """Describe the handler result with the configured serializer or FastAPI."""
+    try:
+        if not isinstance(call, CallModel):
+            return call.get_response_schema()
+        serializer = call.serializer
+        if serializer is None:
+            return None
+        if isinstance(call.serializer_cls, PydanticSerializer):
+            annotation = serializer.response_option["return"].field_type
+            result = generic_response_type(annotation)
+            if result is not annotation:
+                serializer = call.serializer_cls(
+                    name=serializer.name, options=[], response_type=result
+                )
+        return serializer.get_response_schema()
+    except (
+        NotImplementedError,
+        PydanticInvalidForJsonSchema,
+        PydanticSchemaGenerationError,
+        PydanticOmit,
+    ):
+        # A custom serializer may omit schemas, and an opaque Response has none.
+        return None
+    except PydanticUserError as exc:
+        if exc.code == "class-not-fully-defined":
+            return None
+        raise
+    except TypeError as exc:
+        # MsgSpec cannot describe arbitrary Python objects such as Response.
+        if str(exc).startswith("Generating JSON schema for custom types requires"):
+            return None
+        raise
 
 
 def payload_schema(

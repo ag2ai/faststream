@@ -100,7 +100,7 @@ def test_base_security_schema() -> None:
     broker = KafkaBroker("localhost:9092", security=security)
 
     @broker.publisher("test_2")
-    @broker.subscriber("test_1")
+    @broker.subscriber("test_1", no_reply=True)
     async def test_topic(msg: str) -> str:
         pass
 
@@ -121,7 +121,7 @@ def test_plaintext_security_schema() -> None:
     broker = KafkaBroker("localhost:9092", security=security)
 
     @broker.publisher("test_2")
-    @broker.subscriber("test_1")
+    @broker.subscriber("test_1", no_reply=True)
     async def test_topic(msg: str) -> str:
         pass
 
@@ -150,7 +150,7 @@ def test_scram256_security_schema() -> None:
     broker = KafkaBroker("localhost:9092", security=security)
 
     @broker.publisher("test_2")
-    @broker.subscriber("test_1")
+    @broker.subscriber("test_1", no_reply=True)
     async def test_topic(msg: str) -> str:
         pass
 
@@ -179,7 +179,7 @@ def test_scram512_security_schema() -> None:
     broker = KafkaBroker("localhost:9092", security=security)
 
     @broker.publisher("test_2")
-    @broker.subscriber("test_1")
+    @broker.subscriber("test_1", no_reply=True)
     async def test_topic(msg: str) -> str:
         pass
 
@@ -206,7 +206,7 @@ def test_oauthbearer_security_schema() -> None:
     broker = KafkaBroker("localhost:9092", security=security)
 
     @broker.publisher("test_2")
-    @broker.subscriber("test_1")
+    @broker.subscriber("test_1", no_reply=True)
     async def test_topic(msg: str) -> str:
         pass
 
@@ -233,7 +233,7 @@ def test_gssapi_security_schema() -> None:
     broker = KafkaBroker("localhost:9092", security=security)
 
     @broker.publisher("test_2")
-    @broker.subscriber("test_1")
+    @broker.subscriber("test_1", no_reply=True)
     async def test_topic(msg: str) -> str:
         pass
 

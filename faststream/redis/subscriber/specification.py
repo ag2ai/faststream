@@ -1,6 +1,9 @@
 from typing import TYPE_CHECKING, Any
 
-from faststream._internal.endpoint.subscriber import SubscriberSpecification
+from faststream._internal.endpoint.subscriber import (
+    ReplyDestination,
+    SubscriberSpecification,
+)
 from faststream.redis.configs import RedisBrokerConfig
 from faststream.redis.schemas import ListSub, PubSub, StreamSub
 from faststream.specification.asyncapi.utils import resolve_payloads
@@ -19,6 +22,8 @@ class RedisSubscriberSpecification(
     SubscriberSpecification[RedisBrokerConfig, RedisSubscriberSpecificationConfig],
 ):
     __slots__ = ()
+
+    reply_destination = ReplyDestination(header="reply_to")
 
     def get_schema(self) -> dict[str, SubscriberSpec]:
         payloads = self.get_payloads()

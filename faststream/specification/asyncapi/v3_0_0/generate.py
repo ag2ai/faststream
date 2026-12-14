@@ -11,6 +11,7 @@ from faststream.specification.asyncapi.utils import (
     pop_schema_definitions,
     ref,
 )
+from faststream.specification.asyncapi.v3_0_0.reply import Reply
 from faststream.specification.asyncapi.v3_0_0.schema import (
     ApplicationInfo,
     ApplicationSchema,
@@ -96,8 +97,10 @@ def get_app_schema(
 
     servers, broker_servers = get_broker_server(*brokers)
 
+    replies: dict[str, Reply] = {}
     list_of_channels_operations = [
-        get_broker_channels(br, servers=srv) for br, srv in broker_servers.items()
+        get_broker_channels(br, servers=srv, replies=replies)
+        for br, srv in broker_servers.items()
     ]
     list_of_channels = (itchannel for itchannel, _ in list_of_channels_operations)
     list_of_operations = (itoperation for _, itoperation in list_of_channels_operations)
@@ -126,6 +129,10 @@ def get_app_schema(
             )
 
         channel.messages = msgs
+
+    for key, reply in replies.items():
+        if operations.get(key) is reply.operation:
+            reply.register(channels, messages, payloads)
 
     return ApplicationSchema(
         info=ApplicationInfo(
@@ -213,6 +220,8 @@ def get_broker_server(
 def get_broker_channels(
     broker: "BrokerUsecase[MsgType, ConnectionType, Any]",
     servers: list[str] | None = None,
+    *,
+    replies: dict[str, Reply] | None = None,
 ) -> tuple[dict[str, Channel], dict[str, Operation]]:
     """Get the broker channels for an application."""
     channels = {}
@@ -224,6 +233,12 @@ def get_broker_channels(
 
     for sub in filter(lambda s: s.specification.include_in_schema, broker.subscribers):
         sub_schema = sub.schema()
+        destination = sub.specification.reply_destination
+        reply_payloads = (
+            sub.specification.get_reply_payloads()
+            if replies is not None and not sub.no_reply and destination is not None
+            else []
+        )
 
         # A title cannot name the operations of several channels: written once
         # per channel it leaves one operation and the rest unreferenced.
@@ -262,6 +277,13 @@ def get_broker_channels(
                 channel=Reference(**ref("channels", channel_key)),
                 operation=sub_channel.operation,
             )
+            if replies is not None and destination is not None and reply_payloads:
+                replies[operation_key] = Reply(
+                    operation=operations[operation_key],
+                    channel_key=channel_key,
+                    payloads=reply_payloads,
+                    header=destination.header,
+                )
 
     for pub in filter(lambda p: p.specification.include_in_schema, broker.publishers):
         for pub_key, pub_channel in pub.schema().items():

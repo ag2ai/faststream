@@ -19,10 +19,28 @@
           "$ref": "#/servers/development"
         }
       ]
+    },
+    "logs.{level}:Handle:Reply": {
+      "messages": {
+        "Message": {
+          "$ref": "#/components/messages/logs.%7Blevel%7D:Handle:Reply:Message"
+        }
+      },
+      "servers": [
+        {
+          "$ref": "#/servers/development"
+        }
+      ]
     }
   },
   "components": {
     "messages": {
+      "logs.{level}:Handle:Reply:Message": {
+        "payload": {
+          "type": "null"
+        },
+        "title": "logs.{level}:Handle:Reply:Message"
+      },
       "logs.{level}:Handle:SubscribeMessage": {
         "correlationId": {
           "location": "$message.header#/correlation_id"
@@ -55,7 +73,20 @@
         {
           "$ref": "#/channels/logs.%7Blevel%7D:Handle/messages/SubscribeMessage"
         }
-      ]
+      ],
+      "reply": {
+        "address": {
+          "location": "$message.header#/reply_to"
+        },
+        "channel": {
+          "$ref": "#/channels/logs.%7Blevel%7D:Handle:Reply"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/logs.%7Blevel%7D:Handle:Reply/messages/Message"
+          }
+        ]
+      }
     }
   },
   "servers": {

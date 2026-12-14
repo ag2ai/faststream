@@ -20,9 +20,15 @@ class TopicChannelsTestcase(BaseTopicChannelsTestcase, AsyncAPI300Factory):
             {
                 "Titled:firstSubscribe": IsPartialDict(
                     channel={"$ref": "#/channels/Titled:first"},
+                    reply=IsPartialDict(
+                        channel={"$ref": "#/channels/Titled:first:Reply"}
+                    ),
                 ),
                 "Titled:secondSubscribe": IsPartialDict(
                     channel={"$ref": "#/channels/Titled:second"},
+                    reply=IsPartialDict(
+                        channel={"$ref": "#/channels/Titled:second:Reply"}
+                    ),
                 ),
             },
         )
