@@ -236,6 +236,7 @@ class FakeProducer(ZmqttBaseProducer):
             version=self._version,
             qos=cmd.qos,
             retain=cmd.retain,
+            reply_to=cmd.reply_to,
             correlation_id=cmd.correlation_id,
             headers=cmd.headers,
             serializer=self.broker.config.fd_config._serializer,
@@ -251,7 +252,7 @@ class FakeProducer(ZmqttBaseProducer):
 
             return await build_message(
                 message=result.body,
-                topic=cmd.destination,
+                topic=cmd.reply_to or cmd.destination,
                 version=self._version,
                 correlation_id=result.correlation_id,
                 headers=result.headers,
