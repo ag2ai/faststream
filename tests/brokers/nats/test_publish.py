@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -8,11 +8,17 @@ import pytest
 from nats.js.errors import BadRequestError, NotFoundError
 
 from faststream import Context
+from faststream._internal.parser import DefaultCodec
 from faststream.exceptions import FeatureNotSupportedException
 from faststream.nats import JStream, NatsBroker, NatsMessage, NatsResponse, Schedule
 from tests.brokers.base.publish import BrokerPublishTestcase
 
 from .basic import NatsTestcaseConfig
+
+if TYPE_CHECKING:
+    from fast_depends.library.serializer import SerializerProto
+
+    from faststream._internal.basic_types import SendableMessage
 
 
 @pytest.mark.connected()
@@ -433,6 +439,41 @@ class TestCounter(NatsTestcaseConfig):
 
             with pytest.raises(NotFoundError):
                 await broker.get_counter(queue, stream=queue)
+
+    @pytest.mark.asyncio()
+    async def test_increment_counter_with_custom_codec(
+        self,
+        queue: str,
+        mock: MagicMock,
+        event: asyncio.Event,
+    ) -> None:
+        class EncodeError(Exception):
+            pass
+
+        class FailingEncodeCodec(DefaultCodec):
+            async def encode(
+                self,
+                msg: "SendableMessage",
+                serializer: "SerializerProto | None" = None,
+            ) -> tuple[bytes, str | None]:
+                raise EncodeError
+
+        broker = self.get_broker(apply_types=True, codec=FailingEncodeCodec())
+
+        @broker.subscriber(queue, stream=JStream(queue, allow_msg_counter=True))
+        async def handle(body: Any, msg: NatsMessage) -> None:
+            mock(body, msg.headers.get("Nats-Incr"))
+            event.set()
+
+        async with broker:
+            await broker.start()
+            with pytest.raises(EncodeError):
+                await broker.publish("hello", queue, stream=queue)
+            value = await broker.increment_counter(queue, 3)
+            await asyncio.wait_for(event.wait(), timeout=3)
+
+        assert value == 3
+        mock.assert_called_once_with({"val": "3"}, "+3")
 
 
 @pytest.mark.nats()
