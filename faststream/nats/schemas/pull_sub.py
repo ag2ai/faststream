@@ -17,11 +17,15 @@ class PullSub(Generic[BatchT_co]):
             `batch=True`; timeout per request with `batch=False`. `None` waits until the batch
             is full with `batch=True` (default is `5.0`).
         batch (bool): Whether to propagate consuming batch as iterable object to your handler (default is `False`).
+        min_ack_pending (:obj:`int`, optional): Deliver messages when ack_pending >= min_ack_pending.
+        min_pending (:obj:`int`, optional): Deliver messages when num_pending >= min_pending.
     """
 
     __slots__ = (
         "batch",
         "batch_size",
+        "min_ack_pending",
+        "min_pending",
         "timeout",
     )
 
@@ -31,6 +35,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: Literal[False] = False,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     @overload
@@ -39,6 +45,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: Literal[True] = ...,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     @overload
@@ -47,6 +55,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: bool = ...,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None: ...
 
     def __init__(
@@ -54,6 +64,8 @@ class PullSub(Generic[BatchT_co]):
         batch_size: int = 1,
         timeout: float | None = 5.0,
         batch: bool = False,
+        min_pending: int | None = None,
+        min_ack_pending: int | None = None,
     ) -> None:
         if batch_size < 1:
             message = "You must specify a positive `batch_size`."
@@ -61,10 +73,18 @@ class PullSub(Generic[BatchT_co]):
         if timeout is not None and timeout <= 0:
             message = "You must specify a positive `timeout` or None."
             raise ValueError(message)
+        if min_pending is not None and min_pending < 1:
+            message = "You must specify a positive `min_pending`."
+            raise ValueError(message)
+        if min_ack_pending is not None and min_ack_pending < 1:
+            message = "You must specify a positive `min_ack_pending`."
+            raise ValueError(message)
 
         self.batch_size = batch_size
         self.batch = batch
         self.timeout = timeout
+        self.min_pending = min_pending
+        self.min_ack_pending = min_ack_pending
 
     @overload
     @classmethod

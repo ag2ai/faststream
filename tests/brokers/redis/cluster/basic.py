@@ -1,7 +1,9 @@
-import asyncio
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncGenerator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any, overload
 
+import pytest
+from redis.asyncio import RedisCluster
 from typing_extensions import override
 
 from faststream.redis import (
@@ -12,19 +14,6 @@ from faststream.redis import (
 from tests.brokers.base.basic import BaseTestcaseConfig
 
 from .settings import SettingsCluster
-
-
-async def assert_tasks_completed(
-    done: set[asyncio.Task[Any]], pending: set[asyncio.Task[Any]]
-) -> None:
-    if pending:
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
-
-    for task in done:
-        task.result()
-    assert not pending, "Timed out waiting for publication and delivery"
 
 
 class RedisClusterTestcaseConfig(BaseTestcaseConfig[RedisClusterBroker]):
@@ -51,6 +40,35 @@ class RedisClusterTestcaseConfig(BaseTestcaseConfig[RedisClusterBroker]):
 
     def get_router(self, **kwargs: Any) -> RedisRouter:
         return RedisRouter(**kwargs)
+
+    @overload
+    def patch_broker(
+        self,
+        brokers: RedisClusterBroker,
+        **kwargs: Any,
+    ) -> AbstractAsyncContextManager[RedisClusterBroker]: ...
+
+    @overload
+    def patch_broker(
+        self,
+        *brokers: RedisClusterBroker,
+        **kwargs: Any,
+    ) -> AbstractAsyncContextManager[tuple[RedisClusterBroker, ...]]: ...
+
+    @override
+    @asynccontextmanager
+    async def patch_broker(
+        self, *brokers: RedisClusterBroker, **kwargs: Any
+    ) -> AsyncGenerator[Any, None]:
+        async with super().patch_broker(*brokers, **kwargs) as result:
+            for broker in brokers:
+                if broker.routers:
+                    # Router subscriptions use redis-py's async Pub/Sub, which
+                    # needs the cluster slot map before the first SUBSCRIBE.
+                    if not hasattr(RedisCluster, "pubsub"):
+                        pytest.skip("Redis Cluster router Pub/Sub requires redis-py 8+")
+                    assert await broker.ping()
+            yield result
 
 
 class RedisClusterMemoryTestcaseConfig(RedisClusterTestcaseConfig):

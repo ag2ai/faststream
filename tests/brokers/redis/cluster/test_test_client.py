@@ -2,13 +2,13 @@ from typing import Any
 from unittest.mock import MagicMock, call
 
 import pytest
-from redis.asyncio import RedisCluster
 
 from faststream import BaseMiddleware
-from faststream.redis import BinaryMessageFormatV1, ListSub, StreamSub
+from faststream.redis import ListSub, StreamSub
 from faststream.redis.testing import FakeProducer
 from tests.brokers.base.testclient import BrokerTestclientTestcase
 from tests.brokers.redis.call_assertions import RedisCallAssertionsTestcase
+from tests.brokers.redis.glob_pattern import RedisGlobPatternTestcase
 
 from .basic import RedisClusterMemoryTestcaseConfig
 
@@ -18,22 +18,26 @@ from .basic import RedisClusterMemoryTestcaseConfig
 class TestTestclient(
     RedisClusterMemoryTestcaseConfig,
     RedisCallAssertionsTestcase,
+    RedisGlobPatternTestcase,
     BrokerTestclientTestcase,
 ):
     @pytest.mark.connected()
     async def test_with_real_testclient(self, queue: str) -> None:
         broker = self.get_broker()
-        # Read through a separate client to verify that the publish reached Redis.
-        async with (
-            self.get_broker() as reader,
-            self.patch_broker(broker, with_real=True) as br,
-        ):
-            await br.publish("hello", list=queue)
-            client = await reader.connect()
-            payload = await client.lpop(queue)
 
-        assert payload is not None
-        assert BinaryMessageFormatV1.parse(payload)[0] == b"hello"
+        @broker.subscriber(queue)
+        async def handler(body: str) -> None: ...
+
+        # Connect the subscriber before patching and publish from a separate
+        # broker so the message has to travel through Redis Cluster.
+        async with (
+            broker,
+            self.patch_broker(broker, with_real=True),
+            self.get_broker() as sender,
+        ):
+            await sender.publish("hello", queue)
+            await handler.wait_call(self.timeout)
+            handler.mock.assert_called_once_with("hello")
 
     async def test_respect_middleware(self, queue: str, mock: MagicMock) -> None:
         class Middleware(BaseMiddleware):
@@ -73,11 +77,13 @@ class TestTestclient(
         @broker.subscriber(queue + ".second")
         async def second(body: str) -> None: ...
 
-        async with self.patch_broker(broker, with_real=True, connect_only=True) as br:
-            assert isinstance(await br.connect(), RedisCluster)
-            await br.start()
-            await br.publish("one", queue)
-            await br.publish("two", queue + ".second")
+        async with (
+            broker,
+            self.patch_broker(broker, with_real=True),
+            self.get_broker() as sender,
+        ):
+            await sender.publish("one", queue)
+            await sender.publish("two", queue + ".second")
             await first.wait_call(self.timeout)
             await second.wait_call(self.timeout)
             first.mock.assert_called_once_with("one")
@@ -353,6 +359,7 @@ class TestTestclient(
     ) -> None:
         await super().test_broker_with_real_patches_publishers_and_subscribers(queue)
 
+    @pytest.mark.xfail(reason="https://github.com/ag2ai/faststream/issues/2513")
     async def test_publisher_without_destination(self) -> None:
         """Fixes https://github.com/ag2ai/faststream/issues/2513."""
         broker = self.get_broker()

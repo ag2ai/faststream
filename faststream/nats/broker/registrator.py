@@ -81,6 +81,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: int | None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -120,6 +126,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: int | None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -159,6 +171,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: Literal[1] | None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -198,6 +216,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: int = ...,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -237,6 +261,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -276,6 +306,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -315,6 +351,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -354,6 +396,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -393,6 +441,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: int | None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -432,6 +486,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         max_workers: int | None = None,
         ack_policy: AckPolicy = EMPTY,
         no_reply: bool = False,
+        pause_until: str | None = None,
+        name: str | None = None,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
@@ -479,6 +539,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
             description: AsyncAPI subscriber object description. Uses decorated docstring as default.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the subscriber persistent or not.
+            pause_until: Consumer pause until timestamp.
+            name: Consumer name, it doesn't replace durable. Be careful, the consumer remains ephemeral.
+            priority_policy: priority policy for a consumer.
+            priority_timeout: the duration (seconds) after which the client will be unpinned if no new.
+            priority_groups: priority groups this consumer supports.
+            priority_group: specific priority group.
 
         Returns:
             LogicSubscriber[Any]: The created subscriber object.
@@ -507,6 +573,12 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
             inbox_prefix=inbox_prefix,
             ack_policy=ack_policy,
             no_reply=no_reply,
+            pause_until=pause_until,
+            name=name,
+            priority_policy=priority_policy,
+            priority_timeout=priority_timeout,
+            priority_groups=priority_groups,
+            priority_group=priority_group,
             broker_config=cast("NatsBrokerConfig", self.config),
             # AsyncAPI
             title_=title,
@@ -539,6 +611,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         description: str | None = None,
         schema: Any | None = None,
         include_in_schema: bool = True,
+        msg_ttl: float | None = None,
     ) -> "LogicPublisher":
         """Creates long-living and AsyncAPI-documented publisher object.
 
@@ -562,6 +635,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
                 Should be any python-native object annotation or `pydantic.BaseModel`.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the publisher persistent or not.
+            msg_ttl: Per-message TTL in seconds. It works correctly only with JetStream.
         """
         stream = self._stream_builder.create(stream)
 
@@ -573,6 +647,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
             # JS
             timeout=timeout,
             stream=stream,
+            msg_ttl=msg_ttl,
             # Specific
             broker_config=cast("NatsBrokerConfig", self.config),
             # AsyncAPI

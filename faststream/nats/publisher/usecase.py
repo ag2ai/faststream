@@ -51,6 +51,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
         self.timeout = config.timeout or 0.5
         self.headers = config.headers or {}
         self.reply_to = config.reply_to
+        self.msg_ttl = config.msg_ttl
 
     @override
     def __call__(
@@ -80,6 +81,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
         correlation_id: str | None = None,
         stream: None = None,
         timeout: float | None = None,
+        msg_ttl: float | None = None,
     ) -> None: ...
 
     @overload
@@ -92,6 +94,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
         correlation_id: str | None = None,
         stream: str | None = None,
         timeout: float | None = None,
+        msg_ttl: float | None = None,
     ) -> "PubAck": ...
 
     @override
@@ -104,6 +107,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
         correlation_id: str | None = None,
         stream: str | None = None,
         timeout: float | None = None,
+        msg_ttl: float | None = None,
     ) -> Optional["PubAck"]:
         """Publish message directly.
 
@@ -126,6 +130,9 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
                 Can be omitted without any effect if you doesn't want PubAck frame.
             timeout:
                 Timeout to send message to NATS.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `None` if you publishes a regular message.
@@ -140,6 +147,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
             stream=stream or getattr(self.stream, "name", None),
             timeout=timeout or self.timeout,
             _publish_type=PublishType.PUBLISH,
+            msg_ttl=msg_ttl or self.msg_ttl,
         )
 
         response: PubAck | None
@@ -199,6 +207,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
         correlation_id: str | None = None,
         stream: str | None = None,
         timeout: float = 0.5,
+        msg_ttl: float | None = None,
     ) -> "NatsMessage":
         """Make a synchronous request to outer subscriber.
 
@@ -221,6 +230,9 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
                 This allows to make RPC calls over JetStream subjects.
             timeout:
                 Timeout to send message to NATS.
+            msg_ttl:
+                Per-message TTL in seconds.
+                It works correctly only with JetStream.
 
         Returns:
             `faststream.nats.message.NatsMessage` object as an outer subscriber response.
@@ -233,6 +245,7 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
             correlation_id=correlation_id or self._outer_config.id_generator(),
             stream=stream or getattr(self.stream, "name", None),
             _publish_type=PublishType.REQUEST,
+            msg_ttl=msg_ttl or self.msg_ttl,
         )
 
         if cmd.stream:

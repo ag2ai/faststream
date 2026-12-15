@@ -371,11 +371,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: None = None,
         deliver_policy: None = None,
         headers_only: None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: Literal[False] = False,
         kv_watch: None = None,
         obj_watch: Literal[False] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: None = None,
         # broker arguments
@@ -416,11 +422,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: bool | None = None,
         deliver_policy: Optional["api.DeliverPolicy"] = None,
         headers_only: bool | None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: Literal[False] = False,
         kv_watch: None = None,
         obj_watch: Literal[False] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: Union[str, "JStream"] = ...,
         # broker arguments
@@ -461,11 +473,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: bool | None = None,
         deliver_policy: Optional["api.DeliverPolicy"] = None,
         headers_only: bool | None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: Union[Literal[True], "PullSub[Literal[False]]"] = ...,
         kv_watch: None = None,
         obj_watch: Literal[False] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: Union[str, "JStream"] = ...,
         # broker arguments
@@ -506,11 +524,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: bool | None = None,
         deliver_policy: Optional["api.DeliverPolicy"] = None,
         headers_only: bool | None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: Union[Literal[True], "PullSub[Literal[False]]"] = ...,
         kv_watch: None = None,
         obj_watch: Literal[False] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: Union[str, "JStream"] = ...,
         # broker arguments
@@ -551,11 +575,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: bool | None = None,
         deliver_policy: Optional["api.DeliverPolicy"] = None,
         headers_only: bool | None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: "PullSub[Literal[True]]" = ...,
         kv_watch: None = None,
         obj_watch: Literal[False] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: Union[str, "JStream"] = ...,
         # broker arguments
@@ -596,11 +626,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: bool | None = None,
         deliver_policy: Optional["api.DeliverPolicy"] = None,
         headers_only: bool | None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: "PullSub" = ...,
         kv_watch: None = None,
         obj_watch: Literal[False] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: Union[str, "JStream"] = ...,
         # broker arguments
@@ -641,11 +677,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: None = None,
         deliver_policy: None = None,
         headers_only: None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: Literal[False] = False,
         kv_watch: Union[str, "KvWatch"] = ...,
         obj_watch: Literal[False] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: None = None,
         # broker arguments
@@ -686,11 +728,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: None = None,
         deliver_policy: None = None,
         headers_only: None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: Literal[False] = False,
         kv_watch: None = None,
         obj_watch: Union[Literal[True], "ObjWatch"] = ...,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: None = None,
         # broker arguments
@@ -731,11 +779,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: bool | None = None,
         deliver_policy: Optional["api.DeliverPolicy"] = None,
         headers_only: bool | None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: Union[bool, "PullSub"] = False,
         kv_watch: Union[str, "KvWatch", None] = None,
         obj_watch: Union[bool, "ObjWatch"] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: Union[str, "JStream", None] = None,
         # broker arguments
@@ -776,11 +830,17 @@ class NatsRouter(StreamRouter["Msg"]):
         flow_control: bool | None = None,
         deliver_policy: Optional["api.DeliverPolicy"] = None,
         headers_only: bool | None = None,
+        name: str | None = None,
+        pause_until: str | None = None,
         # pull arguments
         pull_sub: Union[bool, "PullSub"] = False,
         kv_watch: Union[str, "KvWatch", None] = None,
         obj_watch: Union[bool, "ObjWatch"] = False,
         inbox_prefix: bytes = api.INBOX_PREFIX,
+        priority_policy: api.PriorityPolicy | None = None,
+        priority_timeout: float | None = None,
+        priority_groups: list[str] | None = None,
+        priority_group: str | None = None,
         # custom
         stream: Union[str, "JStream", None] = None,
         # broker arguments
@@ -901,6 +961,12 @@ class NatsRouter(StreamRouter["Msg"]):
                 when it makes sense.
                 Read more about it in the
                 [FastAPI docs for Response Model - Return Type](https://fastapi.tiangolo.com/tutorial/response-model/#response_model_exclude_none).
+            pause_until: Consumer pause until timestamp.
+            name: Consumer name, it doesn't replace durable. Be careful, the consumer remains ephemeral.
+            priority_policy: priority policy for a consumer.
+            priority_timeout: the duration (seconds) after which the client will be unpinned if no new.
+            priority_groups: priority groups this consumer supports.
+            priority_group: specific priority group.
 
         Returns:
             LogicSubscriber[Any]: The created subscriber object.
@@ -934,6 +1000,12 @@ class NatsRouter(StreamRouter["Msg"]):
                 description=description,
                 include_in_schema=include_in_schema,
                 dependencies=dependencies,
+                pause_until=pause_until,
+                name=name,
+                priority_policy=priority_policy,
+                priority_timeout=priority_timeout,
+                priority_groups=priority_groups,
+                priority_group=priority_group,
                 # FastAPI args
                 response_model=response_model,
                 response_model_include=response_model_include,
@@ -959,6 +1031,7 @@ class NatsRouter(StreamRouter["Msg"]):
         description: str | None = None,
         schema: Any | None = None,
         include_in_schema: bool = True,
+        msg_ttl: float | None = None,
     ) -> "LogicPublisher":
         """Creates long-living and AsyncAPI-documented publisher object.
 
@@ -976,6 +1049,7 @@ class NatsRouter(StreamRouter["Msg"]):
             schema: AsyncAPI publishing message type.
                 Should be any python-native object annotation or `pydantic.BaseModel`.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
+            msg_ttl: Per-message TTL in seconds. It works correctly only with JetStream.
         """
         return self.broker.publisher(
             subject,
@@ -987,4 +1061,5 @@ class NatsRouter(StreamRouter["Msg"]):
             description=description,
             schema=schema,
             include_in_schema=include_in_schema,
+            msg_ttl=msg_ttl,
         )

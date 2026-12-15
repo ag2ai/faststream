@@ -5,67 +5,31 @@ import anyio
 import pytest
 
 from faststream.exceptions import NackMessage
-from faststream.redis import RedisClusterBroker, StreamSub
+from faststream.redis import StreamSub
 from tests.brokers.redis.stream_claim import make_pending
 
-from .basic import RedisClusterTestcaseConfig, assert_tasks_completed
+from .basic import RedisClusterTestcaseConfig
 
 
 @pytest.mark.connected()
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 class TestAutoClaim(RedisClusterTestcaseConfig):
-    async def publish_and_wait_for_reclaim(
-        self, broker: RedisClusterBroker, queue: str, done: asyncio.Event
-    ) -> None:
-        async with broker:
-            client = await broker.connect()
-            with patch.object(client, "xautoclaim", wraps=client.xautoclaim) as claim:
-                await broker.start()
-                await broker.publish("one", stream=queue)
-                done_tasks, pending_tasks = await asyncio.wait(
-                    (
-                        asyncio.create_task(broker.publish("two", stream=queue)),
-                        asyncio.create_task(done.wait()),
-                    ),
-                    timeout=self.timeout,
-                )
-                await assert_tasks_completed(done_tasks, pending_tasks)
-        assert claim.called
-
+    @pytest.mark.parametrize(
+        ("batch", "expected"),
+        (
+            pytest.param(False, ["one", "two"], id="single"),
+            pytest.param(True, [["one"], ["two"]], id="batch"),
+        ),
+    )
     async def test_handler_reclaims_nacked_messages(
         self,
         queue: str,
         mock: MagicMock,
         mock2: MagicMock,
         event: asyncio.Event,
-    ) -> None:
-        broker = self.get_broker()
-
-        @broker.subscriber(stream=StreamSub(queue, group="workers", consumer="first"))
-        async def first(body: str) -> None:
-            mock(body)
-            raise NackMessage
-
-        @broker.subscriber(
-            stream=StreamSub(queue, group="workers", consumer="retry", min_idle_time=50)
-        )
-        async def retry(body: str) -> None:
-            mock2(body)
-            if mock2.call_count == 2:
-                event.set()
-
-        await self.publish_and_wait_for_reclaim(broker, queue, event)
-
-        assert mock.call_args_list == [call("one"), call("two")]
-        assert mock2.call_args_list == [call("one"), call("two")]
-
-    async def test_batch_handler_reclaims_nacked_messages(
-        self,
-        queue: str,
-        mock: MagicMock,
-        mock2: MagicMock,
-        event: asyncio.Event,
+        batch: bool,
+        expected: list[str] | list[list[str]],
     ) -> None:
         broker = self.get_broker()
 
@@ -76,18 +40,26 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
 
         @broker.subscriber(
             stream=StreamSub(
-                queue, group="workers", consumer="retry", min_idle_time=50, batch=True
+                queue, group="workers", consumer="retry", min_idle_time=50, batch=batch
             )
         )
-        async def retry(body: list[str]) -> None:
+        async def retry(body: str | list[str]) -> None:
             mock2(body)
             if mock2.call_count == 2:
                 event.set()
 
-        await self.publish_and_wait_for_reclaim(broker, queue, event)
+        async with self.patch_broker(broker):
+            client = await broker.connect()
+            with patch.object(client, "xautoclaim", wraps=client.xautoclaim) as claim:
+                await broker.start()
+                with anyio.fail_after(self.timeout):
+                    await broker.publish("one", stream=queue)
+                    await broker.publish("two", stream=queue)
+                    await event.wait()
 
+        assert claim.called
         assert mock.call_args_list == [call("one"), call("two")]
-        assert mock2.call_args_list == [call(["one"]), call(["two"])]
+        assert mock2.call_args_list == [call(body) for body in expected]
 
     async def test_get_one_cursor_wraps_over_pending_entries(
         self, queue: str, mock: MagicMock
@@ -97,7 +69,7 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
             stream=StreamSub(queue, group="workers", consumer="retry", min_idle_time=0)
         )
 
-        async with broker:
+        async with self.patch_broker(broker):
             await make_pending(broker, queue, "workers", ("one", "two", "three"))
             await broker.publish("unread", stream=queue)
             await broker.start()
@@ -123,7 +95,7 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
             stream=StreamSub(queue, group="workers", consumer="retry", min_idle_time=0)
         )
 
-        async with broker:
+        async with self.patch_broker(broker):
             await make_pending(broker, queue, "workers", ("one", "two", "three"))
             await broker.publish("unread", stream=queue)
             await broker.start()
@@ -141,13 +113,45 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
             call("one"),
         ]
 
+    @pytest.mark.parametrize(
+        "use_iterator",
+        (pytest.param(False, id="get-one"), pytest.param(True, id="iterator")),
+    )
+    async def test_reclaim_only_idle_entries(
+        self, queue: str, use_iterator: bool
+    ) -> None:
+        broker = self.get_broker()
+        subscriber = broker.subscriber(
+            stream=StreamSub(
+                queue, group="workers", consumer="retry", min_idle_time=60000
+            )
+        )
+
+        async with self.patch_broker(broker):
+            await broker.start()
+            client = await broker.connect()
+            await broker.publish("recent", stream=queue)
+            idle_id = await broker.publish("idle", stream=queue)
+            await client.xreadgroup("workers", "first", {queue: ">"}, count=2)
+            # Set the delivery age on Redis so only the second entry can be claimed.
+            await client.xclaim(queue, "workers", "first", 0, [idle_id], idle=120000)  # type: ignore[no-untyped-call]
+            await broker.publish("unread", stream=queue)
+
+            with anyio.fail_after(self.timeout):
+                if use_iterator:
+                    message = await anext(aiter(subscriber))
+                else:
+                    message = await subscriber.get_one(timeout=self.timeout)
+                    assert message is not None
+                assert await message.decode() == "idle"
+
     async def test_get_one_without_pending_entries(self, queue: str) -> None:
         broker = self.get_broker()
         subscriber = broker.subscriber(
             stream=StreamSub(queue, group="workers", consumer="retry", min_idle_time=0)
         )
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
             await broker.publish("unread", stream=queue)
             assert await subscriber.get_one(timeout=self.timeout) is None
@@ -158,7 +162,7 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
             stream=StreamSub(queue, group="workers", consumer="retry", min_idle_time=0)
         )
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
             client = await broker.connect()
             message_id = await broker.publish("deleted", stream=queue)

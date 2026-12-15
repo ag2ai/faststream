@@ -25,3 +25,4 @@ class NatsPublisherConfig(PublisherUsecaseConfig):
     headers: dict[str, str] | None
     stream: Optional["JStream"]
     timeout: float | None
+    msg_ttl: float | None

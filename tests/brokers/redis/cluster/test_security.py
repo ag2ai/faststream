@@ -57,11 +57,17 @@ class TestSecurity(RedisClusterTestcaseConfig):
         assert opts.get("ssl") is True
         assert opts.get("ssl_ca_certs") == "/path/to/ca.pem"
 
-    def test_sasl_plaintext_with_ssl(self) -> None:
+    @pytest.mark.parametrize(
+        "use_ssl",
+        (pytest.param(False, id="plain"), pytest.param(True, id="tls")),
+    )
+    def test_sasl_plaintext(self, use_ssl: bool) -> None:
         broker = self.get_broker(
-            security=SASLPlaintext(username="user", password="pass", use_ssl=True),
+            security=SASLPlaintext(username="user", password="pass", use_ssl=use_ssl),
         )
         opts = broker.config.broker_config.connection._options
-        assert opts.get("ssl") is True
-        assert opts.get("username") == "user"
-        assert opts.get("password") == "pass"
+        assert (opts.get("ssl", False), opts["username"], opts["password"]) == (
+            use_ssl,
+            "user",
+            "pass",
+        )

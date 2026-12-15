@@ -35,6 +35,7 @@ At the same time, in the `subject` of our consumers, we specify the *pattern* th
 !!! note
     Note that all consumers are subscribed using the same `queue_group`. Within the same service, this does not make sense, since messages will come to these handlers in turn.
     Here, we emulate the work of several consumers and load balancing between them.
+    Important to note that `name` is not a replacement for `durable`, the consumer still remains ephemeral.
 
 ### Message Distribution
 

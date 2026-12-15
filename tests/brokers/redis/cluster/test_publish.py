@@ -1,24 +1,22 @@
 import asyncio
-from typing import TYPE_CHECKING, Any
+from contextlib import nullcontext
+from typing import Any
 from unittest.mock import MagicMock, patch
 
+import anyio
 import pytest
 
 from faststream import Context
 from faststream.redis import (
     BinaryMessageFormatV1,
     ListSub,
-    RedisClusterBroker,
     RedisResponse,
     StreamSub,
 )
 from tests.brokers.base.publish import BrokerPublishTestcase
 from tests.tools import spy_decorator
 
-from .basic import RedisClusterTestcaseConfig, assert_tasks_completed
-
-if TYPE_CHECKING:
-    from redis.asyncio.client import Pipeline
+from .basic import RedisClusterTestcaseConfig
 
 
 @pytest.mark.connected()
@@ -26,26 +24,6 @@ if TYPE_CHECKING:
 @pytest.mark.asyncio()
 class TestPublish(RedisClusterTestcaseConfig, BrokerPublishTestcase):
     timeout = 10.0
-
-    @pytest.mark.slow()
-    async def test_multiple_publishers(self, queue: str, mock: MagicMock) -> None:
-        await super().test_multiple_publishers(queue, mock)
-
-    @pytest.mark.slow()
-    async def test_reusable_publishers(self, queue: str, mock: MagicMock) -> None:
-        await super().test_reusable_publishers(queue, mock)
-
-    @pytest.mark.slow()
-    async def test_reply_to(
-        self, queue: str, mock: MagicMock, event: asyncio.Event
-    ) -> None:
-        await super().test_reply_to(queue, mock, event)
-
-    @pytest.mark.slow()
-    async def test_no_reply(
-        self, queue: str, mock: MagicMock, event: asyncio.Event
-    ) -> None:
-        await super().test_no_reply(queue, mock, event)
 
     async def test_list_publisher(
         self, queue: str, mock: MagicMock, event: asyncio.Event
@@ -65,15 +43,10 @@ class TestPublish(RedisClusterTestcaseConfig, BrokerPublishTestcase):
         async with self.patch_broker(pub_broker) as br:
             await br.start()
 
-            await asyncio.wait(
-                (
-                    asyncio.create_task(br.publish("", list=queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
+            with anyio.fail_after(self.timeout):
+                await br.publish("", list=queue)
+                await event.wait()
 
-        assert event.is_set()
         mock.assert_called_once_with("")
 
     async def test_list_publish_batch(
@@ -116,15 +89,10 @@ class TestPublish(RedisClusterTestcaseConfig, BrokerPublishTestcase):
         async with self.patch_broker(pub_broker) as br:
             await br.start()
 
-            await asyncio.wait(
-                (
-                    asyncio.create_task(br.publish("", list=queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
+            with anyio.fail_after(self.timeout):
+                await br.publish("", list=queue)
+                await event.wait()
 
-        assert event.is_set()
         mock.assert_called_once_with([1, 2, 3])
 
     async def test_publisher_with_maxlen(
@@ -148,16 +116,10 @@ class TestPublish(RedisClusterTestcaseConfig, BrokerPublishTestcase):
             client_cls = type(await br.connect())
             with patch.object(client_cls, "xadd", spy_decorator(client_cls.xadd)) as m:
                 await br.start()
-                done_tasks, pending_tasks = await asyncio.wait(
-                    (
-                        asyncio.create_task(br.publish("hi", stream=queue)),
-                        asyncio.create_task(event.wait()),
-                    ),
-                    timeout=self.timeout,
-                )
-                await assert_tasks_completed(done_tasks, pending_tasks)
+                with anyio.fail_after(self.timeout):
+                    await br.publish("hi", stream=queue)
+                    await event.wait()
 
-        assert event.is_set()
         mock.assert_called_once_with("hi")
 
         assert m.mock.call_args_list[-1].kwargs["maxlen"] == 1
@@ -183,15 +145,10 @@ class TestPublish(RedisClusterTestcaseConfig, BrokerPublishTestcase):
         async with self.patch_broker(pub_broker) as br:
             await br.start()
 
-            await asyncio.wait(
-                (
-                    asyncio.create_task(br.publish("", list=queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
+            with anyio.fail_after(self.timeout):
+                await br.publish("", list=queue)
+                await event.wait()
 
-        assert event.is_set()
         mock.assert_called_once_with(
             body=b"1",
             correlation_id="1",
@@ -215,38 +172,55 @@ class TestPublish(RedisClusterTestcaseConfig, BrokerPublishTestcase):
             assert await response.decode() == "Hi!", response
 
 
+@pytest.mark.connected()
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 class TestPipelineWarnings(RedisClusterTestcaseConfig):
-    async def assert_publishes_immediately(
-        self, broker: RedisClusterBroker, queue: str, pipeline: "Pipeline[bytes] | None"
-    ) -> None:
-        with pytest.warns(RuntimeWarning, match="Pipeline is not supported"):
-            assert await broker.publish("first", list=queue, pipeline=pipeline) == 1
-        with pytest.warns(RuntimeWarning, match="Pipeline is not supported"):
-            assert (
-                await broker.publish_batch(
-                    "second", "third", list=queue, pipeline=pipeline
-                )
-                == 3
-            )
+    @pytest.mark.parametrize(
+        "transport",
+        (pytest.param("channel", id="channel"), pytest.param("stream", id="stream")),
+    )
+    async def test_publish_ignores_pipeline(self, queue: str, transport: str) -> None:
+        broker = self.get_broker()
+        destination: dict[str, Any] = {transport: queue}
+        if transport == "channel":
+            subscriber = broker.subscriber(channel=queue)
+        else:
+            subscriber = broker.subscriber(stream=StreamSub(queue, last_id="0"))
 
-        client = await broker.connect()
-        payloads = await client.lrange(queue, 0, -1)
+        async with self.patch_broker(broker):
+            await broker.start()
+            client = await broker.connect()
+            async with client.pipeline() as pipeline:
+                with pytest.warns(RuntimeWarning, match="Pipeline is not supported"):
+                    await broker.publish("hello", pipeline=pipeline, **destination)
+                message = await subscriber.get_one(timeout=self.timeout)
+                assert message is not None
+                assert await message.decode() == "hello"
+
+    @pytest.mark.parametrize(
+        "use_pipeline",
+        (pytest.param(False, id="explicit-none"), pytest.param(True, id="pipeline")),
+    )
+    async def test_pipeline_warns_and_publishes_immediately(
+        self, queue: str, use_pipeline: bool
+    ) -> None:
+        broker = self.get_broker()
+        async with self.patch_broker(broker):
+            client = await broker.connect()
+            async with client.pipeline() if use_pipeline else nullcontext() as pipeline:
+                with pytest.warns(RuntimeWarning, match="Pipeline is not supported"):
+                    count = await broker.publish("first", list=queue, pipeline=pipeline)
+                assert count == 1
+                with pytest.warns(RuntimeWarning, match="Pipeline is not supported"):
+                    count = await broker.publish_batch(
+                        "second", "third", list=queue, pipeline=pipeline
+                    )
+                assert count == 3
+                payloads = await client.lrange(queue, 0, -1)
+
         assert [BinaryMessageFormatV1.parse(payload)[0] for payload in payloads] == [
             b"first",
             b"second",
             b"third",
         ]
-
-    @pytest.mark.connected()
-    async def test_explicit_none_pipeline_warns(self, queue: str) -> None:
-        async with self.get_broker() as broker:
-            await self.assert_publishes_immediately(broker, queue, None)
-
-    @pytest.mark.connected()
-    async def test_pipeline_is_ignored(self, queue: str) -> None:
-        async with self.get_broker() as broker:
-            client = await broker.connect()
-            async with client.pipeline() as pipeline:
-                await self.assert_publishes_immediately(broker, queue, pipeline)

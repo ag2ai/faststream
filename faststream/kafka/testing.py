@@ -11,7 +11,13 @@ from typing_extensions import override
 
 from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.kafka import encode_headers
-from faststream._internal.parser import BatchCodecProto, DefaultCodec
+from faststream._internal.kafka.tombstone import (
+    Tombstone,
+    encode_kafka_batch,
+    encode_or_tombstone,
+    tombstone_to_none,
+)
+from faststream._internal.parser import DefaultCodec
 from faststream._internal.testing.broker import (
     EnterType,
     TestBroker,
@@ -20,6 +26,7 @@ from faststream._internal.testing.broker import (
 from faststream._internal.types import IdGenerator
 from faststream.exceptions import SubscriberNotFound
 from faststream.kafka import TopicPartition
+from faststream.kafka._constants import NULL_VALUE_SIZE
 from faststream.kafka.broker import KafkaBroker
 from faststream.kafka.message import KafkaMessage
 from faststream.kafka.parser import AioKafkaParser
@@ -209,7 +216,7 @@ class FakeProducer(AioKafkaFastProducer):
                 (incoming,) if isinstance(handler, BatchSubscriber) else incoming
             )
 
-            await self._execute_handler(msg_to_send, cmd.destination, handler)
+            await handler.process_message(msg_to_send)
 
     @override
     async def request(self, cmd: "KafkaPublishCommand") -> "ConsumerRecord":
@@ -252,12 +259,9 @@ class FakeProducer(AioKafkaFastProducer):
         """Publish a batch of messages to the Kafka broker."""
         serializer = self.broker.config.fd_config._serializer
 
-        if isinstance(self.codec, BatchCodecProto):
-            encoded = await self.codec.encode_batch(cmd.batch_bodies, serializer)
-        else:
-            encoded = [
-                await self.codec.encode(body, serializer) for body in cmd.batch_bodies
-            ]
+        encoded, _ = await encode_kafka_batch(
+            cmd.batch_bodies, self.codec, serializer, cmd.key_for
+        )
 
         for handler in _find_handler(
             self.subscribers,
@@ -281,11 +285,11 @@ class FakeProducer(AioKafkaFastProducer):
             ]
 
             if isinstance(handler, BatchSubscriber):
-                await self._execute_handler(tuple(messages), cmd.destination, handler)
+                await handler.process_message(tuple(messages))
 
             else:
                 for m in messages:
-                    await self._execute_handler(m, cmd.destination, handler)
+                    await handler.process_message(m)
 
     async def _execute_handler(
         self,
@@ -298,6 +302,7 @@ class FakeProducer(AioKafkaFastProducer):
         return await build_message(
             topic=topic,
             message=result.body,
+            key=result.get_publish_key() if isinstance(result.body, Tombstone) else None,
             headers=result.headers,
             correlation_id=result.correlation_id,
             serializer=self.broker.config.fd_config._serializer,
@@ -321,12 +326,14 @@ async def build_message(
     id_generator: IdGenerator = gen_cor_id,
 ) -> "ConsumerRecord":
     """Build a Kafka ConsumerRecord for a sendable message."""
-    if message is None and key is not None:
-        # keyed None is a real tombstone, matching publish()'s own rule
-        # (aiokafka needs a key or value, a keyless None still goes b"")
-        msg, content_type = None, None
-    else:
-        msg, content_type = await (codec or DefaultCodec()).encode(message, serializer)
+    msg, content_type = await encode_or_tombstone(
+        message,
+        codec or DefaultCodec(),
+        serializer,
+        key=key,
+        none_is_tombstone=key is not None,
+    )
+    msg = tombstone_to_none(msg)
 
     k = key or b""
 
@@ -345,7 +352,7 @@ async def build_message(
         partition=partition or 0,
         key=k,
         serialized_key_size=len(k),
-        serialized_value_size=0 if msg is None else len(msg),
+        serialized_value_size=NULL_VALUE_SIZE if msg is None else len(msg),
         checksum=0 if msg is None else sum(msg),
         offset=0,
         headers=encode_headers(headers),
@@ -355,7 +362,7 @@ async def build_message(
 
 
 def _build_record(
-    body: bytes,
+    body: bytes | None,
     content_type: str | None,
     topic: str,
     partition: int | None = None,
@@ -366,6 +373,7 @@ def _build_record(
     reply_to: str = "",
     id_generator: IdGenerator = gen_cor_id,
 ) -> "ConsumerRecord":
+    body = tombstone_to_none(body)
     k = key or b""
     h = {
         "content-type": content_type or "",
@@ -380,8 +388,8 @@ def _build_record(
         partition=partition or 0,
         key=k,
         serialized_key_size=len(k),
-        serialized_value_size=len(body),
-        checksum=sum(body),
+        serialized_value_size=-1 if body is None else len(body),
+        checksum=0 if body is None else sum(body),
         offset=0,
         headers=encode_headers(h),
         timestamp_type=1,

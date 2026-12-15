@@ -16,6 +16,7 @@ def create_publisher(
     headers: dict[str, str] | None,
     stream: Optional["JStream"],
     timeout: float | None,
+    msg_ttl: float | None,
     # Publisher args
     broker_config: "NatsBrokerConfig",
     # AsyncAPI args
@@ -30,6 +31,7 @@ def create_publisher(
         reply_to=reply_to,
         headers=headers,
         timeout=timeout,
+        msg_ttl=msg_ttl,
         _outer_config=broker_config,
     )
 

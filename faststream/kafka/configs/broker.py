@@ -15,6 +15,7 @@ from faststream._internal.configs import (
 from faststream._internal.parser import DefaultCodec
 from faststream._internal.utils.data import filter_by_dict
 from faststream.kafka.helpers import AdminService
+from faststream.kafka.publisher.driver import AioKafkaDriver
 from faststream.kafka.publisher.producer import (
     AioKafkaFastProducer,
     FakeAioKafkaFastProducer,
@@ -86,11 +87,12 @@ class KafkaBrokerConfig(BrokerConfig):
         # admin permissions, so skip creating those clients to allow callers
         # to use credentials scoped to read-only ACLs.
         if not self.consumer_only:
-            producer = aiokafka.AIOKafkaProducer(**connection_kwargs)
+            producer = AioKafkaDriver(**connection_kwargs)
             await self.producer.connect(
                 producer,
                 serializer=self.fd_config._serializer,
                 codec=self.broker_codec or DefaultCodec(),
+                key_serializer=connection_kwargs.get("key_serializer"),
             )
             await self.admin.connect(**connection_kwargs)
 

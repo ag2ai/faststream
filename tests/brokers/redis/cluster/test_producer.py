@@ -19,16 +19,11 @@ async def encoded_message() -> bytes:
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 class TestProducer:
-    @pytest.fixture()
-    def state(self) -> MagicMock:
-        connection = MagicMock(spec=RedisClusterConnectionState)
-        connection.client = AsyncMock()
-        connection.pubsub.return_value = AsyncMock()
-        return connection
-
-    @pytest.fixture()
-    def producer(self, state: MagicMock) -> RedisClusterFastProducer:
-        return RedisClusterFastProducer(
+    def get_producer(self) -> tuple[RedisClusterFastProducer, MagicMock]:
+        state = MagicMock(spec=RedisClusterConnectionState)
+        state.client = AsyncMock()
+        state.pubsub.return_value = AsyncMock()
+        producer = RedisClusterFastProducer(
             connection=state,
             cluster_state=state,
             parser=None,
@@ -36,10 +31,10 @@ class TestProducer:
             message_format=BinaryMessageFormatV1,
             serializer=None,
         )
+        return producer, state
 
-    async def test_publish_channel(
-        self, producer: RedisClusterFastProducer, state: MagicMock
-    ) -> None:
+    async def test_publish_channel(self) -> None:
+        producer, state = self.get_producer()
         command = RedisPublishCommand(
             b"hello",
             correlation_id="id",
@@ -51,9 +46,8 @@ class TestProducer:
         assert await producer.publish(command) == 2
         state.sync_publish.assert_awaited_once_with("events", await encoded_message())
 
-    async def test_publish_list(
-        self, producer: RedisClusterFastProducer, state: MagicMock
-    ) -> None:
+    async def test_publish_list(self) -> None:
+        producer, state = self.get_producer()
         command = RedisPublishCommand(
             b"hello", correlation_id="id", list="jobs", _publish_type=PublishType.PUBLISH
         )
@@ -62,9 +56,8 @@ class TestProducer:
         assert await producer.publish(command) == 3
         state.client.rpush.assert_awaited_once_with("jobs", await encoded_message())
 
-    async def test_publish_stream(
-        self, producer: RedisClusterFastProducer, state: MagicMock
-    ) -> None:
+    async def test_publish_stream(self) -> None:
+        producer, state = self.get_producer()
         command = RedisPublishCommand(
             b"hello",
             correlation_id="id",
@@ -79,10 +72,8 @@ class TestProducer:
             name="log", fields={"__data__": await encoded_message()}, maxlen=50
         )
 
-    async def test_publish_to_unreachable_destination(
-        self,
-        producer: RedisClusterFastProducer,
-    ) -> None:
+    async def test_publish_to_unreachable_destination(self) -> None:
+        producer, _ = self.get_producer()
         command = RedisPublishCommand(
             "hello", channel="events", _publish_type=PublishType.PUBLISH
         )
@@ -90,9 +81,8 @@ class TestProducer:
         with pytest.raises(UnreachablePathError):
             await producer.publish(command)
 
-    async def test_request_to_unreachable_destination(
-        self, producer: RedisClusterFastProducer, state: MagicMock
-    ) -> None:
+    async def test_request_to_unreachable_destination(self) -> None:
+        producer, state = self.get_producer()
         command = RedisPublishCommand(
             "hello", channel="events", _publish_type=PublishType.REQUEST
         )

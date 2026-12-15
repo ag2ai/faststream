@@ -1,6 +1,7 @@
 from typing import Any
 
 import pytest
+from dirty_equals import IsPartialDict
 from redis.asyncio.connection import DefaultParser, Encoder
 
 from faststream import AckPolicy
@@ -13,6 +14,39 @@ from .basic import RedisClusterTestcaseConfig
 
 @pytest.mark.redis_cluster()
 class TestConfig(RedisClusterTestcaseConfig):
+    @pytest.mark.parametrize(
+        ("destination", "expected"),
+        (
+            pytest.param({"channel": "events"}, AckPolicy.MANUAL, id="channel"),
+            pytest.param({"list": "jobs"}, AckPolicy.MANUAL, id="list"),
+            pytest.param({"stream": "events"}, AckPolicy.MANUAL, id="stream"),
+            pytest.param(
+                {"stream": StreamSub("events", group="g", consumer="c")},
+                AckPolicy.REJECT_ON_ERROR,
+                id="group",
+            ),
+            pytest.param(
+                {"stream": StreamSub("events", group="g", consumer="c", no_ack=True)},
+                AckPolicy.MANUAL,
+                id="no-ack",
+            ),
+            pytest.param(
+                {
+                    "stream": StreamSub(
+                        "events", group="g", consumer="c", min_idle_time=1000
+                    )
+                },
+                AckPolicy.REJECT_ON_ERROR,
+                id="autoclaim",
+            ),
+        ),
+    )
+    def test_default_ack_policy(
+        self, destination: dict[str, Any], expected: AckPolicy
+    ) -> None:
+        broker = self.get_broker()
+        assert broker.subscriber(**destination).ack_policy is expected
+
     def test_broker_ack_policy(self) -> None:
         broker = self.get_broker(ack_policy=AckPolicy.ACK)
         sub = broker.subscriber(
@@ -20,12 +54,29 @@ class TestConfig(RedisClusterTestcaseConfig):
         )
         assert sub.ack_policy is AckPolicy.ACK
 
-    def test_broker_ack_policy_without_router(self) -> None:
+    def test_router_inherits_broker_ack_policy(self) -> None:
         broker = self.get_broker(ack_policy=AckPolicy.ACK)
         router = self.get_router()
         broker.include_router(router)
         sub = router.subscriber(stream=StreamSub("test", group="g", consumer="c"))
         assert sub.ack_policy is AckPolicy.ACK
+
+    def test_router_ack_policy(self) -> None:
+        broker = self.get_broker()
+        router = self.get_router(ack_policy=AckPolicy.ACK)
+        broker.include_router(router)
+        sub = router.subscriber(stream=StreamSub("test", group="g", consumer="c"))
+        assert sub.ack_policy is AckPolicy.ACK
+
+    def test_sub_overrides_router(self) -> None:
+        broker = self.get_broker()
+        router = self.get_router(ack_policy=AckPolicy.ACK)
+        broker.include_router(router)
+        sub = router.subscriber(
+            stream=StreamSub("test", group="g", consumer="c"),
+            ack_policy=AckPolicy.ACK_FIRST,
+        )
+        assert sub.ack_policy is AckPolicy.ACK_FIRST
 
     def test_router_overrides_broker(self) -> None:
         broker = self.get_broker(ack_policy=AckPolicy.ACK_FIRST)
@@ -57,35 +108,46 @@ class TestConfig(RedisClusterTestcaseConfig):
     def test_exported_from_broker_subpackage(self) -> None:
         assert SubpackageRedisClusterBroker is RedisClusterBroker
 
+    def test_default_startup_node(self) -> None:
+        # get_broker() supplies the test cluster URL instead of the library default.
+        broker = RedisClusterBroker()
+        options = broker.config.broker_config.connection._options
+        assert [(node.host, node.port) for node in options["startup_nodes"]] == [
+            ("127.0.0.1", 6379)
+        ]
+
     @pytest.mark.parametrize(
         ("kwargs", "nodes"),
         (
-            ({}, [("127.0.0.1", 6379)]),
-            ({"url": "redis://seed:6380"}, [("seed", 6380)]),
-            ({"host": "seed", "port": "7001"}, [("seed", 7001)]),
-            (
+            pytest.param({"url": "redis://seed:6380"}, [("seed", 6380)], id="url"),
+            pytest.param(
+                {"host": "seed", "port": "7001"}, [("seed", 7001)], id="host-and-port"
+            ),
+            pytest.param(
                 {"url": "redis://wrong:6380", "host": "seed", "port": 7001},
                 [("seed", 7001)],
+                id="host-and-port-override-url",
             ),
-            (
+            pytest.param(
                 {
                     "url": "redis://first:7001",
                     "startup_nodes": [("second", 7002), ("third", 7003)],
                 },
                 [("first", 7001), ("second", 7002), ("third", 7003)],
+                id="url-and-extra-nodes",
             ),
         ),
     )
     def test_startup_nodes(
         self, kwargs: dict[str, Any], nodes: list[tuple[str, int]]
     ) -> None:
-        broker = RedisClusterBroker(**kwargs)
+        broker = self.get_broker(**kwargs)
         options = broker.config.broker_config.connection._options
         assert [(node.host, node.port) for node in options["startup_nodes"]] == nodes
 
     def test_cluster_connection_options(self) -> None:
-        broker = RedisClusterBroker(
-            "redis://seed:7001/5",
+        broker = self.get_broker(
+            url="redis://seed:7001/5",
             db=5,
             client_name="orders",
             health_check_interval=10,
@@ -102,13 +164,15 @@ class TestConfig(RedisClusterTestcaseConfig):
             graceful_timeout=30.0,
         )
         options = broker.config.broker_config.connection._options
-        assert options["client_name"] == "orders"
-        assert options["max_connections"] == 12
-        assert options["health_check_interval"] == 10
-        assert options["socket_timeout"] == 5
-        assert options["socket_connect_timeout"] == 3
-        assert options["socket_keepalive"] is True
-        assert options["encoding_errors"] == "strict"
+        assert options == IsPartialDict({
+            "client_name": "orders",
+            "max_connections": 12,
+            "health_check_interval": 10,
+            "socket_timeout": 5,
+            "socket_connect_timeout": 3,
+            "socket_keepalive": True,
+            "encoding_errors": "strict",
+        })
         assert {
             "db",
             "host",
@@ -124,22 +188,29 @@ class TestConfig(RedisClusterTestcaseConfig):
     @pytest.mark.parametrize(
         ("url", "kwargs", "expected_url", "expected_protocol"),
         (
-            ("redis://seed:7001", {}, "redis://seed:7001", "redis"),
-            ("rediss://seed:7001", {}, "rediss://seed:7001", "rediss"),
-            (
+            pytest.param(
+                "redis://seed:7001", {}, "redis://seed:7001", "redis", id="plain"
+            ),
+            pytest.param(
+                "rediss://seed:7001", {}, "rediss://seed:7001", "rediss", id="tls"
+            ),
+            pytest.param(
                 "redis://seed:7001",
                 {"specification_url": "redis://public:7000", "protocol": "custom"},
                 "redis://public:7000",
                 "custom",
+                id="explicit-specification",
             ),
         ),
     )
     def test_specification(
         self, url: str, kwargs: dict[str, Any], expected_url: str, expected_protocol: str
     ) -> None:
-        broker = RedisClusterBroker(url, **kwargs)
-        assert broker.specification.url == [expected_url]
-        assert broker.specification.protocol == expected_protocol
+        broker = self.get_broker(url=url, **kwargs)
+        assert (broker.specification.url, broker.specification.protocol) == (
+            [expected_url],
+            expected_protocol,
+        )
 
     def test_default_message_format(self) -> None:
-        assert RedisClusterBroker().message_format is BinaryMessageFormatV1
+        assert self.get_broker().message_format is BinaryMessageFormatV1

@@ -2,10 +2,7 @@ import pytest
 
 from tests.brokers.base.address import AddressPublisherDeliveryTestcase
 
-from .basic import (
-    RedisClusterMemoryTestcaseConfig,
-    RedisClusterTestcaseConfig,
-)
+from .basic import RedisClusterMemoryTestcaseConfig, RedisClusterTestcaseConfig
 
 
 @pytest.mark.redis_cluster()

@@ -11,6 +11,7 @@ from tests.brokers.base.connection import BrokerConnectionTestcase
 from .settings import SettingsCluster
 
 
+@pytest.mark.connected()
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 class TestConnection(BrokerConnectionTestcase):
@@ -19,18 +20,12 @@ class TestConnection(BrokerConnectionTestcase):
     def get_broker_args(self, settings: SettingsCluster) -> dict[str, Any]:
         return {"url": settings.url, "startup_nodes": settings.startup_nodes}
 
-    @pytest.mark.connected()
-    async def test_connect(self, settings: SettingsCluster) -> None:
-        await super().test_connect(settings)
-
-    @pytest.mark.connected()
     async def test_init_connect_by_raw_data(self, settings: SettingsCluster) -> None:
         async with RedisClusterBroker(
             "redis://127.0.0.1:63791", host=settings.host, port=settings.port
         ) as broker:
             assert await self.ping(broker)
 
-    @pytest.mark.connected()
     async def test_restart_reopens_pubsub(
         self, settings: SettingsCluster, queue: str
     ) -> None:
@@ -54,6 +49,10 @@ class TestConnection(BrokerConnectionTestcase):
 
         assert not await broker.ping()
 
+
+@pytest.mark.redis_cluster()
+@pytest.mark.asyncio()
+class TestConnectionState:
     async def test_disconnect_before_connect(self) -> None:
         state = RedisClusterConnectionState()
         await state.disconnect()

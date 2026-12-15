@@ -235,7 +235,7 @@ class DefaultPublisher(LogicPublisher):
         cmd = KafkaPublishCommand(
             message,
             topic=topic or self.topic,
-            key=key or self.key,
+            key=key if key is not None else self.key,
             partition=partition if partition is not None else self.partition,
             reply_to=reply_to or self.reply_to,
             headers=self.headers | dict(headers or {}),
@@ -265,7 +265,7 @@ class DefaultPublisher(LogicPublisher):
         cmd.reply_to = cmd.reply_to or self.reply_to
 
         cmd.partition = cmd.partition if cmd.partition is not None else self.partition
-        cmd.key = cmd.key or self.key
+        cmd.key = cmd.key if cmd.key is not None else self.key
 
         await self._basic_publish(
             cmd,
@@ -313,7 +313,7 @@ class DefaultPublisher(LogicPublisher):
         return await super().request(
             message,
             topic=topic,
-            key=key or self.key,
+            key=key if key is not None else self.key,
             partition=partition,
             timestamp_ms=timestamp_ms,
             headers=headers,
@@ -388,7 +388,7 @@ class BatchPublisher(LogicPublisher):
         correlation_id: str | None = None,
         no_confirm: bool = False,
     ) -> Union["asyncio.Future[RecordMetadata]", "RecordMetadata"]:
-        """Publish a message batch as a single request to broker.
+        """Publish a message batch.
 
         Args:
             *messages:
@@ -419,12 +419,16 @@ class BatchPublisher(LogicPublisher):
                 Do not wait for Kafka publish confirmation.
 
         Returns:
-            `asyncio.Future[RecordMetadata]` if no_confirm = True.
-            `RecordMetadata` if no_confirm = False.
+            `RecordMetadata` identifies the first record's partition and offset.
+            For a tombstone batch without an explicit partition, the method
+            waits for all sends to succeed and returns the first send's metadata.
+            With an explicit partition, the native batch timestamp can be -1.
+            With `no_confirm=True`, the method returns a future that resolves
+            to the same result.
         """
         cmd = KafkaPublishCommand(
             *messages,
-            key=key or self.key,
+            key=key if key is not None else self.key,
             topic=topic or self.topic,
             partition=partition if partition is not None else self.partition,
             reply_to=reply_to or self.reply_to,
@@ -433,6 +437,7 @@ class BatchPublisher(LogicPublisher):
             timestamp_ms=timestamp_ms,
             no_confirm=no_confirm,
             _publish_type=PublishType.PUBLISH,
+            _batch=True,
         )
 
         return await self._basic_publish_batch(
@@ -461,7 +466,7 @@ class BatchPublisher(LogicPublisher):
         cmd.reply_to = cmd.reply_to or self.reply_to
 
         cmd.partition = cmd.partition if cmd.partition is not None else self.partition
-        cmd.key = cmd.key or self.key
+        cmd.key = cmd.key if cmd.key is not None else self.key
 
         await self._basic_publish_batch(
             cmd,

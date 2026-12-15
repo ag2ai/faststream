@@ -7,13 +7,13 @@ import anyio
 import pytest
 from redis.asyncio import RedisCluster
 
-from faststream.redis import RedisMessage, StreamSub, TestRedisBroker
+from faststream.redis import RedisMessage, StreamSub
 from faststream.redis.parser import BinaryMessageFormatV1
 from tests.brokers.base.parser import CustomParserTestcase
 
 from .basic import (
+    RedisClusterMemoryTestcaseConfig,
     RedisClusterTestcaseConfig,
-    assert_tasks_completed,
 )
 from .settings import SettingsCluster
 
@@ -54,19 +54,20 @@ class TestCustomParser(RedisClusterTestcaseConfig, CustomParserTestcase):
         assert mock.call_count == 2
 
 
+@pytest.mark.connected()
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 class TestFormats(RedisClusterTestcaseConfig):
-    @pytest.mark.connected()
     @pytest.mark.parametrize(
         ("wire", "expected"),
         (
-            (b'{"data": "hello"}', b"hello"),
-            (
+            pytest.param(b'{"data": "hello"}', b"hello", id="json-envelope"),
+            pytest.param(
                 b"\x89BIN\r\n\x1a\n\x00\x01\x00\x00\x00\x12\x00\x00\x00\x14\x00\x00hello",
                 b"hello",
+                id="binary",
             ),
-            (b"hello world", b"hello world"),
+            pytest.param(b"hello world", b"hello world", id="raw"),
         ),
     )
     async def test_forward_native_message(
@@ -77,12 +78,14 @@ class TestFormats(RedisClusterTestcaseConfig):
         expected: bytes,
         event: asyncio.Event,
         mock: MagicMock,
+        mock2: MagicMock,
     ) -> None:
         broker = self.get_broker()
 
         @broker.subscriber(queue, message_format=BinaryMessageFormatV1)
         @broker.publisher(queue + ".reply", message_format=BinaryMessageFormatV1)
         async def forward(body: bytes) -> bytes:
+            mock2(body)
             return body
 
         @broker.subscriber(queue + ".reply")
@@ -90,26 +93,21 @@ class TestFormats(RedisClusterTestcaseConfig):
             mock(body)
             event.set()
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
-            client = broker.config.broker_config.connection.client
+            client = await broker.connect()
             assert isinstance(client, RedisCluster)
             node = (await client.initialize()).get_node(
                 host=settings.host, port=settings.port
             )
             assert node is not None
-            done_tasks, pending_tasks = await asyncio.wait(
-                (
-                    asyncio.create_task(node.execute_command("PUBLISH", queue, wire)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-            await assert_tasks_completed(done_tasks, pending_tasks)
+            with anyio.fail_after(self.timeout):
+                await node.execute_command("PUBLISH", queue, wire)
+                await event.wait()
 
+        mock2.assert_called_once_with(expected)
         mock.assert_called_once_with(expected)
 
-    @pytest.mark.connected()
     async def test_publish_uses_publisher_format(
         self, queue: str, event: asyncio.Event, mock: MagicMock
     ) -> None:
@@ -121,20 +119,14 @@ class TestFormats(RedisClusterTestcaseConfig):
             mock(body, message.headers.get("format"))
             event.set()
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
-            done_tasks, pending_tasks = await asyncio.wait(
-                (
-                    asyncio.create_task(publisher.publish("hello")),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-            await assert_tasks_completed(done_tasks, pending_tasks)
+            with anyio.fail_after(self.timeout):
+                await publisher.publish("hello")
+                await event.wait()
 
         mock.assert_called_once_with("hello", "publisher")
 
-    @pytest.mark.connected()
     async def test_request_uses_publisher_format(
         self, queue: str, mock: MagicMock
     ) -> None:
@@ -146,14 +138,27 @@ class TestFormats(RedisClusterTestcaseConfig):
             mock(body, message.headers.get("format"))
             return body.upper()
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
             response = await publisher.request("hello", timeout=self.timeout)
 
         assert await response.decode() == "HELLO"
         mock.assert_called_once_with("hello", "publisher")
 
-    @pytest.mark.connected()
+    async def test_parse_response_with_publisher_format(self, queue: str) -> None:
+        broker = self.get_broker(message_format=None)
+        publisher = broker.publisher(queue, message_format=BinaryMessageFormatV1)
+
+        @broker.subscriber(queue, message_format=BinaryMessageFormatV1)
+        async def respond(body: str) -> str:
+            return "Response"
+
+        async with self.patch_broker(broker):
+            await broker.start()
+            response = await publisher.request("Hi!", timeout=self.timeout)
+
+        assert response.body == b"Response"
+
     async def test_binary_fallback_to_json(
         self, queue: str, mock: MagicMock, event: asyncio.Event
     ) -> None:
@@ -169,7 +174,7 @@ class TestFormats(RedisClusterTestcaseConfig):
                 event.set()
 
         data = {"name": "John", "age": "25"}
-        async with broker:
+        async with self.patch_broker(broker):
             client = await broker.connect()
             await client.xadd(queue, data)
             await client.xadd(queue, {"data": json.dumps(data)})
@@ -178,12 +183,16 @@ class TestFormats(RedisClusterTestcaseConfig):
 
         assert mock.call_args_list == [call(data), call(data)]
 
+
+@pytest.mark.redis_cluster()
+@pytest.mark.asyncio()
+class TestTestBrokerFormats(RedisClusterMemoryTestcaseConfig):
     async def test_message_format(self, queue: str) -> None:
         broker = self.get_broker(message_format=BinaryMessageFormatV1)
 
         @broker.subscriber(queue, message_format=BinaryMessageFormatV1)
         async def handler(body: str) -> None: ...
 
-        async with TestRedisBroker(broker) as br:
+        async with self.patch_broker(broker) as br:
             await br.publish("hello", queue)
             handler.mock.assert_called_once_with("hello")

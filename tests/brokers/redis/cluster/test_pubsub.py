@@ -7,7 +7,7 @@ import pytest
 from faststream.exceptions import StopConsume
 from faststream.redis import RedisMessage
 
-from .basic import RedisClusterTestcaseConfig, assert_tasks_completed
+from .basic import RedisClusterTestcaseConfig
 
 
 @pytest.mark.redis_cluster()
@@ -19,7 +19,7 @@ class TestPubSub(RedisClusterTestcaseConfig):
         first = broker.subscriber(queue)
         second = broker.subscriber(queue)
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
             await broker.publish("shared", queue)
 
@@ -34,7 +34,7 @@ class TestPubSub(RedisClusterTestcaseConfig):
     async def test_get_one_timeout(self, queue: str) -> None:
         broker = self.get_broker()
         subscriber = broker.subscriber(queue)
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
             assert await subscriber.get_one(timeout=0.1) is None
 
@@ -50,24 +50,17 @@ class TestPubSub(RedisClusterTestcaseConfig):
             )
             event.set()
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
-            done_tasks, pending_tasks = await asyncio.wait(
-                (
-                    asyncio.create_task(
-                        broker.publish(
-                            "hello",
-                            queue,
-                            headers={"custom": "value"},
-                            correlation_id="cid",
-                            reply_to=f"{queue}.reply",
-                        )
-                    ),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-            await assert_tasks_completed(done_tasks, pending_tasks)
+            with anyio.fail_after(self.timeout):
+                await broker.publish(
+                    "hello",
+                    queue,
+                    headers={"custom": "value"},
+                    correlation_id="cid",
+                    reply_to=f"{queue}.reply",
+                )
+                await event.wait()
 
         mock.assert_called_once_with("hello", "value", "cid", f"{queue}.reply")
 
@@ -83,16 +76,11 @@ class TestPubSub(RedisClusterTestcaseConfig):
             event.set()
             raise StopConsume
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
-            done_tasks, pending_tasks = await asyncio.wait(
-                (
-                    asyncio.create_task(broker.publish("first", queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-            await assert_tasks_completed(done_tasks, pending_tasks)
+            with anyio.fail_after(self.timeout):
+                await broker.publish("first", queue)
+                await event.wait()
             with anyio.fail_after(self.timeout):
                 while sub.running:  # ruff: ignore[async-busy-wait]
                     await asyncio.sleep(0.01)
@@ -101,13 +89,8 @@ class TestPubSub(RedisClusterTestcaseConfig):
             await broker.publish("while stopped", queue)
             await sub.start()
             event.clear()
-            done_tasks, pending_tasks = await asyncio.wait(
-                (
-                    asyncio.create_task(broker.publish("second", queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-            await assert_tasks_completed(done_tasks, pending_tasks)
+            with anyio.fail_after(self.timeout):
+                await broker.publish("second", queue)
+                await event.wait()
 
         assert mock.call_args_list == [call("first"), call("second")]

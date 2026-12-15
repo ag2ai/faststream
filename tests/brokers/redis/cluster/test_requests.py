@@ -37,7 +37,7 @@ class TestRealRequests(RedisClusterTestcaseConfig, RedisRequestsTestcase):
         async def respond(body: str) -> str:
             return body.upper()
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
             response = await broker.request("hello", stream=queue, timeout=self.timeout)
 

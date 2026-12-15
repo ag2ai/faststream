@@ -1,12 +1,13 @@
 import asyncio
 from unittest.mock import MagicMock
 
+import anyio
 import pytest
 
 from faststream.redis import RedisStreamMessage, StreamSub
 from tests.brokers.redis.stream_claim import make_pending
 
-from .basic import RedisClusterTestcaseConfig, assert_tasks_completed
+from .basic import RedisClusterTestcaseConfig
 
 
 @pytest.mark.connected()
@@ -25,16 +26,11 @@ class TestDeliveryCount(RedisClusterTestcaseConfig):
             mock(before_ack, await message.get_delivery_count())
             event.set()
 
-        async with broker:
+        async with self.patch_broker(broker):
             await broker.start()
-            done_tasks, pending_tasks = await asyncio.wait(
-                (
-                    asyncio.create_task(broker.publish("new", stream=queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-            await assert_tasks_completed(done_tasks, pending_tasks)
+            with anyio.fail_after(self.timeout):
+                await broker.publish("new", stream=queue)
+                await event.wait()
 
         mock.assert_called_once_with(1, 1)
 
@@ -52,7 +48,7 @@ class TestDeliveryCount(RedisClusterTestcaseConfig):
             mock(before_ack, await message.get_delivery_count())
             event.set()
 
-        async with broker:
+        async with self.patch_broker(broker):
             await make_pending(broker, queue, "workers")
             await broker.start()
             await asyncio.wait_for(event.wait(), self.timeout)
