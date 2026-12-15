@@ -48,7 +48,7 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
         span = next(
             span
             for span in self.get_spans(trace_exporter)
-            if (span.attributes or {}).get(SpanAttr.MESSAGING_OPERATION) == Action.PROCESS
+            if span.attributes.get(SpanAttr.MESSAGING_OPERATION) == Action.PROCESS
         )
         assert span.kind is SpanKind.CONSUMER
         return span
@@ -93,7 +93,7 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             await asyncio.wait_for(event.wait(), timeout=self.timeout)
 
         mock.assert_called_once_with([0])
-        attrs = self.process_span(trace_exporter).attributes or {}
+        attrs = self.process_span(trace_exporter).attributes
         assert attrs[MESSAGING_DESTINATION_PUBLISH_NAME] == queue
         assert attrs[SpanAttr.MESSAGING_DESTINATION_NAME] == queue
 
@@ -126,7 +126,7 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             for span in self.get_spans(trace_exporter)
             if span.name == f"{queue} process"
         )
-        attrs = span.attributes or {}
+        attrs = span.attributes
 
         # SDK versions differ on which end of the attribute list they drop.
         expected = BoundedAttributes(
@@ -182,7 +182,7 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             await asyncio.wait_for(event.wait(), timeout=self.timeout)
 
         mock.assert_called_once_with([0, 1])
-        attrs = self.process_span(trace_exporter).attributes or {}
+        attrs = self.process_span(trace_exporter).attributes
         assert attrs[MESSAGING_DESTINATION_PUBLISH_NAME] == queue
         assert attrs[SpanAttr.MESSAGING_DESTINATION_NAME] == queue
 
@@ -222,6 +222,6 @@ class BatchDestinationCase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             await asyncio.wait_for(event.wait(), timeout=self.timeout)
 
         mock.assert_called_once_with([0, 1, 2])
-        attrs = self.process_span(trace_exporter).attributes or {}
+        attrs = self.process_span(trace_exporter).attributes
         assert attrs[MESSAGING_DESTINATION_PUBLISH_NAME] == queue
         assert SpanAttr.MESSAGING_DESTINATION_NAME not in attrs
