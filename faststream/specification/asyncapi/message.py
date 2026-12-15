@@ -31,7 +31,8 @@ if TYPE_CHECKING:
 
 
 _DEFINITIONS = ("$defs", "definitions")
-_CONTAINERS = frozenset({list, tuple, set, frozenset, dict, Mapping, Sequence})
+_UNION_TYPES = frozenset({Union, UnionType})
+_CONTAINERS = frozenset({list, tuple, set, frozenset, dict, Mapping, Sequence}) | _UNION_TYPES
 
 
 def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
@@ -62,9 +63,9 @@ def generic_response_type(
         ]
         if result is not base or len(keep) != len(metadata):
             return Annotated[(result, *keep)] if keep else result
-    elif origin in _CONTAINERS or origin in {Union, UnionType}:
+    elif origin in _CONTAINERS:
         args = get_args(annotation)
-        if origin in {Union, UnionType}:
+        if origin in _UNION_TYPES:
             # Pydantic silently drops opaque Response members from unions.
             if any(_is_response_type(arg) for arg in args):
                 return Any
@@ -154,7 +155,7 @@ def _is_string_type(annotation: Any) -> bool:
         return _is_string_type(get_args(annotation)[0])
     if origin is Literal:
         return all(isinstance(value, str) for value in get_args(annotation))
-    if origin in {Union, UnionType}:
+    if origin in _UNION_TYPES:
         return all(_is_string_type(arg) for arg in get_args(annotation))
     return isinstance(annotation, type) and issubclass(annotation, str)
 
