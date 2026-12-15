@@ -21,7 +21,7 @@ class RedisSubscriberSpecificationConfig(SubscriberSpecificationConfig):
 
 @dataclass(kw_only=True)
 class RedisSubscriberConfig(
-    SubscriberUsecaseConfig[MsgType, StreamMsgType],
+    SubscriberUsecaseConfig[MsgType, StreamMsgType, RedisBrokerConfig],
     Generic[MsgType, StreamMsgType],
 ):
     _outer_config: RedisBrokerConfig

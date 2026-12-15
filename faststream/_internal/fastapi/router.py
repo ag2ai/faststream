@@ -92,7 +92,6 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
     """A class to route streams."""
 
     broker_class: type["BrokerUsecase[MsgType, Any, Any]"]
-    broker: "BrokerUsecase[MsgType, Any, Any]"
     docs_router: APIRouter | None
     _after_startup_hooks: list[Callable[[Any], Awaitable[Mapping[str, Any] | None]]]
     _on_shutdown_hooks: list[Callable[[Any], Awaitable[None]]]
@@ -233,7 +232,15 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
 
         return wrapper
 
-    def subscriber(
+    @property
+    def broker(self) -> "BrokerUsecase[MsgType, Any, Any]":
+        return self.brokers[0]
+
+    @abstractmethod
+    def subscriber(self, *args: Any, **kwargs: Any) -> Callable[..., Any]:
+        raise NotImplementedError
+
+    def _subscriber(
         self,
         *extra: Union["NameRequired", str],
         dependencies: Iterable["params.Depends"],
@@ -252,8 +259,8 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         """A function decorator for subscribing to a message queue."""
         dependencies = (*self.dependencies, *dependencies)
 
-        sub = self.broker.subscriber(  # type: ignore[call-arg]
-            *extra,  # type: ignore[arg-type]
+        sub = self.broker.subscriber(
+            *extra,
             dependencies=dependencies,
             **broker_kwargs,
         )
@@ -387,7 +394,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         return func
 
     @abstractmethod
-    def publisher(self) -> "PublisherUsecase":
+    def publisher(self, *args: Any, **kwargs: Any) -> "PublisherUsecase":
         """Create Publisher object."""
         raise NotImplementedError
 

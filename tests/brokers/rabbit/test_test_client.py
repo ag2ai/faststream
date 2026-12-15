@@ -173,7 +173,7 @@ class TestTestclient(
 
     @pytest.mark.connected()
     async def test_broker_gets_patched_attrs_within_cm(self) -> None:
-        await super().test_broker_gets_patched_attrs_within_cm(FakeProducer)
+        await self._assert_broker_gets_patched_attrs_within_cm(FakeProducer)
 
     @pytest.mark.connected()
     async def test_broker_with_real_doesnt_get_patched(self) -> None:

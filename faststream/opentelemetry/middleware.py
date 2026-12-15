@@ -3,7 +3,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from contextlib import ExitStack
 from copy import copy
-from typing import TYPE_CHECKING, Any, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast, overload
 
 from opentelemetry import baggage, context, metrics, trace
 from opentelemetry.baggage.propagation import W3CBaggagePropagator
@@ -188,11 +188,33 @@ class BaseTelemetryMiddleware(BaseMiddleware[PublishCommandType]):
         self._scope_tokens_stack = ExitStack()
         self.__settings_provider = settings_provider_factory(msg)
 
+    @overload
+    async def publish_scope(
+        self, call_next: "AsyncFunc", cmd: "PublishCommandType"
+    ) -> Any: ...
+
+    @overload
+    async def publish_scope(
+        self, call_next: "AsyncFunc", *, msg: "PublishCommandType"
+    ) -> Any: ...
+
     async def publish_scope(
         self,
         call_next: "AsyncFunc",
-        msg: "PublishCommandType",
+        cmd: "PublishCommandType | None" = None,
+        *,
+        msg: "PublishCommandType | None" = None,
     ) -> Any:
+        # Keep the original msg keyword alongside BaseMiddleware's cmd.
+        if cmd is not None:
+            if msg is not None:
+                error = "publish_scope() received both cmd and msg"
+                raise TypeError(error)
+            msg = cmd
+        if msg is None:
+            error = "publish_scope() requires a publish command"
+            raise TypeError(error)
+
         if (provider := self.__settings_provider) is None:
             return await call_next(msg)
 

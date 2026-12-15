@@ -1,4 +1,6 @@
+import asyncio
 from typing import Any, Literal
+from unittest.mock import MagicMock
 
 import pytest
 from typing_extensions import override
@@ -136,13 +138,14 @@ class RabbitAddressDelivery(AddressPublisherDeliveryTestcase):
     # all, and it is about every character pamqp rejects, not about braces.
     @pytest.mark.skip(reason="pamqp rejects a brace in a queue name, client-side")
     @override
-    async def test_a_router_prefix_is_a_declaration_too(self, *args: Any) -> None: ...
+    async def test_a_router_prefix_is_a_declaration_too(
+        self, queue: str, mock: MagicMock, event: asyncio.Event
+    ) -> None: ...
 
     @pytest.mark.skip(reason="pamqp rejects a brace in a queue name, client-side")
     @override
     async def test_a_router_prefix_reaches_both_ends_of_a_declaration(
-        self,
-        *args: Any,
+        self, queue: str, mock: MagicMock, event: asyncio.Event
     ) -> None: ...
 
 

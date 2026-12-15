@@ -54,7 +54,7 @@ class AioKafkaParser:
 
         # aiokafka computes the wire size before calling a user deserializer.
         has_body = message.serialized_value_size != NULL_VALUE_SIZE
-        return self.msg_class(
+        parsed = self.msg_class(
             body=message.value or b"",
             has_body=has_body,
             headers=headers,
@@ -66,6 +66,7 @@ class AioKafkaParser:
             path=match_path(self.regex, message.topic),
             consumer=getattr(message, "consumer", self._consumer),
         )
+        return cast("StreamMessage[ConsumerRecord]", parsed)
 
     async def decode_message(  # ruff: ignore[no-self-use]
         self,
@@ -99,7 +100,7 @@ class AioKafkaBatchParser(AioKafkaParser):
 
         headers = next(iter(batch_headers), {})
 
-        return self.msg_class(
+        parsed = self.msg_class(
             body=body,
             headers=headers,
             batch_headers=batch_headers,
@@ -114,6 +115,7 @@ class AioKafkaBatchParser(AioKafkaParser):
             path=match_path(self.regex, first.topic),
             consumer=self._consumer,
         )
+        return cast("StreamMessage[tuple[ConsumerRecord, ...]]", parsed)
 
     async def decode_batch(
         self,

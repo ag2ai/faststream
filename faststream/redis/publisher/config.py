@@ -16,7 +16,7 @@ class RedisPublisherSpecificationConfig(PublisherSpecificationConfig):
 
 
 @dataclass(kw_only=True)
-class RedisPublisherConfig(PublisherUsecaseConfig):
+class RedisPublisherConfig(PublisherUsecaseConfig[RedisBrokerConfig]):
     _outer_config: RedisBrokerConfig
 
     reply_to: str

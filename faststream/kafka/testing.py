@@ -355,10 +355,17 @@ async def build_message(
         serialized_value_size=NULL_VALUE_SIZE if msg is None else len(msg),
         checksum=0 if msg is None else sum(msg),
         offset=0,
-        headers=encode_headers(headers),
+        headers=_record_headers(headers),
         timestamp_type=1,
         timestamp=timestamp_ms or int(datetime.now(timezone.utc).timestamp() * 1000),
     )
+
+
+def _record_headers(
+    headers: Mapping[str, str | bytes | None],
+) -> Sequence[tuple[str, bytes]]:
+    # aiokafka decodes Kafka null headers as None despite its narrower ConsumerRecord annotation.
+    return cast("Sequence[tuple[str, bytes]]", encode_headers(headers))
 
 
 def _build_record(
@@ -391,7 +398,7 @@ def _build_record(
         serialized_value_size=-1 if body is None else len(body),
         checksum=0 if body is None else sum(body),
         offset=0,
-        headers=encode_headers(h),
+        headers=_record_headers(h),
         timestamp_type=1,
         timestamp=timestamp_ms or int(datetime.now(timezone.utc).timestamp() * 1000),
     )

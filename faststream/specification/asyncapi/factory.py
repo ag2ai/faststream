@@ -63,6 +63,7 @@ class AsyncAPI(SpecificationFactory):
         return self
 
     def to_specification(self) -> Specification:
+        assert self.version is not None
         if self.schema_version.startswith("3."):
             from .v3_0_0 import get_app_schema as schema_3_0
 

@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union, cast
 
 from typing_extensions import TypeVar as TypeVar313
 
@@ -38,8 +38,13 @@ class UnderlyingDriverAnnotation:
 UnderlyingDriverAnnotations: TypeAlias = Mapping[Any, UnderlyingDriverAnnotation | Any]
 
 
+ProducerT_co = TypeVar313(
+    "ProducerT_co", bound=ProducerProto[Any], default=ProducerProto[Any], covariant=True
+)
+
+
 @dataclass(kw_only=True)
-class BrokerConfig:
+class BrokerConfig(Generic[ProducerT_co]):
     prefix: str = ""
     include_in_schema: bool | None = True
 
@@ -48,7 +53,9 @@ class BrokerConfig:
     broker_decoder: Optional["CustomCallable"] = None
     broker_codec: Optional["CodecProto"] = None
 
-    producer: "ProducerProto[Any]" = field(default_factory=ProducerUnset)
+    producer: ProducerT_co = field(
+        default_factory=cast("type[ProducerT_co]", ProducerUnset)
+    )
     logger: "LoggerState" = field(default_factory=LoggerState)
     fd_config: "FastDependsConfig" = field(default_factory=FastDependsConfig)
     id_generator: IdGenerator = gen_cor_id
@@ -190,7 +197,7 @@ class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-
     @property
     def ack_policy(self) -> "AckPolicy":
         for c in reversed(self.configs):
-            ack = c.ack_policy
+            ack: AckPolicy = c.ack_policy
             if ack is not EMPTY:
                 return ack
         return EMPTY  # type: ignore[no-any-return]

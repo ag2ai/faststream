@@ -11,6 +11,8 @@ from faststream.specification.asyncapi.message import get_model_schema
 from faststream.specification.asyncapi.utils import to_camelcase
 
 if TYPE_CHECKING:
+    from pydantic import BaseModel
+
     from faststream._internal.basic_types import AnyCallable
     from faststream.specification.schema import PublisherSpec
 
@@ -45,11 +47,7 @@ class PublisherSpecification(
 
         if self.config.schema_:
             body = get_model_schema(
-                call=create_model(
-                    "",
-                    __config__=get_config_base(),
-                    response__=(self.config.schema_, ...),
-                ),
+                call=_response_model(self.config.schema_),
                 prefix=f"{self.name}:Message",
             )
 
@@ -75,11 +73,7 @@ class PublisherSpecification(
 
                 if response_type is not None and response_type is not Parameter.empty:
                     body = get_model_schema(
-                        create_model(
-                            "",
-                            __config__=get_config_base(),
-                            response__=(response_type, ...),
-                        ),
+                        _response_model(response_type),
                         prefix=f"{self.name}:Message",
                     )
 
@@ -94,3 +88,9 @@ class PublisherSpecification(
 
     def get_schema(self) -> dict[str, "PublisherSpec"]:
         raise NotImplementedError
+
+
+def _response_model(response_type: Any) -> "type[BaseModel]":
+    # fast-depends returns a ConfigDict on Pydantic v2 and a config class on v1.
+    config: Any = get_config_base()
+    return create_model("", __config__=config, response__=(response_type, ...))

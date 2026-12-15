@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from faststream.nats.subscriber.config import NatsSubscriberConfig
 
 
-class PullStreamSubscriber(StreamSubscriber):
+class PullStreamSubscriber(StreamSubscriber["JetStreamContext.PullSubscription"]):
     __slots__ = ("pull_sub",)
 
     subscription: Optional["JetStreamContext.PullSubscription"]
@@ -253,7 +253,11 @@ class ConcurrentPullStreamSubscriber(PullStreamSubscriber):
 
 
 class BatchPullStreamSubscriber(
-    DefaultSubscriber[list["Msg"]],
+    DefaultSubscriber[
+        list["Msg"],
+        "JetStreamContext.PullSubscription",
+        "JetStreamContext.PullSubscription",
+    ],
 ):
     """Batch-message consumer class."""
 

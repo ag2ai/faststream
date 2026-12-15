@@ -267,7 +267,7 @@ async def test_admin_creates_topics_with_their_settings() -> None:
         [Topic("test", num_partitions=3, replication_factor=2)],
     )
 
-    assert admin.admin_client is not None
+    assert isinstance(admin.admin_client, AsyncMock)
     (new_topics,) = admin.admin_client.create_topics.call_args.args
     (new_topic,) = new_topics
 

@@ -11,7 +11,9 @@ from faststream.exceptions import IncorrectState
 class LoggerObject(LoggerProto):
     __slots__ = ()
 
-    logger: Optional["LoggerProto"]
+    @property
+    @abstractmethod
+    def logger(self) -> Optional["LoggerProto"]: ...
 
     @abstractmethod
     def __bool__(self) -> bool: ...
@@ -24,6 +26,7 @@ class NotSetLoggerObject(LoggerObject):
     """
 
     __slots__ = ("logger",)
+    logger: None
 
     def __init__(self) -> None:
         self.logger = None
@@ -58,6 +61,7 @@ class EmptyLoggerObject(LoggerObject):
     """
 
     __slots__ = ("logger",)
+    logger: None
 
     def __init__(self) -> None:
         self.logger = None

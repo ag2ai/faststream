@@ -24,11 +24,11 @@ if TYPE_CHECKING:
     from faststream.mqtt.subscriber.usecase import MQTTSubscriber
 
 
-class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
+class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig, "MQTTRegistrator"]):
     """Includable to MQTTBroker router."""
 
     @override
-    def subscriber(  # type: ignore[override]
+    def subscriber(
         self,
         topic: str,
         *,
@@ -81,7 +81,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
             include_in_schema=include_in_schema,
         )
 
-        super().subscriber(subscriber, persistent=persistent)
+        self._register_subscriber(subscriber, persistent=persistent)
 
         return subscriber.add_call(
             parser_=parser or self._parser,
@@ -91,7 +91,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
         )
 
     @override
-    def publisher(  # type: ignore[override]
+    def publisher(
         self,
         topic: str,
         *,
@@ -129,13 +129,13 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
             schema_=schema,
             include_in_schema=include_in_schema,
         )
-        super().publisher(publisher, persistent=persistent)
+        self._register_publisher(publisher, persistent=persistent)
         return publisher
 
     @override
     def include_router(
         self,
-        router: "MQTTRegistrator",  # type: ignore[override]
+        router: "MQTTRegistrator",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),

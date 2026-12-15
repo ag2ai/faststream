@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiokafka import (
@@ -644,28 +644,24 @@ class TestListener(KafkaTestcaseConfig):
         mock.on_partitions_assigned.assert_called_once()
         mock.on_partitions_revoked.assert_called_once()
 
-    async def test_listener_async(self, queue: str, mock: MagicMock) -> None:
+    async def test_listener_async(self, queue: str) -> None:
         consume_broker = self.get_broker()
+        listener = MagicMock(spec=ConsumerRebalanceListener)
+        listener.on_partitions_revoked = AsyncMock()
+        listener.on_partitions_assigned = AsyncMock()
 
-        class CustomListener(ConsumerRebalanceListener):  # type: ignore[misc]
-            async def on_partitions_revoked(self, revoked: set[str]) -> None:
-                mock.on_partitions_revoked()
-
-            async def on_partitions_assigned(self, assigned: set[str]) -> None:
-                mock.on_partitions_assigned()
-
-        sub = consume_broker.subscriber(  # ruff: ignore[unused-variable]
+        consume_broker.subscriber(
             queue,
             ack_policy=AckPolicy.MANUAL,
             group_id="service_1",
-            listener=CustomListener(),
+            listener=listener,
         )
 
         async with self.patch_broker(consume_broker) as broker:
             await broker.start()
 
-        mock.on_partitions_assigned.assert_called_once()
-        mock.on_partitions_revoked.assert_called_once()
+        listener.on_partitions_assigned.assert_awaited_once()
+        listener.on_partitions_revoked.assert_awaited_once()
 
 
 async def create_topic(topic: str, partitions: int) -> None:
@@ -702,4 +698,5 @@ class TestTombstoneConsume(KafkaTestcaseConfig, KafkaTombstoneConsumeTestcase):
     def get_native_record_fields(
         self, record: ConsumerRecord[bytes, bytes | None]
     ) -> tuple[bytes, bytes | None, int]:
+        assert record.key is not None
         return record.key, record.value, record.partition

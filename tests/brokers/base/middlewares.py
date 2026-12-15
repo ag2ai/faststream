@@ -24,7 +24,7 @@ class MiddlewaresOrderTestcase(BaseTestcaseConfig[Any]):
                 mock.enter("inner")
                 return self
 
-            async def __aexit__(self, *args: Any) -> None:
+            async def __aexit__(self, *args: Any, **kwargs: Any) -> None:
                 mock.exit_inner()
                 mock.exit("inner")
 
@@ -48,7 +48,7 @@ class MiddlewaresOrderTestcase(BaseTestcaseConfig[Any]):
                 mock.enter("outer")
                 return self
 
-            async def __aexit__(self, *args: Any) -> None:
+            async def __aexit__(self, *args: Any, **kwargs: Any) -> None:
                 mock.exit_outer()
                 mock.exit("outer")
 
@@ -230,27 +230,27 @@ class MiddlewaresOrderTestcase(BaseTestcaseConfig[Any]):
     async def test_consume_middleware_order(self, queue: str, mock: MagicMock) -> None:
         class InnerMiddleware(BaseMiddleware):
             async def consume_scope(
-                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+                self, call_next: Callable[[Any], Awaitable[Any]], msg: Any
             ) -> Any:
                 mock.consume_inner()
                 mock("inner")
-                return await call_next(cmd)
+                return await call_next(msg)
 
         class MiddleMiddleware(BaseMiddleware):
             async def consume_scope(
-                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+                self, call_next: Callable[[Any], Awaitable[Any]], msg: Any
             ) -> Any:
                 mock.consume_middle()
                 mock("middle")
-                return await call_next(cmd)
+                return await call_next(msg)
 
         class OuterMiddleware(BaseMiddleware):
             async def consume_scope(
-                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+                self, call_next: Callable[[Any], Awaitable[Any]], msg: Any
             ) -> Any:
                 mock.consume_outer()
                 mock("outer")
-                return await call_next(cmd)
+                return await call_next(msg)
 
         broker = self.get_broker(
             middlewares=[OuterMiddleware, MiddleMiddleware, InnerMiddleware],
@@ -278,24 +278,24 @@ class MiddlewaresOrderTestcase(BaseTestcaseConfig[Any]):
     ) -> None:
         class InnerMiddleware(BaseMiddleware):
             async def consume_scope(
-                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+                self, call_next: Callable[[Any], Awaitable[Any]], msg: Any
             ) -> Any:
                 mock("inner")
-                return await call_next(cmd)
+                return await call_next(msg)
 
         class MiddleMiddleware(BaseMiddleware):
             async def consume_scope(
-                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+                self, call_next: Callable[[Any], Awaitable[Any]], msg: Any
             ) -> Any:
                 mock("middle")
-                return await call_next(cmd)
+                return await call_next(msg)
 
         class OuterMiddleware(BaseMiddleware):
             async def consume_scope(
-                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+                self, call_next: Callable[[Any], Awaitable[Any]], msg: Any
             ) -> Any:
                 mock("outer")
-                return await call_next(cmd)
+                return await call_next(msg)
 
         broker = self.get_broker(middlewares=[OuterMiddleware])
         router = self.get_router(middlewares=[MiddleMiddleware])

@@ -214,9 +214,8 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
             with pytest.raises(ValueError):  # ruff: ignore[pytest-raises-too-broad]
                 await br.publish("hello", queue)
 
-    @pytest.mark.asyncio()
-    async def test_broker_gets_patched_attrs_within_cm(
-        self, fake_producer_cls: Any
+    async def _assert_broker_gets_patched_attrs_within_cm(
+        self, fake_producer_cls: type
     ) -> None:
         test_broker = self.get_broker()
 

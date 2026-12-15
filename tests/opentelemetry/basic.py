@@ -194,6 +194,7 @@ class LocalTelemetryTestcase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             await asyncio.wait(tasks, timeout=self.timeout)
 
         create, publish, process = self.get_spans(trace_exporter)
+        assert create.context is not None
         parent_span_id = create.context.span_id
 
         self.assert_span(create, Action.CREATE, queue, msg)
@@ -243,11 +244,13 @@ class LocalTelemetryTestcase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
 
         spans = self.get_spans(trace_exporter)
         create, pub1, proc1, pub2, proc2 = spans
+        assert create.context is not None
         parent_span_id = create.context.span_id
 
         self.assert_span(create, Action.CREATE, first_queue, msg)
         self.assert_span(pub1, Action.PUBLISH, first_queue, msg, parent_span_id)
         self.assert_span(proc1, Action.PROCESS, first_queue, msg, parent_span_id)
+        assert proc1.context is not None
         self.assert_span(pub2, Action.PUBLISH, second_queue, msg, proc1.context.span_id)
         self.assert_span(proc2, Action.PROCESS, second_queue, msg, parent_span_id)
 
@@ -290,6 +293,7 @@ class LocalTelemetryTestcase(TelemetrySpanTestcase, BaseTestcaseConfig[Any]):
             await asyncio.wait(tasks, timeout=self.timeout)
 
         create, process = self.get_spans(trace_exporter)
+        assert create.context is not None
         parent_span_id = create.context.span_id
 
         self.assert_span(create, Action.CREATE, queue, msg)

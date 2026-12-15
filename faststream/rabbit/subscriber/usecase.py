@@ -41,7 +41,9 @@ if TYPE_CHECKING:
     from .config import RabbitSubscriberConfig
 
 
-class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
+class RabbitSubscriber(
+    SubscriberUsecase["IncomingMessage", "StreamMessage[Any]", "RabbitBrokerConfig"]
+):
     """A class to handle logic for RabbitMQ message consumption."""
 
     __slots__ = (
@@ -129,9 +131,7 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
     ]:
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable[[Callable[P_HandlerParams, T_HandlerReturn]], RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
             super().__call__(
                 func,
                 filter=filter,

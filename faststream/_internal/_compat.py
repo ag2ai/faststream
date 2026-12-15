@@ -3,6 +3,7 @@ import sys
 import warnings
 from collections import UserString
 from collections.abc import Callable, Iterable, Mapping
+from importlib import import_module
 from importlib.util import find_spec
 from typing import (
     Any,
@@ -157,7 +158,7 @@ else:
 if sys.version_info >= (3, 11):
     ExceptionGroup = ExceptionGroup  # ruff: ignore[undefined-name, self-assigning-variable]
 else:
-    from exceptiongroup import ExceptionGroup
+    ExceptionGroup = import_module("exceptiongroup").ExceptionGroup
 
 try:
     import email_validator

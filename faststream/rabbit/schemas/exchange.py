@@ -128,7 +128,8 @@ class RabbitExchange(NameRequired):
         value: Union[str, "RabbitExchange", None],
         **kwargs: Any,
     ) -> "RabbitExchange":
-        exch = super().validate(value, **kwargs)
-        if exch is None:
-            exch = RabbitExchange()
-        return exch
+        if value is None:
+            return RabbitExchange()
+        if isinstance(value, str):
+            return cls(value, **kwargs)
+        return value

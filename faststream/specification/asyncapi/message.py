@@ -23,10 +23,10 @@ def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
     assert model
 
     binding = BodyBinding(call)
-    body_model = create_model(
-        model.__name__,
-        **{p.field_name: (p.field_type, p.default_value) for p in binding.params},  # type: ignore[call-overload]
-    )
+    fields: dict[str, Any] = {
+        p.field_name: (p.field_type, p.default_value) for p in binding.params
+    }
+    body_model = create_model(model.__name__, **fields)
     single = binding.single_parameter
     body = _get_model_schema(
         body_model,

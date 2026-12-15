@@ -5,7 +5,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union, cast
 
 import anyio
-from typing_extensions import overload, override
+from typing_extensions import TypeVar, overload, override
 
 from faststream._internal.endpoint.subscriber import (
     SubscriberSpecification,
@@ -40,9 +40,12 @@ Offset: TypeAlias = bytes
 CONSUME_ERROR_BACKOFF_SECONDS = 5
 
 
+ReaderT = TypeVar("ReaderT", default=Any)
+
+
 class LogicSubscriber(
-    SubscriberUsecase[BaseRedisMsgType, StreamMsgType],
-    Generic[BaseRedisMsgType, StreamMsgType],
+    SubscriberUsecase[BaseRedisMsgType, StreamMsgType, "RedisBrokerConfig"],
+    Generic[BaseRedisMsgType, StreamMsgType, ReaderT],
 ):
     """A class to represent a Redis handler."""
 
@@ -103,9 +106,7 @@ class LogicSubscriber(
     ]:
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable[[Callable[P_HandlerParams, T_HandlerReturn]], RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
             super().__call__(
                 func,
                 filter=filter,
@@ -131,11 +132,7 @@ class LogicSubscriber(
             ),
         )
 
-    @override
-    async def start(
-        self,
-        *args: Any,
-    ) -> None:
+    async def _start_consumer(self, reader: ReaderT) -> None:
         await super().start()
 
         self._post_start()
@@ -144,7 +141,7 @@ class LogicSubscriber(
 
         if self.calls:
             self.tasks_supervisor.add_task(
-                self._consume, args, {"start_signal": start_signal}
+                self._consume, (reader,), {"start_signal": start_signal}
             )
 
             with anyio.fail_after(3.0):
@@ -153,10 +150,10 @@ class LogicSubscriber(
         else:
             start_signal.set()
 
-    async def _consume(self, *args: Any, start_signal: anyio.Event) -> None:
+    async def _consume(self, reader: ReaderT, /, *, start_signal: anyio.Event) -> None:
         while self.running:
             try:
-                await self._get_msgs(*args)
+                await self._get_msgs(reader)
 
             except Exception as e:  # ruff: ignore[try-except-in-loop]
                 self._log(
@@ -171,7 +168,7 @@ class LogicSubscriber(
                         start_signal.set()
 
     @abstractmethod
-    async def _get_msgs(self, *args: Any) -> None:
+    async def _get_msgs(self, reader: ReaderT, /) -> None:
         raise NotImplementedError
 
     @staticmethod

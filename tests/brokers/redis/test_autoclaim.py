@@ -401,6 +401,7 @@ class TestAutoClaim(RedisTestcaseConfig, BrokerRealConsumeTestcase):
             assert msg is not None
             decoded = await msg.decode()
             # Should get msg0 again (circular scan restarted)
+            assert isinstance(decoded, dict)
             assert decoded["data"] == "msg0"
             mock("second_pass_msg0")
 

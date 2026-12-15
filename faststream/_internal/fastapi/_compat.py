@@ -67,7 +67,7 @@ class SolvedDependency:
     background_tasks: BackgroundTasks | None
 
 
-if FASTAPI_V128:
+if TYPE_CHECKING or FASTAPI_V128:
     from fastapi.exceptions import RequestValidationError
 
     def raise_fastapi_validation_error(errors: list[Any], body: dict[str, Any]) -> Never:
@@ -92,7 +92,7 @@ else:
         raise RequestValidationError(errors, ROUTER_VALIDATION_ERROR_MODEL)  # type: ignore[call-arg]
 
 
-if FASTAPI_v102_3:
+if TYPE_CHECKING or FASTAPI_v102_3:
     from fastapi.utils import (
         create_model_field as create_response_field,
     )

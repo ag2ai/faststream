@@ -5,6 +5,7 @@ from typing import (
     Any,
 )
 
+from faststream._internal.configs import BrokerConfigType_co
 from faststream._internal.endpoint.call_wrapper import (
     HandlerCallWrapper,
 )
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from .specification import PublisherSpecification
 
 
-class PublisherUsecase(CallAssertions, Endpoint, PublisherProto):
+class PublisherUsecase(CallAssertions, Endpoint[BrokerConfigType_co], PublisherProto):
     """A base class for publishers in an asynchronous API."""
 
     __slots__ = (
@@ -43,7 +44,7 @@ class PublisherUsecase(CallAssertions, Endpoint, PublisherProto):
 
     def __init__(
         self,
-        config: "PublisherUsecaseConfig",
+        config: "PublisherUsecaseConfig[BrokerConfigType_co]",
         specification: "PublisherSpecification",
     ) -> None:
         super().__init__(config._outer_config)

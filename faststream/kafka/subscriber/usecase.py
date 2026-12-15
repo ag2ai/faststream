@@ -44,7 +44,9 @@ KAFKA_ADDRESS_SYNTAX = AddressSyntax(
 )
 
 
-class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
+class LogicSubscriber(
+    SubscriberUsecase[Any, "StreamMessage[Any]", "KafkaBrokerConfig"], Generic[MsgType]
+):
     """A class to handle logic for consuming messages from Kafka."""
 
     __slots__ = (
@@ -126,9 +128,7 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
     ]:
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable[[Callable[P_HandlerParams, T_HandlerReturn]], KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
             super().__call__(
                 func,
                 filter=filter,
@@ -172,7 +172,9 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
 
     @property
     def builder(self) -> Callable[..., "AIOKafkaConsumer"]:
-        return self._outer_config.builder
+        builder = self._outer_config.builder
+        assert builder is not None
+        return builder
 
     @property
     def client_id(self) -> str | None:
@@ -590,6 +592,6 @@ class ConcurrentBetweenPartitionsSubscriber(DefaultSubscriber):
     @override
     async def get_msg(self, consumer: "AIOKafkaConsumer") -> "KafkaRawMessage":
         assert consumer, "You should setup subscriber at first."
-        message = await consumer.getone()
+        message = cast("KafkaRawMessage", await consumer.getone())
         message.consumer = consumer
-        return cast("KafkaRawMessage", message)
+        return message

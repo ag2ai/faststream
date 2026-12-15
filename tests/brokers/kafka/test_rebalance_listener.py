@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 from aiokafka import TopicPartition
 
+from faststream._internal.utils.functions import call_or_await
 from faststream.kafka.helpers import make_logging_listener
 
 
@@ -26,7 +27,7 @@ async def test_assignment_is_logged_beside_a_custom_listener() -> None:
     assert listener
 
     assigned = {TopicPartition("topic", 0)}
-    await listener.on_partitions_assigned(assigned)
+    await call_or_await(listener.on_partitions_assigned, assigned)
 
     logger.log.assert_called_once_with(
         logging.INFO,

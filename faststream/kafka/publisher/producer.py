@@ -61,13 +61,13 @@ class AioKafkaFastProducer(ProducerProto[KafkaPublishCommand]):
     async def publish(
         self,
         cmd: "KafkaPublishCommand",
-    ) -> Union["asyncio.Future[RecordMetadata]", "RecordMetadata"]: ...
+    ) -> Union["asyncio.Future[RecordMetadata]", "RecordMetadata", None]: ...
 
     @abstractmethod
     async def publish_batch(
         self,
         cmd: "KafkaPublishCommand",
-    ) -> Union["asyncio.Future[RecordMetadata]", "RecordMetadata"]: ...
+    ) -> Union["asyncio.Future[RecordMetadata]", "RecordMetadata", None]: ...
 
     @override
     async def request(self, cmd: "KafkaPublishCommand") -> Any:

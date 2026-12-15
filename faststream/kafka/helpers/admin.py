@@ -9,6 +9,8 @@ from faststream.exceptions import IncorrectState
 from faststream.kafka.schemas.params import AdminClientConnectionParams
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from aiokafka.admin.client import AIOKafkaAdminClient
 
     from faststream.kafka.schemas import Topic
@@ -34,7 +36,11 @@ class AdminService:
             AdminClientConnectionParams,
             connection_kwargs,
         )
-        self.admin_client = aiokafka.admin.client.AIOKafkaAdminClient(**admin_options)
+        # aiokafka < 0.14 annotates the OAuth provider as a string but calls token() on it.
+        client_factory: Callable[..., AIOKafkaAdminClient] = (
+            aiokafka.admin.client.AIOKafkaAdminClient
+        )
+        self.admin_client = client_factory(**admin_options)
         await self.admin_client.start()
 
     async def disconnect(self) -> None:

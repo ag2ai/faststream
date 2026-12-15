@@ -1,6 +1,6 @@
 import asyncio
 from typing import Any
-from unittest.mock import MagicMock, call
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 from aiokafka import ConsumerRecord
@@ -12,7 +12,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.semconv.trace import SpanAttributes as SpanAttr
 from opentelemetry.trace import SpanKind
 
-from faststream.kafka import TestKafkaBroker, Topic
+from faststream import ContextRepo, PublishType
+from faststream.kafka import KafkaPublishCommand, TestKafkaBroker, Topic
 from faststream.kafka.opentelemetry import KafkaTelemetryMiddleware
 from faststream.opentelemetry import Baggage, CurrentBaggage
 from faststream.opentelemetry.consts import (
@@ -26,6 +27,21 @@ from tests.opentelemetry.basic import (
     histogram_point,
 )
 from tests.opentelemetry.kafka_destination import BatchDestinationCase
+
+
+@pytest.mark.kafka()
+@pytest.mark.asyncio()
+async def test_publish_scope_command_keywords(context: ContextRepo) -> None:
+    scope = KafkaTelemetryMiddleware()(None, context=context)
+    command = KafkaPublishCommand(
+        "hello", topic="events", _publish_type=PublishType.PUBLISH
+    )
+    call_next = AsyncMock()
+
+    await scope.publish_scope(call_next, cmd=command)
+    await scope.publish_scope(call_next, msg=command)
+
+    assert call_next.await_args_list == [call(command), call(command)]
 
 
 @pytest.mark.kafka()

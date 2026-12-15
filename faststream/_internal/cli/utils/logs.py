@@ -3,6 +3,7 @@ import logging
 import logging.config
 from collections import defaultdict
 from enum import Enum
+from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -73,10 +74,7 @@ def get_log_level(level: LogLevels | str | int) -> int:
     if isinstance(level, LogLevels):
         return LOG_LEVELS[level.value]
 
-    if isinstance(level, str):  # pragma: no branch
-        return LOG_LEVELS[level.lower()]
-
-    return None
+    return LOG_LEVELS[level.lower()]
 
 
 def set_log_level(level: int, app: "Application") -> None:
@@ -109,10 +107,10 @@ def _get_yaml_config(file: Path) -> dict[str, Any] | Any:
 def _get_toml_config(file: Path) -> dict[str, Any] | Any:
     """Parse toml config file to dict."""
     try:
-        import tomllib
+        tomllib = import_module("tomllib")
     except ImportError:
         try:
-            import tomli as tomllib
+            tomllib = import_module("tomli")
         except ImportError as e:
             typer.echo(INSTALL_TOML, err=True)
             raise typer.Exit(1) from e

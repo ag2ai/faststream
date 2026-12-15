@@ -467,8 +467,7 @@ class KafkaBroker(
         )
         return msg
 
-    @override
-    async def publish_batch(  # type: ignore[override]
+    async def publish_batch(
         self,
         *messages: "KafkaSendableMessage",
         topic: str,

@@ -51,7 +51,6 @@ if TYPE_CHECKING:
 class StreamMessage(Request):
     """A class to represent a stream message."""
 
-    scope: "dict[str, Any]"
     _cookies: "dict[str, Any]"
     _headers: "dict[str, Any]"  # type: ignore[assignment]
     _body: Union["dict[str, Any]", list[Any]]  # type: ignore[assignment]

@@ -49,6 +49,8 @@ def parse_cli_args(*args: str) -> tuple[str, dict[str, "SettingField"]]:
 
                 key = k.removeprefix("no_")
                 if (exists := extra_kwargs.get(key)) is not None:
+                    # Parsed values are strings or flags. Only external settings can be integers.
+                    assert isinstance(exists, (str, bool, list))
                     v = [
                         *(exists if isinstance(exists, list) else [exists]),
                         *(v if isinstance(v, list) else [v]),

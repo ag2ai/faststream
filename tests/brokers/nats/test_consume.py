@@ -9,8 +9,10 @@ import anyio
 import pytest
 from dirty_equals import IsPartialDict, IsStr
 from nats.aio.msg import Msg
+from nats.js.kv import KeyValue
 
 from faststream import AckPolicy
+from faststream._internal.endpoint.subscriber.dispatcher import ConcurrentDispatcher
 from faststream.exceptions import AckMessage
 from faststream.nats import (
     ConsumerConfig,
@@ -57,6 +59,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(broker) as br:
             await br.start()
 
+        assert isinstance(subscriber.consume_dispatcher, ConcurrentDispatcher)
         with pytest.raises(anyio.ClosedResourceError):
             subscriber.consume_dispatcher.receive_stream.receive_nowait()
 
@@ -1087,6 +1090,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             watcher = await bucket.watch(queue, include_history=True)
 
             entry = await watcher.updates(timeout=3.0)  # type: ignore[no-untyped-call]
+            assert isinstance(entry, KeyValue.Entry)
             assert entry.key == queue
             assert entry.operation is None
 
@@ -1096,6 +1100,7 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
             await asyncio.sleep(1.5)
 
             expiry_entry = await watcher.updates(timeout=5.0)  # type: ignore[no-untyped-call]
+            assert isinstance(expiry_entry, KeyValue.Entry)
             assert expiry_entry.key == queue
             assert expiry_entry.operation == "PURGE"
 

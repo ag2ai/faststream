@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from .config import MQTTPublisherConfig
 
 
-class MQTTPublisher(MqttCallAssertions, PublisherUsecase):
+class MQTTPublisher(MqttCallAssertions, PublisherUsecase["MQTTBrokerConfig"]):
     """Publisher for MQTT topics."""
 
     __slots__ = (

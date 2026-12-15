@@ -25,16 +25,9 @@ class TestClusterConnection(BrokerConnectionTestcase):
     def get_broker_args(self, settings: SettingsCluster) -> dict[str, Any]:
         return {"url": settings.url, "startup_nodes": settings.startup_nodes}
 
-    @pytest.mark.asyncio()
-    async def test_connect(
-        self,
-        settings_cluster: SettingsCluster,
-    ) -> None:
-        kwargs = self.get_broker_args(settings_cluster)
-        broker = self.broker(**kwargs)
-        _ = await broker.connect()
-        assert await self.ping(broker)
-        await broker.stop()
+    @pytest.fixture()
+    def settings(self, settings_cluster: SettingsCluster) -> SettingsCluster:
+        return settings_cluster
 
     @pytest.mark.asyncio()
     async def test_init_connect_by_raw_data(

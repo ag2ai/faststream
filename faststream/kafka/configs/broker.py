@@ -64,9 +64,9 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 
 
 @dataclass(kw_only=True)
-class KafkaBrokerConfig(BrokerConfig):
+class KafkaBrokerConfig(BrokerConfig["AioKafkaFastProducer"]):
     producer: "AioKafkaFastProducer" = field(default_factory=FakeAioKafkaFastProducer)
-    builder: Callable[..., aiokafka.AIOKafkaConsumer] = lambda: None
+    builder: Callable[..., aiokafka.AIOKafkaConsumer] | None = None
 
     client_id: str | None = SERVICE_NAME
     client_rack: str | None = None
@@ -96,18 +96,22 @@ class KafkaBrokerConfig(BrokerConfig):
             )
             await self.admin.connect(**connection_kwargs)
 
-        consumer_options, _ = filter_by_dict(
-            ConsumerConnectionParams,
-            connection_kwargs,
-        )
-        # client_rack is consumer-only, so it is not part of connection_kwargs
-        # (which is also used to build the producer); inject it here when set.
-        if self.client_rack is not None:
-            consumer_options["client_rack"] = self.client_rack
-        self.builder = partial(aiokafka.AIOKafkaConsumer, **consumer_options)
+        self.builder = build_consumer_factory(connection_kwargs, self.client_rack)
 
     async def disconnect(self) -> "None":
         await self.admin.disconnect()
 
         if not self.consumer_only:
             await self.producer.disconnect()
+
+
+def build_consumer_factory(
+    connection_kwargs: dict[str, Any],
+    client_rack: str | None,
+) -> Callable[..., aiokafka.AIOKafkaConsumer]:
+    options, _ = filter_by_dict(ConsumerConnectionParams, connection_kwargs)
+    # client_rack is consumer-only. Both it and api_version are version-gated at setup.
+    if client_rack is not None:
+        options["client_rack"] = client_rack
+
+    return partial(aiokafka.AIOKafkaConsumer, **dict(options))

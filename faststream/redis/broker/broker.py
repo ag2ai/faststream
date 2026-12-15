@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 
 class RedisBroker(
-    RedisRegistrator,
+    RedisRegistrator[RedisBrokerConfig],
     BrokerUsecase[UnifyRedisDict, "Redis[bytes]", RedisBrokerConfig],
 ):
     """Redis broker."""
@@ -318,8 +318,7 @@ class RedisBroker(
         )
         return msg
 
-    @override
-    async def publish_batch(  # type: ignore[override]
+    async def publish_batch(
         self,
         *messages: "SendableMessage",
         list: str,

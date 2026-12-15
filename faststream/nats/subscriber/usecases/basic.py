@@ -3,12 +3,13 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import (
     TYPE_CHECKING,
     Any,
+    Generic,
     Optional,
     Union,
     cast,
 )
 
-from typing_extensions import overload, override
+from typing_extensions import TypeVar, overload, override
 
 from faststream._internal.endpoint.subscriber.usecase import SubscriberUsecase
 from faststream._internal.endpoint.subscriber.utils import default_filter
@@ -35,13 +36,20 @@ if TYPE_CHECKING:
     from faststream.nats.subscriber.config import NatsSubscriberConfig
 
 
-class LogicSubscriber(SubscriberUsecase[MsgType]):
+SubscriptionT = TypeVar("SubscriptionT", bound=Unsubscriptable, default=Any)
+FetchT = TypeVar("FetchT", bound=Unsubscriptable, default=SubscriptionT)
+
+
+class LogicSubscriber(
+    SubscriberUsecase[MsgType, "StreamMessage[Any]", "NatsBrokerConfig"],
+    Generic[MsgType, SubscriptionT, FetchT],
+):
     """Basic class for all NATS Subscriber types (KeyValue, ObjectStorage, Core & JetStream)."""
 
     __slots__ = ("_fetch_sub", "_subject", "config", "extra_options", "subscription")
 
-    subscription: Unsubscriptable | None
-    _fetch_sub: Unsubscriptable | None
+    subscription: SubscriptionT | None
+    _fetch_sub: FetchT | None
     _outer_config: "NatsBrokerConfig"
     _call_wrapper_class = NatsHandlerCallWrapper
 
@@ -104,9 +112,7 @@ class LogicSubscriber(SubscriberUsecase[MsgType]):
     ]:
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable[[Callable[P_HandlerParams, T_HandlerReturn]], NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
             super().__call__(
                 func,
                 filter=filter,
@@ -182,7 +188,7 @@ class LogicSubscriber(SubscriberUsecase[MsgType]):
         return self.subject.template or ", ".join(self.filter_subjects or ())
 
 
-class DefaultSubscriber(LogicSubscriber[MsgType]):
+class DefaultSubscriber(LogicSubscriber[MsgType, SubscriptionT, FetchT]):
     """Basic class for Core & JetStream Subscribers."""
 
     __slots__ = ()

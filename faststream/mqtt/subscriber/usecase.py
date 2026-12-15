@@ -30,7 +30,9 @@ if TYPE_CHECKING:
     from faststream.mqtt.subscriber.config import MQTTSubscriberConfig
 
 
-class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
+class MQTTSubscriber(
+    SubscriberUsecase[zmqtt.Message, "StreamMessage[Any]", "MQTTBrokerConfig"]
+):
     """Base class for all MQTT subscribers."""
 
     __slots__ = (
@@ -114,9 +116,7 @@ class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
     ]:
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable[[Callable[P_HandlerParams, T_HandlerReturn]], MqttHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
             super().__call__(
                 func,
                 filter=filter,

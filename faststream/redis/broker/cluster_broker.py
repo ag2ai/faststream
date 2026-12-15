@@ -18,7 +18,6 @@ from faststream.redis.publisher.producer import (
 from faststream.redis.schemas.types import (
     CLUSTER_INCOMPATIBLE_PARAMS,
 )
-from faststream.redis.subscriber.usecases.basic import LogicSubscriber
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -29,6 +28,7 @@ if TYPE_CHECKING:
     from faststream.redis.schemas import ListSub, PubSub, StreamSub
     from faststream.redis.schemas.types import RedisClusterParams
     from faststream.redis.subscriber.usecases import ChannelSubscriber
+    from faststream.redis.subscriber.usecases.basic import LogicSubscriber
     from faststream.security import BaseSecurity
 
 
@@ -102,12 +102,12 @@ class RedisClusterBroker(RedisBroker):
             if sub.subscription:
                 return
             psub = state.pubsub()
-            sub.subscription = psub  # type: ignore[assignment]
+            sub.subscription = psub
             if sub.channel.pattern:
                 await psub.psubscribe(sub.channel.name)
             else:
                 await psub.subscribe(sub.channel.name)
-            await LogicSubscriber.start(sub, psub)
+            await sub._start_consumer(psub)
 
         sub.start = _patched_start  # type: ignore[method-assign]
         return sub
@@ -169,7 +169,7 @@ class RedisClusterBroker(RedisBroker):
         _ = await self.connect()
         await super().start()
 
-    async def publish_batch(  # type: ignore[override]
+    async def publish_batch(
         self,
         *messages: "SendableMessage",
         list: str,

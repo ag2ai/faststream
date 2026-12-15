@@ -81,7 +81,7 @@ BaseRedisStreamMsgType = TypeVar(
 
 
 class _StreamHandlerMixin(
-    LogicSubscriber[BaseStreamMsgType, BaseRedisStreamMsgType],
+    LogicSubscriber[BaseStreamMsgType, BaseRedisStreamMsgType, ReadCallable],
     Generic[BaseStreamMsgType, BaseRedisStreamMsgType],
 ):
     __slots__ = (
@@ -126,13 +126,13 @@ class _StreamHandlerMixin(
         )
 
     @override
-    async def _consume(self, *args: Any, start_signal: "Event") -> None:
+    async def _consume(self, read: ReadCallable, *, start_signal: "Event") -> None:
         if await self._client.ping():
             start_signal.set()
 
         while self.running:
             try:
-                await self._get_msgs(*args)
+                await self._get_msgs(read)
 
             except StreamClaimUnsupportedError as e:  # ruff: ignore[try-except-in-loop]
                 await self._stop_on_terminal_error(e, str(e))
@@ -210,7 +210,7 @@ class _StreamHandlerMixin(
 
             else:
 
-                async def read(_: str) -> ReadResponse:
+                async def read(_last_id: str) -> ReadResponse:
                     stream_message = await client.xautoclaim(
                         name=self.stream_sub.name,
                         groupname=self.stream_sub.group,
@@ -242,7 +242,7 @@ class _StreamHandlerMixin(
                     count=stream.max_records,
                 )
 
-        await super().start(read)
+        await self._start_consumer(read)
 
     @abstractmethod
     def _wrap_raw(
@@ -423,7 +423,10 @@ class _StreamHandlerMixin(
         try:
             # types-redis stubs predate `claim_min_idle_time`; StreamSub validation
             # guarantees redis-py 7.1.0+ (which accepts it) whenever it is set.
-            response = await self._client.xreadgroup(  # type: ignore[call-arg]
+            read_with_claim: Callable[..., Awaitable[ReadResponse]] = (
+                self._client.xreadgroup
+            )
+            response = await read_with_claim(
                 groupname=stream.group,
                 consumername=stream.consumer,
                 streams={stream.name: self.read_id},

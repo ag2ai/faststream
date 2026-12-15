@@ -201,19 +201,21 @@ def create_subscriber(
 
     subscriber_options: SharedOptions = {
         "config": subscriber_config,
-        "specification": specification,
+        "specification": not_include_spec
+        if obj_watch is not None or kv_watch is not None
+        else specification,
         "calls": calls,
     }
 
     if obj_watch is not None:
         return ObjStoreWatchSubscriber(
-            **(subscriber_options | {"specification": not_include_spec}),
+            **subscriber_options,
             obj_watch=obj_watch,
         )
 
     if kv_watch is not None:
         return KeyValueWatchSubscriber(
-            **(subscriber_options | {"specification": not_include_spec}),
+            **subscriber_options,
             kv_watch=kv_watch,
         )
 

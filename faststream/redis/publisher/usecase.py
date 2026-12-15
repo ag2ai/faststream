@@ -8,6 +8,7 @@ from faststream._internal.endpoint.publisher import (
     PublisherSpecification,
     PublisherUsecase,
 )
+from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 from faststream.redis.call_wrapper import RedisCallAssertions, RedisHandlerCallWrapper
 from faststream.redis.response import RedisPublishCommand
@@ -66,6 +67,8 @@ class LogicPublisher(RedisCallAssertions, PublisherUsecase):
         await super().start()
 
         broker_producer = self.config._outer_config.producer
+        assert isinstance(broker_producer._parser, ParserComposition)
+        assert isinstance(broker_producer._decoder, ParserComposition)
         self.producer = broker_producer._build_child(
             connection=self.config._outer_config.connection,
             parser=broker_producer._parser.custom_func,

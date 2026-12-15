@@ -324,7 +324,7 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
         )
 
     @override
-    def subscriber(  # type: ignore[override]
+    def subscriber(
         self,
         queue: str | RabbitQueue,
         exchange: str | RabbitExchange | None = None,
@@ -352,7 +352,7 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
     ) -> "RabbitSubscriber":
         return cast(
             "RabbitSubscriber",
-            super().subscriber(
+            self._subscriber(
                 queue=queue,
                 exchange=exchange,
                 consume_args=consume_args,
