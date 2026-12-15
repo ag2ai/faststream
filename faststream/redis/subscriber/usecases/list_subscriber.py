@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias
 import anyio
 from typing_extensions import override
 
-from faststream._internal.endpoint.subscriber import ConsumeRetryAfterError
+from faststream._internal.endpoint.subscriber import ConsumeRetryAfterException
 from faststream._internal.endpoint.utils import process_msg
 from faststream._internal.types import StreamMsgType
 from faststream.redis.message import (
@@ -212,4 +212,4 @@ class ListBatchSubscriber(_ListHandlerMixin[BatchListMessage, RedisBatchListMess
                     data=raw_msgs,
                 ),
             )
-        raise ConsumeRetryAfterError(self.list_sub.polling_interval)
+        raise ConsumeRetryAfterException(self.list_sub.polling_interval)

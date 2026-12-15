@@ -104,6 +104,9 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
 
     lock: MultiLock
     graceful_timeout: float | None
+    _call_decorators: tuple["Decorator", ...]
+    consume_dispatcher: ConsumeDispatcherProto[MsgType]
+    consume_manager: ConsumeManagerProto
 
     def __init__(
         self,
@@ -131,12 +134,12 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             codec=None,
         )
 
-        self._call_decorators: tuple[Decorator, ...] = ()
+        self._call_decorators = ()
 
         self.tasks_supervisor = TasksSupervisor(self._outer_config)
         consume_func = weak_method(self.consume)
 
-        self.consume_dispatcher: ConsumeDispatcherProto[MsgType] = (
+        self.consume_dispatcher = (
             DirectDispatcher(consume_func)
             if config.max_workers <= 1
             else ConcurrentDispatcher(
@@ -144,7 +147,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             )
         )
 
-        self.consume_manager: ConsumeManagerProto = NoOpConsumeManager()
+        self.consume_manager = NoOpConsumeManager()
         self.running = False
         self.lock = MultiLock()
         self._stop_task: asyncio.Task[None] | None = None
@@ -302,7 +305,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
         try:
             await self._stop_receiving()
         finally:
-            # set running false before releasing to stop new message reading
+            # now messages will be processed by _process_message_on_shutdown
             self.running = False
 
             if self._outer_config.graceful_timeout:
@@ -310,6 +313,8 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
                     await self.consume_manager.drain()
                     await self.consume_dispatcher.drain(None)
                     await self.lock.wait_release()
+            else:
+                self.consume_manager.stop()
 
             await self.consume_dispatcher.stop()
             await self.tasks_supervisor.stop()

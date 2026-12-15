@@ -6,6 +6,7 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any, Generic, Optional, Union, cast
 
 import anyio
+import anyio.lowlevel
 from aiokafka import (
     ConsumerRecord,
     TopicPartition as AIOKafkaTopicPartition,
@@ -14,8 +15,8 @@ from aiokafka.errors import ConsumerStoppedError, KafkaError, UnsupportedCodecEr
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import (
-    ConsumeRetryAfterError,
-    ConsumeStopError,
+    ConsumeRetryAfterException,
+    ConsumeStopException,
     SubscriberUsecase,
 )
 from faststream._internal.endpoint.subscriber.consume_manager import (
@@ -372,12 +373,12 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
                 "https://aiokafka.readthedocs.io/en/stable/#installation",
                 exc_info=e,
             )
-            raise ConsumeRetryAfterError(15) from e
+            raise ConsumeRetryAfterException(15) from e
         except KafkaError as e:
             self._log(logging.ERROR, "Kafka error occurred", exc_info=e)
-            raise ConsumeRetryAfterError(5) from e
+            raise ConsumeRetryAfterException(5) from e
         except ConsumerStoppedError as e:
-            raise ConsumeStopError from e
+            raise ConsumeStopException from e
         return None
 
     @property
@@ -489,6 +490,8 @@ class BatchSubscriber(LogicSubscriber[tuple["ConsumerRecord", ...]]):
         self,
         consumer: "AIOKafkaConsumer",
     ) -> tuple["ConsumerRecord", ...] | None:
+        if self.batch_timeout_ms == 0:  # getmany(timeout_ms=0) doesn't yield
+            await anyio.lowlevel.checkpoint()
         messages = await consumer.getmany(
             timeout_ms=self.batch_timeout_ms,
             max_records=self.max_records,

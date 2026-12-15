@@ -6,7 +6,7 @@ from typing_extensions import override
 
 from faststream._internal.types import MsgType
 
-from .exceptions import ConsumeRetryAfterError, ConsumeStopError
+from .exceptions import ConsumeRetryAfterException, ConsumeStopException
 from .supervisor import TasksSupervisor
 from .utils import MultiCancelScope, MultiLock
 
@@ -23,6 +23,10 @@ class ConsumeManagerProto(Protocol):
     async def drain(self) -> None:
         """Stop receiving new messages and wait for in-flight work to finish."""
         ...
+
+    def stop(self) -> None:  # ruff: ignore[no-self-use]
+        """Forced stop reading new messages."""
+        return
 
 
 class LoopBasedConsumeManager(ConsumeManagerProto, Generic[MsgType]):
@@ -71,12 +75,16 @@ class LoopBasedConsumeManager(ConsumeManagerProto, Generic[MsgType]):
                         continue
                     for msg in msgs:
                         await self.consume_func(msg)
-                except ConsumeRetryAfterError as e:
+                except ConsumeRetryAfterException as e:
                     backoff = e.delay
-                except (ConsumeStopError, ReferenceError):
+                except (ConsumeStopException, ReferenceError):
                     return
             if backoff:
                 await asyncio.sleep(backoff)
+
+    @override
+    def stop(self) -> None:
+        self.running = False
 
     @override
     async def drain(self) -> None:

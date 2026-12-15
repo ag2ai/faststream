@@ -26,6 +26,7 @@ from faststream.nats.subscriber.adapters import (
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
     from nats.aio.client import Client
+    from nats.aio.subscription import Subscription
     from nats.js import JetStreamContext
 
     from faststream._internal.endpoint.publisher import PublisherProto
@@ -212,3 +213,18 @@ class DefaultSubscriber(LogicSubscriber[MsgType]):
             message=message,
             subject=self.subject.template,
         )
+
+
+async def drain_subscription(subscription: "Subscription") -> None:
+    # manually fixes https://github.com/nats-io/nats.py/issues/1157
+    try:
+        await subscription.drain()  # type: ignore[no-untyped-call]
+    finally:
+        if stop_processing_func := getattr(subscription, "_stop_processing", None):
+            stop_processing_func()
+        if (
+            remove_sub_func := getattr(
+                getattr(subscription, "_conn", None), "_remove_sub", None
+            )
+        ) and (sub_id := getattr(subscription, "_id", None)) is not None:
+            remove_sub_func(sub_id)

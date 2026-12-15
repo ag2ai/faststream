@@ -1,10 +1,10 @@
-from .exceptions import ConsumeRetryAfterError, ConsumeStopError
+from .exceptions import ConsumeRetryAfterException, ConsumeStopException
 from .specification import SubscriberSpecification
 from .usecase import SubscriberUsecase
 
 __all__ = (
-    "ConsumeRetryAfterError",
-    "ConsumeStopError",
+    "ConsumeRetryAfterException",
+    "ConsumeStopException",
     "SubscriberSpecification",
     "SubscriberUsecase",
 )

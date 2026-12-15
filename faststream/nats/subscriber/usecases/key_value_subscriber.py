@@ -3,7 +3,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 import anyio
-from nats.errors import ConnectionClosedError, TimeoutError
+from nats.errors import TimeoutError
 from typing_extensions import override
 
 from faststream._internal.endpoint.subscriber.consume_manager import (
@@ -186,7 +186,7 @@ class KeyValueWatchSubscriber(
     async def _fetch_for_consume(self) -> tuple["KeyValue.Entry"] | None:
         assert self.subscription
         with (
-            suppress(ConnectionClosedError, TimeoutError),
+            suppress(TimeoutError),
             self.consume_manager.shutdown_cancel_scope(),
         ):
             if (

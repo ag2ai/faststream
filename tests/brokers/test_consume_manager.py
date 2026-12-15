@@ -10,8 +10,8 @@ from faststream._internal.endpoint.subscriber.consume_manager import (
     ManualCleanupConsumeManager,
 )
 from faststream._internal.endpoint.subscriber.exceptions import (
-    ConsumeRetryAfterError,
-    ConsumeStopError,
+    ConsumeRetryAfterException,
+    ConsumeStopException,
 )
 from faststream._internal.endpoint.subscriber.supervisor import TasksSupervisor
 
@@ -30,7 +30,7 @@ class TestLoopBasedConsumeManager:
             if calls == 1:
                 return (1, 2, 3)
             done.set()
-            raise ConsumeStopError
+            raise ConsumeStopException
 
         async def consume(msg: int) -> None:
             received.append(msg)
@@ -117,7 +117,7 @@ class TestLoopBasedConsumeManager:
 
         async def fetch() -> tuple[int, ...] | None:
             failed_once.set()
-            raise ConsumeRetryAfterError(10.0)
+            raise ConsumeRetryAfterException(10.0)
 
         manager = LoopBasedConsumeManager(
             fetch_funcs=(fetch,),
@@ -135,7 +135,7 @@ class TestLoopBasedConsumeManager:
     @pytest.mark.parametrize(
         "exc_type",
         (
-            pytest.param(ConsumeStopError, id="consume-stop-error"),
+            pytest.param(ConsumeStopException, id="consume-stop-error"),
             pytest.param(ReferenceError, id="reference-error"),
         ),
     )

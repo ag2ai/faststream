@@ -75,7 +75,6 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
             await psub.psubscribe(self.channel.name)
         else:
             await psub.subscribe(self.channel.name)
-
         await self._wait_subscribe_ack()
         await super().start()
 

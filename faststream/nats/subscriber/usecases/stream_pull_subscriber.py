@@ -6,11 +6,14 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 
 import anyio
 from nats.aio.msg import Msg
-from nats.errors import ConnectionClosedError, Error, TimeoutError
-from nats.js import api
+from nats.errors import ConnectionClosedError, TimeoutError
 from nats.js.errors import ServiceUnavailableError
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber import (
+    ConsumeRetryAfterException,
+    ConsumeStopException,
+)
 from faststream._internal.endpoint.subscriber.consume_manager import (
     ConsumeManagerProto,
     LoopBasedConsumeManager,
@@ -85,19 +88,26 @@ class PullStreamSubscriber(StreamSubscriber):
             for msg in msgs:
                 _ = tg.start_soon(self.consume_dispatcher.dispatch, msg)
 
-    async def _fetch_for_consume(self) -> tuple[list[Msg]] | None:
+    async def _fetch_for_consume(
+        self, batch_size: int | None = None
+    ) -> tuple[list[Msg]] | None:
         assert self.subscription
-        with (
-            suppress(TimeoutError, ConnectionClosedError, ServiceUnavailableError),
-            self.consume_manager.shutdown_cancel_scope(),
-        ):
-            if msgs := await self.subscription.fetch(
-                batch=self.pull_sub.batch_size,
-                timeout=self.pull_sub.timeout,
-                min_pending=self.pull_sub.min_pending,
-                min_ack_pending=self.pull_sub.min_ack_pending,
+        try:
+            with (
+                suppress(TimeoutError),
+                self.consume_manager.shutdown_cancel_scope(),
             ):
-                return (msgs,)
+                if msgs := await self.subscription.fetch(
+                    batch=batch_size or self.pull_sub.batch_size,
+                    timeout=self.pull_sub.timeout,
+                    min_pending=self.pull_sub.min_pending,
+                    min_ack_pending=self.pull_sub.min_ack_pending,
+                ):
+                    return (msgs,)
+        except ConnectionClosedError as e:
+            raise ConsumeStopException from e
+        except ServiceUnavailableError as e:
+            raise ConsumeRetryAfterException(5) from e
         return None
 
     @override
@@ -215,26 +225,17 @@ class ConcurrentPullStreamSubscriber(PullStreamSubscriber):
     @override
     def _make_consume_manager(self) -> ConsumeManagerProto:
         return LoopBasedConsumeManager(
-            fetch_funcs=(weak_method(self._fetch_for_consume_one),) * self.max_workers,
+            fetch_funcs=(weak_method(self._fetch_one_for_consume),) * self.max_workers,
             consume_func=self.consume_dispatcher.dispatch,
             tasks_supervisor=self.tasks_supervisor,
         )
 
-    async def _fetch_for_consume_one(self) -> list[Msg] | None:
+    async def _fetch_one_for_consume(self) -> list[Msg] | None:
         assert self.subscription
-        with (
-            suppress(TimeoutError, ConnectionClosedError, ServiceUnavailableError),
-            self.consume_manager.shutdown_cancel_scope(),
-        ):
-            async with self.fetch_lock:
-                # Batch fetches can leave extra server pulls active (see issue #2563).
-                return await self.subscription.fetch(
-                    batch=1,
-                    timeout=self.pull_sub.timeout,
-                    min_pending=self.pull_sub.min_pending,
-                    min_ack_pending=self.pull_sub.min_ack_pending,
-                )
-        return None
+        async with self.fetch_lock:
+            if msg := (await super()._fetch_for_consume(batch_size=1)):
+                return msg[0]
+            return None
 
 
 class BatchPullStreamSubscriber(
@@ -365,17 +366,6 @@ class BatchPullStreamSubscriber(
             tasks_supervisor=self.tasks_supervisor,
         )
 
-    @override
-    async def _process_message_on_shutdown(self, msg: list[Msg]) -> Any:
-        if self.config.ack_policy in {api.AckPolicy.NONE, api.AckPolicy.FLOW_CONTROL}:
-            return await self.process_message(msg)
-
-        for m in msg:
-            if not m._ackd:
-                with suppress(Error):
-                    await m.nak()
-        return None
-
     async def _fetch_for_consume(self) -> tuple[list[Msg]] | None:
         assert self.subscription
 
@@ -402,10 +392,12 @@ class BatchPullStreamSubscriber(
                     )
                 except TimeoutError:
                     break
-                except (ConnectionClosedError, ServiceUnavailableError):
-                    # Unprocessed messages stay unacknowledged for server redelivery.
-                    messages.clear()
-                    break
+
+                # don't process fetched messages. Unprocessed messages stay unacknowledged for server redelivery.
+                except ConnectionClosedError as e:
+                    raise ConsumeStopException from e
+                except ServiceUnavailableError as e:
+                    raise ConsumeRetryAfterException(5) from e
 
                 remaining = None if deadline is None else deadline - monotonic()
         return (messages,) if messages else None

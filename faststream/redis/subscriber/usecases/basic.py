@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union, cast
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import (
-    ConsumeRetryAfterError,
-    ConsumeStopError,
+    ConsumeRetryAfterException,
+    ConsumeStopException,
     SubscriberSpecification,
     SubscriberUsecase,
 )
@@ -153,7 +153,7 @@ class LogicSubscriber(
         try:
             with self.consume_manager.shutdown_cancel_scope():
                 return await self._get_msgs()
-        except (ConsumeStopError, ConsumeRetryAfterError):
+        except (ConsumeStopException, ConsumeRetryAfterException):
             raise
         except Exception as e:
             self._log(
@@ -161,7 +161,7 @@ class LogicSubscriber(
                 message="Message fetch error",
                 exc_info=e,
             )
-            raise ConsumeRetryAfterError(CONSUME_ERROR_BACKOFF_SECONDS) from e
+            raise ConsumeRetryAfterException(CONSUME_ERROR_BACKOFF_SECONDS) from e
         return None
 
     @abstractmethod

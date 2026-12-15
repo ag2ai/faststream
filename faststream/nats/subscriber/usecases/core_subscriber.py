@@ -13,7 +13,7 @@ from faststream._internal.endpoint.subscriber.utils import weak_method
 from faststream._internal.endpoint.utils import process_msg
 from faststream.nats.parser import NatsParser
 
-from .basic import DefaultSubscriber
+from .basic import DefaultSubscriber, drain_subscription
 
 if TYPE_CHECKING:
     from nats.aio.msg import Msg
@@ -138,7 +138,7 @@ class CoreSubscriber(DefaultSubscriber["Msg"]):
             # At this step ignore errors so the rest of shutdown runs;
             # and after other shutdown steps, _close_transport still raises them
             with suppress(Exception):
-                await self.subscription.drain()  # type: ignore[no-untyped-call]
+                await drain_subscription(self.subscription)
                 self.subscription = None
 
     @override

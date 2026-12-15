@@ -14,7 +14,7 @@ from confluent_kafka import KafkaException, Message
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import (
-    ConsumeRetryAfterError,
+    ConsumeRetryAfterException,
     SubscriberUsecase,
 )
 from faststream._internal.endpoint.subscriber.consume_manager import (
@@ -263,7 +263,7 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
                 exc_info=e,
             )
 
-            raise ConsumeRetryAfterError(5) from e
+            raise ConsumeRetryAfterException(5) from e
 
         return None
 

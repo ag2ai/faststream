@@ -9,6 +9,7 @@ from faststream._internal.endpoint.subscriber.consume_manager import (
 )
 from faststream._internal.endpoint.subscriber.utils import weak_method
 
+from .basic import drain_subscription
 from .stream_basic import StreamSubscriber
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ class PushStreamSubscriber(StreamSubscriber):
         if (sub := self.subscription) is not None:
             try:
                 with suppress(Exception):
-                    await sub.drain()  # type: ignore[no-untyped-call]
+                    await drain_subscription(sub)
                     self.subscription = None
             finally:
                 # following manually fixes https://github.com/nats-io/nats.py/issues/1144
