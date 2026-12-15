@@ -7,3 +7,4 @@ class Message:
     payload: dict[str, Any]  # JSON Schema
 
     title: str | None
+    correlation_id_location: str | None = "$message.header#/correlation_id"

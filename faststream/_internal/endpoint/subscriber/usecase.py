@@ -82,7 +82,7 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
 
     __slots__ = (
         "__auto_ack_disabled",
-        "_call_decorators",
+        "_call_decorator_factory",
         "_call_options",
         "_decoder",
         "_no_reply",
@@ -126,7 +126,9 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             codec=None,
         )
 
-        self._call_decorators: tuple[Decorator, ...] = ()
+        self._call_decorator_factory: (
+            Callable[[Sequence[Dependant]], Decorator] | None
+        ) = None
 
         self.tasks_supervisor = TasksSupervisor(self._outer_config)
         self_ref = ref(self)
@@ -261,14 +263,22 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
                 call.item_parser, call.item_decoder
             )
 
+            dependencies = self._outer_config.broker_dependencies
+            decorators: tuple[Decorator, ...] = ()
+            factory = (
+                self._call_decorator_factory or self._outer_config.subscriber_decorator
+            )
+            if factory:
+                decorators = (factory((*dependencies, *call.dependencies)),)
+
             uses_default_decoder = async_decoder is self._decoder
             call._setup(
                 parser=async_parser,
                 decoder=default_decoder if uses_default_decoder else async_decoder,
                 uses_default_decoder=uses_default_decoder,
                 config=fd_config,
-                broker_dependencies=self._outer_config.broker_dependencies,
-                _call_decorators=self._call_decorators,
+                broker_dependencies=dependencies,
+                _call_decorators=decorators,
             )
 
             if driver_annotations and call.dependant is not None:

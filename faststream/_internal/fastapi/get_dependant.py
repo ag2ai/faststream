@@ -16,6 +16,7 @@ from pydantic import Field, create_model
 from pydantic.fields import FieldInfo
 
 from faststream._internal._compat import PYDANTIC_V2, PydanticUndefined
+from faststream.exceptions import SetupError
 
 if TYPE_CHECKING:
     from fastapi.dependencies import models
@@ -65,6 +66,9 @@ def get_fastapi_native_dependant(
     )
 
     for depends in list(dependencies)[::-1]:
+        if not isinstance(depends, params.Depends):
+            msg = "Use fastapi.Depends for dependencies on routers included in FastAPI"
+            raise SetupError(msg)
         dependent.dependencies.insert(
             0,
             get_parameterless_sub_dependant(depends=depends, path=""),

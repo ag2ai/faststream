@@ -4,6 +4,7 @@ import traceback
 from abc import abstractmethod
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from copy import copy
 from typing import TYPE_CHECKING, Any, Optional, Protocol
 
 import anyio
@@ -125,6 +126,9 @@ class AsgiFastStream(Application):
 
         if asyncapi_path:
             asyncapi_route = AsyncAPIRoute.ensure_route(asyncapi_path)
+            if self.brokers and not any(b._supports_try_it_out for b in self.brokers):
+                asyncapi_route = copy(asyncapi_route)
+                asyncapi_route.try_it_out_path = None
             handler = asyncapi_route(self.schema)
             handler.set_logger(logger)
             self.routes.append((asyncapi_route.path, handler))

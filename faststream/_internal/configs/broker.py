@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union
 
@@ -14,6 +14,7 @@ from faststream.message import gen_cor_id
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
 
+    from faststream._internal.basic_types import Decorator
     from faststream._internal.context import ContextRepo
     from faststream._internal.parser import CodecProto
     from faststream._internal.types import BrokerMiddleware, CustomCallable
@@ -59,6 +60,7 @@ class BrokerConfig:
     )
     default_driver_annotations: UnderlyingDriverAnnotations = field(default_factory=dict)
     broker_dependencies: Sequence["Dependant"] = ()
+    subscriber_decorator: Callable[[Sequence[Any]], "Decorator"] | None = None
     graceful_timeout: float | None = 15.0
     ack_policy: "AckPolicy" = field(default_factory=lambda: EMPTY)
     extra_context: dict[str, Any] = field(default_factory=dict)
@@ -112,6 +114,8 @@ ConfigType = Union["ConfigComposition[Any]", "BrokerConfigType_co", BrokerConfig
 class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-public-methods]
     def __init__(self, config: BrokerConfigType_co) -> None:
         self.configs: tuple[ConfigType[BrokerConfigType_co], ...] = (config,)
+        self._subscriber_decorator: Callable[[Sequence[Any]], Decorator] | None = None
+        self._subscriber_dependencies: Sequence[Dependant] = ()
 
     @property
     def broker_config(self) -> "BrokerConfigType_co":
@@ -126,6 +130,8 @@ class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-
 
     def reset(self) -> None:
         self.configs = (self.configs[-1],)
+        self._subscriber_decorator = None
+        self._subscriber_dependencies = ()
 
     # broker priority options
     @property
@@ -166,6 +172,12 @@ class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-
         return getattr(self.broker_config, name)
 
     # first valuable option
+    @property
+    def subscriber_decorator(self) -> Callable[[Sequence[Any]], "Decorator"] | None:
+        if self._subscriber_decorator is not None:
+            return self._subscriber_decorator
+        return self.configs[0].subscriber_decorator
+
     @property
     def broker_parser(self) -> Optional["CustomCallable"]:
         for c in self.configs:
@@ -244,4 +256,8 @@ class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-
 
     @property
     def broker_dependencies(self) -> Sequence["Dependant"]:
-        return [b for c in self.configs for b in c.broker_dependencies]
+        return [
+            *self.configs[0].broker_dependencies,
+            *self._subscriber_dependencies,
+            *(b for c in self.configs[1:] for b in c.broker_dependencies),
+        ]
