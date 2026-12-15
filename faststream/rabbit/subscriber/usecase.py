@@ -11,6 +11,7 @@ from faststream._internal.endpoint.subscriber import SubscriberUsecase
 from faststream._internal.endpoint.subscriber.utils import default_filter
 from faststream._internal.endpoint.utils import process_msg
 from faststream._internal.types import P_HandlerParams, T_HandlerReturn
+from faststream.middlewares import AckPolicy
 from faststream.rabbit.address import (
     as_declared,
     broker_exchange,
@@ -45,7 +46,6 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
     """A class to handle logic for RabbitMQ message consumption."""
 
     __slots__ = (
-        "__no_ack",
         "_consumer_tag",
         "_exchange",
         "_queue",
@@ -79,8 +79,6 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         self._exchange = config.exchange
 
         self.consume_args = config.consume_args or {}
-
-        self.__no_ack = config.ack_first
 
         self._consumer_tag: str | None = None
         self._queue_obj: RobustQueue | None = None
@@ -159,6 +157,11 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
 
     def routing(self) -> str:
         return broker_queue_routing_key(self._outer_config, self._queue)
+
+    @property
+    def __no_ack(self) -> bool:
+        # ACK_FIRST leaves the acknowledgement to the server.
+        return self.ack_policy is AckPolicy.ACK_FIRST
 
     @override
     async def start(self) -> None:

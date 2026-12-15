@@ -374,6 +374,18 @@ class ConfluentFastConfig:
             | self.config,
         )
 
+    def consumer_group_id(
+        self,
+        group_id: str | None,
+        default: str | None = None,
+    ) -> str | None:
+        """The group a consumer is given, for validation and for the builder alike.
+
+        A `group.id` key in `config` replaces `group_id`, even when it is empty.
+        """
+        group: str | None = self.consumer_config.get("group.id", group_id or default)
+        return group
+
     @property
     def producer_config(self) -> dict[str, Any]:
         return _to_confluent(
