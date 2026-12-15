@@ -516,9 +516,11 @@ class KafkaBroker(
         exc_val: BaseException | None = None,
         exc_tb: Optional["TracebackType"] = None,
     ) -> None:
-        await super().stop(exc_type, exc_val, exc_tb)
-        await self.config.disconnect()
-        self._connection = None
+        try:
+            await super().stop(exc_type, exc_val, exc_tb)
+        finally:
+            self._connection = None
+            await self.config.disconnect()
 
     async def start(self) -> None:
         """Connect broker to Kafka and startup all subscribers."""
