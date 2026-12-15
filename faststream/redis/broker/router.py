@@ -170,7 +170,7 @@ class RedisRoute(SubscriberRoute):
 
 
 class RedisRouter(
-    RedisRegistrator,
+    RedisRegistrator[RedisRouterConfig],
     BrokerRouter[UnifyRedisDict, RedisRouterConfig],
 ):
     """Includable to RedisBroker router."""

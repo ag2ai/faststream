@@ -114,7 +114,7 @@ class TestRouter(NatsTestcaseConfig, RouterTestcase):
             event.set()
             mock(name=name, id=id)
 
-        r = type(router)(handlers=(self.route_class(h, subject="in.{name}.{id}"),))
+        r = type(router)(handlers=(NatsRoute(h, subject="in.{name}.{id}"),))
 
         pub_broker.include_router(r)
 
@@ -136,7 +136,7 @@ class TestRouter(NatsTestcaseConfig, RouterTestcase):
 
         r = type(router)(
             prefix="test.",
-            handlers=(self.route_class(response, subject=queue),),
+            handlers=(NatsRoute(response, subject=queue),),
         )
 
         pub_broker.include_router(r)

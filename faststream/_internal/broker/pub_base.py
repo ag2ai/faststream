@@ -50,14 +50,6 @@ class BrokerPublishMixin(Generic[MsgType]):
 
         return await publish(cmd)
 
-    async def publish_batch(
-        self,
-        *messages: "SendableMessage",
-        queue: str,
-    ) -> Any:
-        msg = f"{self.__class__.__name__} doesn't support publishing in batches."
-        raise FeatureNotSupportedException(msg)
-
     async def _basic_publish_batch(
         self,
         cmd: "PublishCommand",
@@ -104,3 +96,13 @@ class BrokerPublishMixin(Generic[MsgType]):
             source_type=SourceType.RESPONSE,
         )
         return response_msg
+
+
+class UnsupportedBatchPublishMixin:
+    async def publish_batch(
+        self,
+        *messages: "SendableMessage",
+        queue: str,
+    ) -> Any:
+        msg = f"{self.__class__.__name__} doesn't support publishing in batches."
+        raise FeatureNotSupportedException(msg)

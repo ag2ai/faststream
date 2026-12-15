@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .config import NatsPublisherConfig
 
 
-class LogicPublisher(NatsCallAssertions, PublisherUsecase):
+class LogicPublisher(NatsCallAssertions, PublisherUsecase["NatsBrokerConfig"]):
     """A class to represent a NATS publisher."""
 
     __slots__ = (

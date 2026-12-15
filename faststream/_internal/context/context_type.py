@@ -19,8 +19,6 @@ class Context(CustomField):
         use : method to use the context
     """
 
-    param_name: str
-
     def __init__(
         self,
         real_name: str = "",
@@ -60,6 +58,7 @@ class Context(CustomField):
         Returns:
             A dictionary containing the updated keyword arguments
         """
+        assert self.param_name is not None
         name = f"{self.prefix}{self.name or self.param_name}"
 
         if EMPTY != (  # ruff: ignore[yoda-conditions]

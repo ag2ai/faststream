@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from redis.asyncio.client import Redis
     from redis.asyncio.cluster import RedisCluster
 
-    from faststream._internal.basic_types import DecodedMessage
     from faststream._internal.parser import CodecProto
     from faststream._internal.types import Decoder, Parser
     from faststream.redis.configs import ConnectionState
@@ -39,8 +38,6 @@ class BaseRedisFastProducer(ProducerProto[RedisPublishCommand]):
     )
 
     _connection: "ConnectionState[Any]"
-    _decoder: "ParserComposition[RedisChannelMessage, DecodedMessage]"
-    _parser: "ParserComposition[PubSubMessage, RedisChannelMessage]"
 
     def __init__(
         self,

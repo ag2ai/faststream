@@ -118,9 +118,10 @@ class ChannelBinding(BaseModel):
         if binding is None:
             return None
 
+        kind: Literal["routingKey"] = "routingKey"
         return cls(
             **{
-                "is": "routingKey",
+                "is": kind,
                 "queue": Queue.from_spec(binding.queue, binding.virtual_host)
                 if binding.exchange.is_respect_routing_key
                 else None,
@@ -133,9 +134,10 @@ class ChannelBinding(BaseModel):
         if binding is None:
             return None
 
+        kind: Literal["routingKey"] = "routingKey"
         return cls(
             **{
-                "is": "routingKey",
+                "is": kind,
                 "queue": Queue.from_spec(binding.queue, binding.virtual_host)
                 if binding.exchange.is_respect_routing_key and binding.queue.name
                 else None,

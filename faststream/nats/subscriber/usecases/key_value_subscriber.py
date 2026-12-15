@@ -25,7 +25,11 @@ if TYPE_CHECKING:
 
 
 class KeyValueWatchSubscriber(
-    LogicSubscriber["KeyValue.Entry"],
+    LogicSubscriber[
+        "KeyValue.Entry",
+        "UnsubscribeAdapter[KeyValue.KeyWatcher]",
+        "UnsubscribeAdapter[KeyValue.KeyWatcher]",
+    ],
 ):
     __slots__ = ("kv_watch",)
 
@@ -63,7 +67,7 @@ class KeyValueWatchSubscriber(
                 declare=self.kv_watch.declare,
             )
 
-            fetch_sub = self._fetch_sub = UnsubscribeAdapter["KeyValue.KeyWatcher"](
+            fetch_sub = self._fetch_sub = UnsubscribeAdapter(
                 await bucket.watch(
                     keys=self.subject.broker_address,
                     headers_only=self.kv_watch.headers_only,
@@ -108,7 +112,7 @@ class KeyValueWatchSubscriber(
                 declare=self.kv_watch.declare,
             )
 
-            fetch_sub = self._fetch_sub = UnsubscribeAdapter["KeyValue.KeyWatcher"](
+            fetch_sub = self._fetch_sub = UnsubscribeAdapter(
                 await bucket.watch(
                     keys=self.subject.broker_address,
                     headers_only=self.kv_watch.headers_only,
@@ -159,7 +163,7 @@ class KeyValueWatchSubscriber(
             declare=self.kv_watch.declare,
         )
 
-        self.subscription = UnsubscribeAdapter["KeyValue.KeyWatcher"](
+        self.subscription = UnsubscribeAdapter(
             await bucket.watch(
                 keys=self.subject.broker_address,
                 headers_only=self.kv_watch.headers_only,

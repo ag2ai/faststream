@@ -59,7 +59,7 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 
 
 @dataclass(kw_only=True)
-class MQTTBrokerConfig(BrokerConfig):
+class MQTTBrokerConfig(BrokerConfig["ZmqttBaseProducer"]):
     version: MQTTVersion | Literal["unset"] = "unset"
 
     producer: "ZmqttBaseProducer" = field(default_factory=ZmqttFakeProducer)

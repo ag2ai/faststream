@@ -38,7 +38,9 @@ if TYPE_CHECKING:
     from .config import KafkaSubscriberConfig
 
 
-class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
+class LogicSubscriber(
+    SubscriberUsecase[Any, "StreamMessage[Any]", "KafkaBrokerConfig"], Generic[MsgType]
+):
     """A class to handle logic for consuming messages from Kafka."""
 
     __slots__ = (
@@ -119,9 +121,7 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
     ]:
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable[[Callable[P_HandlerParams, T_HandlerReturn]], KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
             super().__call__(
                 func,
                 filter=filter,

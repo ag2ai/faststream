@@ -192,12 +192,12 @@ class SubjectsCollection(UserList[str]):
         super().__init__(())
         self.extend(initlist or ())
 
-    def extend(self, subjects: Iterable[str], /) -> None:
-        for subj in subjects:
+    def extend(self, other: Iterable[str]) -> None:
+        for subj in other:
             self.append(subj)
 
-    def append(self, subject: str, /) -> None:
-        _, subject = compile_nats_wildcard(subject)
+    def append(self, item: str) -> None:
+        _, subject = compile_nats_wildcard(item)
 
         new_subjects = []
         for old_subject in self.data:

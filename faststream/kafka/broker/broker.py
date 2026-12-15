@@ -1,7 +1,6 @@
 import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from functools import partial
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -26,13 +25,12 @@ from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
 from faststream._internal.di import FastDependsConfig
 from faststream._internal.types import IdGenerator
-from faststream._internal.utils.data import filter_by_dict
 from faststream.exceptions import IncorrectState
 from faststream.kafka._compat import AIOKAFKA_V013, validate_client_rack
 from faststream.kafka.configs import KafkaBrokerConfig
+from faststream.kafka.configs.broker import build_consumer_factory
 from faststream.kafka.publisher.producer import AioKafkaFastProducerImpl
 from faststream.kafka.response import KafkaPublishCommand
-from faststream.kafka.schemas.params import ConsumerConnectionParams
 from faststream.kafka.security import parse_security
 from faststream.message import gen_cor_id
 from faststream.middlewares import AckPolicy
@@ -447,15 +445,7 @@ class KafkaBroker(
 
         validate_client_rack(client_rack)
 
-        consumer_options, _ = filter_by_dict(
-            ConsumerConnectionParams,
-            connection_params,
-        )
-        # client_rack is consumer-only, so it is not part of connection_params
-        # (which is also used to build the producer); inject it here when set.
-        if client_rack is not None:
-            consumer_options["client_rack"] = client_rack
-        builder = partial(aiokafka.AIOKafkaConsumer, **consumer_options)
+        builder = build_consumer_factory(connection_params, client_rack)
 
         super().__init__(
             **connection_params,
@@ -508,7 +498,9 @@ class KafkaBroker(
     @override
     async def _connect(self) -> Callable[..., aiokafka.AIOKafkaConsumer]:
         await self.config.connect(**self._connection_kwargs)
-        return self.config.broker_config.builder
+        builder = self.config.broker_config.builder
+        assert builder is not None
+        return builder
 
     async def stop(
         self,
@@ -693,7 +685,7 @@ class KafkaBroker(
         )
         return msg
 
-    @overload  # type: ignore[override]
+    @overload
     async def publish_batch(
         self,
         *messages: "KafkaSendableMessage",

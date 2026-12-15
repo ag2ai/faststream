@@ -1,6 +1,6 @@
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from typing import Any, Generic, TypeVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,7 +9,6 @@ from faststream import BaseMiddleware, Context, Response
 from faststream.response import ensure_response
 from faststream.response.response import (
     BatchPublishCommand,
-    PublishCommand,
 )
 
 from .basic import BaseTestcaseConfig
@@ -21,8 +20,11 @@ class LengthOnlyBatch(tuple[Any, ...]):
         raise AssertionError(msg)
 
 
-class BasePublishCommandTestcase:
-    publish_command_cls: type[PublishCommand]
+CommandT = TypeVar("CommandT", bound=BatchPublishCommand)
+
+
+class BatchPublishCommandTestcase(Generic[CommandT]):
+    publish_command_cls: type[CommandT]
 
     def test_simple_response(self) -> None:
         response = ensure_response(1)
@@ -34,10 +36,6 @@ class BasePublishCommandTestcase:
         cmd = self.publish_command_cls.from_cmd(response.as_publish_command())
         assert cmd.body == 1
         assert cmd.headers == {"1": 1}
-
-
-class BatchPublishCommandTestcase(BasePublishCommandTestcase):
-    publish_command_cls: type[BatchPublishCommand]
 
     @pytest.mark.parametrize(
         ("data", "expected_body"),

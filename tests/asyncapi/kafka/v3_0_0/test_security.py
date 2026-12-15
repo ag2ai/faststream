@@ -21,7 +21,7 @@ def _broker_with_handlers(security: BaseSecurity | None = None) -> KafkaBroker:
     @broker.publisher("test_2")
     @broker.subscriber("test_1")
     async def test_topic(msg: str) -> str:
-        pass
+        return msg
 
     return broker
 

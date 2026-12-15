@@ -72,7 +72,10 @@ class RedisRouter(StreamRouter[UnifyRedisDict]):
     """A class to represent a Redis router."""
 
     broker_class = RB
-    broker: RB
+
+    @property
+    def broker(self) -> RB:
+        return cast("RB", super().broker)
 
     def __init__(
         self,
@@ -389,7 +392,7 @@ class RedisRouter(StreamRouter[UnifyRedisDict]):
             **connection_kwargs,
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         channel: str | PubSub,
@@ -614,7 +617,7 @@ class RedisRouter(StreamRouter[UnifyRedisDict]):
     ) -> "SubscriberType":
         return cast(
             "SubscriberType",
-            super().subscriber(
+            self._subscriber(
                 channel=channel,
                 max_workers=max_workers or 1,
                 list=list,
@@ -638,7 +641,7 @@ class RedisRouter(StreamRouter[UnifyRedisDict]):
             ),
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def publisher(
         self,
         channel: None = None,

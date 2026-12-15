@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from faststream.nats.subscriber.config import NatsSubscriberConfig
 
 
-class CoreSubscriber(DefaultSubscriber["Msg"]):
+class CoreSubscriber(DefaultSubscriber["Msg", "Subscription", "Subscription"]):
     __slots__ = ("queue",)
 
     subscription: Optional["Subscription"]

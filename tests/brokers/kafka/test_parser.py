@@ -1,4 +1,5 @@
 from json import JSONDecodeError
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from dirty_equals import IsUUID
@@ -9,6 +10,9 @@ from faststream.kafka.parser import AioKafkaBatchParser, AioKafkaParser
 from tests.brokers.base.parser import CustomParserTestcase
 
 from .basic import KafkaTestcaseConfig
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 RESERVED_HEADER_CASES = (
     pytest.param(None, None, None, id="absent"),
@@ -36,7 +40,7 @@ def make_message(
     value: bytes | None = b'{"value": 1}',
     serialized_value_size: int | None = None,
 ) -> ConsumerRecord[None, bytes | None]:
-    return ConsumerRecord(
+    return ConsumerRecord[None, bytes | None](
         topic="test-topic",
         partition=0,
         offset=0,
@@ -51,7 +55,7 @@ def make_message(
             if serialized_value_size is not None
             else (-1 if value is None else len(value))
         ),
-        headers=headers,
+        headers=cast("Sequence[tuple[str, bytes]]", headers),
     )
 
 

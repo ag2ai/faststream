@@ -7,7 +7,7 @@ from typing_extensions import override
 from faststream._internal.endpoint.utils import process_msg
 from faststream.nats.parser import JsParser
 
-from .basic import DefaultSubscriber
+from .basic import DefaultSubscriber, SubscriptionT
 
 if TYPE_CHECKING:
     from nats.aio.msg import Msg
@@ -21,7 +21,9 @@ if TYPE_CHECKING:
     from faststream.nats.subscriber.config import NatsSubscriberConfig
 
 
-class StreamSubscriber(DefaultSubscriber["Msg"]):
+class StreamSubscriber(
+    DefaultSubscriber["Msg", SubscriptionT, "JetStreamContext.PullSubscription"]
+):
     __slots__ = ("queue", "stream")
 
     _fetch_sub: Optional["JetStreamContext.PullSubscription"]

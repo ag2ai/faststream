@@ -90,7 +90,7 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 
 
 @dataclass(kw_only=True)
-class RedisBrokerConfig(BrokerConfig):
+class RedisBrokerConfig(BrokerConfig["RedisFastProducer | RedisClusterFastProducer"]):
     producer: "RedisFastProducer | RedisClusterFastProducer"
     connection: "ConnectionState[Redis[bytes]] | ConnectionState[RedisCluster[bytes]]"
 

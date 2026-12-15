@@ -12,6 +12,7 @@ from fast_depends import Provider, dependency_provider
 from typing_extensions import assert_never, override
 
 from faststream._internal.broker import BrokerUsecase
+from faststream._internal.broker.pub_base import UnsupportedBatchPublishMixin
 from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
 from faststream._internal.di import FastDependsConfig
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
 
 class MQTTBroker(
     MQTTRegistrator,
+    UnsupportedBatchPublishMixin,
     BrokerUsecase[zmqtt.Message, zmqtt.MQTTClient, MQTTBrokerConfig],
 ):
     """MQTT broker for FastStream using the zmqtt client library."""

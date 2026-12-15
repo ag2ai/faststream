@@ -854,7 +854,7 @@ class NatsBroker(
             result = await super()._basic_publish(cmd, producer=self.config.producer)
         return result
 
-    async def publish_batch(  # type: ignore[override]
+    async def publish_batch(
         self,
         *messages: "SendableMessage",
         subject: str,

@@ -38,7 +38,7 @@ Offset: TypeAlias = bytes
 
 
 class _ListHandlerMixin(
-    LogicSubscriber[BaseRedisMsgType, StreamMsgType],
+    LogicSubscriber[BaseRedisMsgType, StreamMsgType, "Redis[bytes]"],
     Generic[BaseRedisMsgType, StreamMsgType],
 ):
     __slots__ = (
@@ -71,7 +71,7 @@ class _ListHandlerMixin(
         )
 
     @override
-    async def _consume(  # type: ignore[override]
+    async def _consume(
         self,
         client: "Redis[bytes]",
         *,
@@ -83,7 +83,7 @@ class _ListHandlerMixin(
 
     @override
     async def start(self) -> None:
-        await super().start(self._client)
+        await self._start_consumer(self._client)
 
     @override
     async def _stop_receiving(self) -> None:

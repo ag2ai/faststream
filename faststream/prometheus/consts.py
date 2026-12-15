@@ -2,7 +2,7 @@ from faststream.exceptions import AckMessage, NackMessage, RejectMessage, SkipMe
 from faststream.message.message import AckStatus
 from faststream.prometheus.types import ProcessingStatus
 
-PROCESSING_STATUS_BY_HANDLER_EXCEPTION_MAP = {
+PROCESSING_STATUS_BY_HANDLER_EXCEPTION_MAP: dict[type, ProcessingStatus] = {
     AckMessage: ProcessingStatus.acked,
     NackMessage: ProcessingStatus.nacked,
     RejectMessage: ProcessingStatus.rejected,

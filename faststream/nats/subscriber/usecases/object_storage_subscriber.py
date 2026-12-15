@@ -33,7 +33,11 @@ OBJECT_STORAGE_CONTEXT_KEY = "__object_storage"
 
 
 class ObjStoreWatchSubscriber(
-    LogicSubscriber[ObjectInfo],
+    LogicSubscriber[
+        ObjectInfo,
+        "UnsubscribeAdapter[ObjectStore.ObjectWatcher]",
+        "UnsubscribeAdapter[ObjectStore.ObjectWatcher]",
+    ],
 ):
     __slots__ = ("bucket", "obj_watch", "obj_watch_conn")
 
@@ -73,9 +77,7 @@ class ObjStoreWatchSubscriber(
                 include_history=self.obj_watch.include_history,
                 meta_only=self.obj_watch.meta_only,
             )
-            fetch_sub = self._fetch_sub = UnsubscribeAdapter["ObjectStore.ObjectWatcher"](
-                obj_watch
-            )
+            fetch_sub = self._fetch_sub = UnsubscribeAdapter(obj_watch)
         else:
             fetch_sub = self._fetch_sub
 
@@ -117,9 +119,7 @@ class ObjStoreWatchSubscriber(
                 include_history=self.obj_watch.include_history,
                 meta_only=self.obj_watch.meta_only,
             )
-            fetch_sub = self._fetch_sub = UnsubscribeAdapter["ObjectStore.ObjectWatcher"](
-                obj_watch
-            )
+            fetch_sub = self._fetch_sub = UnsubscribeAdapter(obj_watch)
         else:
             fetch_sub = self._fetch_sub
 
@@ -172,7 +172,7 @@ class ObjStoreWatchSubscriber(
             meta_only=self.obj_watch.meta_only,
         )
 
-        self.subscription = UnsubscribeAdapter["ObjectStore.ObjectWatcher"](obj_watch)
+        self.subscription = UnsubscribeAdapter(obj_watch)
 
         context = self._outer_config.context
 

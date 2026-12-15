@@ -4,10 +4,10 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, Union, cast
 from typing_extensions import overload, override
 
 from faststream._internal.broker.registrator import Registrator
+from faststream._internal.configs import BrokerConfigType_co
 from faststream._internal.constants import EMPTY
 from faststream.exceptions import SetupError
 from faststream.middlewares import AckPolicy
-from faststream.redis.configs import RedisBrokerConfig
 from faststream.redis.message import UnifyRedisDict
 from faststream.redis.publisher.factory import create_publisher
 from faststream.redis.subscriber.factory import SubscriberType, create_subscriber
@@ -15,12 +15,14 @@ from faststream.redis.subscriber.factory import SubscriberType, create_subscribe
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
 
+    from faststream._internal.configs import BrokerConfig
     from faststream._internal.endpoint.subscriber import SubscriberUsecase
     from faststream._internal.parser import CodecProto
     from faststream._internal.types import (
         BrokerMiddleware,
         CustomCallable,
     )
+    from faststream.redis.configs import RedisBrokerConfig
     from faststream.redis.parser import MessageFormat
     from faststream.redis.publisher.usecase import (
         ChannelPublisher,
@@ -39,10 +41,12 @@ if TYPE_CHECKING:
     )
 
 
-class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
+class RedisRegistrator(
+    Registrator[UnifyRedisDict, BrokerConfigType_co, "RedisRegistrator[BrokerConfig]"]
+):
     """Includable to RedisBroker router."""
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         channel: Union["PubSub", str],
@@ -338,7 +342,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # to accept concrete subscriber type instead of its generic params and account for their non-covariance
         # (UnifyRedisDict is wrong but left for compatibility)
         # so when `RedisRegistrator(Registrator[..., SubscriberType])` is used, this cast will be removed
-        super().subscriber(
+        self._register_subscriber(
             cast("SubscriberUsecase[UnifyRedisDict, Any]", subscriber),
             persistent=persistent,
         )
@@ -350,7 +354,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
             dependencies_=dependencies,
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def publisher(
         self,
         channel: None = None,
@@ -550,13 +554,13 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
             schema_=schema,
             include_in_schema=include_in_schema,
         )
-        super().publisher(publisher, persistent=persistent)
+        self._register_publisher(publisher, persistent=persistent)
         return publisher
 
     @override
     def include_router(
         self,
-        router: "RedisRegistrator",  # type: ignore[override]
+        router: "RedisRegistrator[BrokerConfig]",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),

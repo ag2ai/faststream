@@ -6,6 +6,7 @@ from faststream._internal.configs import (
     SubscriberUsecaseConfig,
 )
 from faststream._internal.constants import EMPTY
+from faststream.message import StreamMessage
 from faststream.middlewares import AckPolicy
 from faststream.rabbit.configs import RabbitBrokerConfig, RabbitConfig
 
@@ -22,7 +23,9 @@ class RabbitSubscriberSpecificationConfig(
 
 
 @dataclass(kw_only=True)
-class RabbitSubscriberConfig(RabbitConfig, SubscriberUsecaseConfig):
+class RabbitSubscriberConfig(
+    RabbitConfig, SubscriberUsecaseConfig[Any, StreamMessage[Any], RabbitBrokerConfig]
+):
     _outer_config: "RabbitBrokerConfig" = field(default_factory=RabbitBrokerConfig)
 
     consume_args: dict[str, Any] | None = None

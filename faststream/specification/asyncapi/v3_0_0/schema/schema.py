@@ -10,7 +10,7 @@ from faststream.specification.asyncapi.v3_0_0.schema.servers import Server
 from faststream.specification.base.schema import BaseApplicationSchema
 
 
-class ApplicationSchema(BaseApplicationSchema):
+class ApplicationSchema(BaseApplicationSchema[ApplicationInfo]):
     """A class to represent an application schema.
 
     Attributes:

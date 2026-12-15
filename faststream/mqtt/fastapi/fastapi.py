@@ -170,7 +170,7 @@ class MQTTRouter(StreamRouter[zmqtt.Message]):
         )
 
     @override
-    def subscriber(  # type: ignore[override]
+    def subscriber(
         self,
         topic: str,
         *,
@@ -200,7 +200,7 @@ class MQTTRouter(StreamRouter[zmqtt.Message]):
     ) -> "MQTTSubscriber":
         return cast(
             "MQTTSubscriber",
-            super().subscriber(
+            self._subscriber(
                 topic,
                 qos=qos,
                 shared=shared,
@@ -227,7 +227,7 @@ class MQTTRouter(StreamRouter[zmqtt.Message]):
         )
 
     @override
-    def publisher(  # type: ignore[override]
+    def publisher(
         self,
         topic: str,
         *,

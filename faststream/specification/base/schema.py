@@ -1,14 +1,19 @@
 from io import StringIO
-from typing import Any
+from typing import Any, Generic
 
 from pydantic import BaseModel
+from typing_extensions import TypeVar
 
 from faststream._internal._compat import model_to_json, model_to_jsonable
 
 from .info import BaseApplicationInfo
 
+InfoT_co = TypeVar(
+    "InfoT_co", bound=BaseApplicationInfo, default=BaseApplicationInfo, covariant=True
+)
 
-class BaseApplicationSchema(BaseModel):
+
+class BaseApplicationSchema(BaseModel, Generic[InfoT_co]):
     """A class to represent a Pydantic-serializable application schema.
 
     Attributes:
@@ -20,7 +25,7 @@ class BaseApplicationSchema(BaseModel):
         to_yaml() -> str: Convert the schema to a YAML string.
     """
 
-    info: BaseApplicationInfo
+    info: InfoT_co
 
     @property
     def title(self) -> str:

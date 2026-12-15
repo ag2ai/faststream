@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Any
 
 from zmqtt import QoS
 
@@ -8,6 +9,7 @@ from faststream._internal.configs import (
 )
 from faststream._internal.constants import EMPTY
 from faststream._internal.utils.path import Address
+from faststream.message import StreamMessage
 from faststream.middlewares.acknowledgement.config import AckPolicy
 from faststream.mqtt.broker.config import MQTTBrokerConfig
 
@@ -20,7 +22,9 @@ class MQTTSubscriberSpecificationConfig(SubscriberSpecificationConfig):
 
 
 @dataclass(kw_only=True)
-class MQTTSubscriberConfig(SubscriberUsecaseConfig):
+class MQTTSubscriberConfig(
+    SubscriberUsecaseConfig[Any, StreamMessage[Any], MQTTBrokerConfig]
+):
     _outer_config: "MQTTBrokerConfig" = field(default_factory=MQTTBrokerConfig)
 
     address: Address

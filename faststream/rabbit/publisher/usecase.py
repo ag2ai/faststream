@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from .config import RabbitPublisherConfig
 
 
-class RabbitPublisher(RabbitCallAssertions, PublisherUsecase):
+class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig"]):
     """A class to represent a RabbitMQ publisher."""
 
     __slots__ = (

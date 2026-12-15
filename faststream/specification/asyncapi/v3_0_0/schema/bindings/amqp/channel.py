@@ -1,3 +1,5 @@
+from typing import Literal
+
 from typing_extensions import Self
 
 from faststream.specification.asyncapi.v2_6_0.schema.bindings.amqp import (
@@ -18,9 +20,10 @@ class ChannelBinding(V2Binding):
         if binding is None:
             return None
 
+        kind: Literal["queue"] = "queue"
         return cls(
             **{
-                "is": "queue",
+                "is": kind,
                 "queue": Queue.from_spec(binding.queue, binding.virtual_host),
             },
         )
@@ -30,9 +33,10 @@ class ChannelBinding(V2Binding):
         if binding is None:
             return None
 
+        kind: Literal["routingKey"] = "routingKey"
         return cls(
             **{
-                "is": "routingKey",
+                "is": kind,
                 "exchange": Exchange.from_spec(binding.exchange, binding.virtual_host),
             },
         )

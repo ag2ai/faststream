@@ -9,7 +9,7 @@ from faststream.specification.asyncapi.v2_6_0.schema.tag import Tag
 from faststream.specification.base.schema import BaseApplicationSchema
 
 
-class ApplicationSchema(BaseApplicationSchema):
+class ApplicationSchema(BaseApplicationSchema[ApplicationInfo]):
     """A class to represent an application schema.
 
     Attributes:

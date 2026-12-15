@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from nats.js import JetStreamContext
 
 
-class PushStreamSubscriber(StreamSubscriber):
+class PushStreamSubscriber(StreamSubscriber["JetStreamContext.PushSubscription"]):
     __slots__ = ()
 
     subscription: Optional["JetStreamContext.PushSubscription"]

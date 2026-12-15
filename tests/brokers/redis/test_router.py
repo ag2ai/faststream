@@ -91,7 +91,7 @@ class TestRouterLocal(RedisMemoryTestcaseConfig, RouterLocalTestcase):
             event.set()
             mock(name=name, id=id)
 
-        r = RedisRouter(handlers=(self.route_class(h, channel="in.{name}.{id}"),))
+        r = RedisRouter(handlers=(RedisRoute(h, channel="in.{name}.{id}"),))
 
         pub_broker.include_router(r)
 

@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, Protocol, Union
 
 from aiokafka import ConsumerRebalanceListener
 
@@ -11,6 +11,15 @@ if TYPE_CHECKING:
 
     from faststream._internal.basic_types import LoggerProto
 
+    # aiokafka awaits coroutine callbacks, but its unannotated ABC infers None.
+    class _AsyncRebalanceListener(Protocol):
+        async def on_partitions_revoked(self, revoked: set[TopicPartition]) -> None: ...
+
+        async def on_partitions_assigned(self, assigned: set[TopicPartition]) -> None: ...
+
+else:
+    _AsyncRebalanceListener = ConsumerRebalanceListener
+
 
 def make_logging_listener(
     *,
@@ -18,7 +27,7 @@ def make_logging_listener(
     logger: Optional["LoggerProto"],
     log_extra: dict[str, Any],
     listener: Optional["ConsumerRebalanceListener"],
-) -> Optional["ConsumerRebalanceListener"]:
+) -> Union["ConsumerRebalanceListener", "_AsyncRebalanceListener", None]:
     if logger is None:
         return listener
 
@@ -36,7 +45,7 @@ def make_logging_listener(
     )
 
 
-class _LoggingListener(ConsumerRebalanceListener):  # type: ignore[misc]
+class _LoggingListener(_AsyncRebalanceListener):
     _log_unassigned_consumer_delay_seconds = 60 * 2
     _log_unassigned_consumer_task: asyncio.Task[None] | None
 
@@ -67,6 +76,7 @@ class _LoggingListener(ConsumerRebalanceListener):  # type: ignore[misc]
         )
 
     async def on_partitions_assigned(self, assigned: set["TopicPartition"]) -> None:
+        assert self.consumer._coordinator is not None
         self.logger.log(
             logging.INFO,
             f"Consumer {self.consumer._coordinator.member_id} assigned to partitions: "
@@ -92,7 +102,7 @@ class _LoggingListener(ConsumerRebalanceListener):  # type: ignore[misc]
             self._log_unassigned_consumer_task = None
 
 
-class _LoggingListenerFacade(ConsumerRebalanceListener):  # type: ignore[misc]
+class _LoggingListenerFacade(_AsyncRebalanceListener):
     def __init__(
         self,
         *,

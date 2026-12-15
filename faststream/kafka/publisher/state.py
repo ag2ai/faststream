@@ -10,7 +10,8 @@ if TYPE_CHECKING:
 class ProducerState(Protocol):
     __slots__ = ()
 
-    producer: "AIOKafkaProducer"
+    @property
+    def producer(self) -> "AIOKafkaProducer": ...
 
     @property
     @abstractmethod
@@ -45,6 +46,7 @@ class EmptyProducerState(ProducerState):
 
 class RealProducer(ProducerState):
     __slots__ = ("producer",)
+    producer: "AIOKafkaProducer"
 
     def __init__(self, producer: "AIOKafkaProducer") -> None:
         self.producer = producer

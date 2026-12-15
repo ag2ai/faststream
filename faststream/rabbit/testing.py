@@ -147,8 +147,6 @@ class PatchedMessage(IncomingMessage):
     This class extends aio_pika's IncomingMessage class and is used to simulate RabbitMQ message handling during tests.
     """
 
-    routing_key: str
-
     async def ack(self, multiple: bool = False) -> None:
         """Asynchronously acknowledge a message."""
 
@@ -286,7 +284,7 @@ class FakeProducer(AioPikaFastProducer):
             handler = cast("RabbitSubscriber", handler)
             if _is_handler_matches(
                 handler,
-                incoming.routing_key,
+                incoming.routing_key or "",
                 incoming.headers,
                 cmd.exchange,
             ):
@@ -318,7 +316,7 @@ class FakeProducer(AioPikaFastProducer):
             handler = cast("RabbitSubscriber", handler)
             if _is_handler_matches(
                 handler,
-                incoming.routing_key,
+                incoming.routing_key or "",
                 incoming.headers,
                 cmd.exchange,
             ):
@@ -334,7 +332,7 @@ class FakeProducer(AioPikaFastProducer):
     ) -> "PatchedMessage":
         result = await handler.process_message(msg)
         return await build_message(
-            routing_key=msg.routing_key,
+            routing_key=msg.routing_key or "",
             message=result.body,
             headers=result.headers,
             correlation_id=result.correlation_id,

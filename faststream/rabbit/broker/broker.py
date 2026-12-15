@@ -16,6 +16,7 @@ from typing_extensions import override
 
 from faststream.__about__ import SERVICE_NAME
 from faststream._internal.broker import BrokerUsecase
+from faststream._internal.broker.pub_base import UnsupportedBatchPublishMixin
 from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
 from faststream._internal.di import FastDependsConfig
@@ -83,6 +84,7 @@ if TYPE_CHECKING:
 
 class RabbitBroker(
     RabbitRegistrator,
+    UnsupportedBatchPublishMixin,
     BrokerUsecase[IncomingMessage, RobustConnection, RabbitBrokerConfig],
 ):
     """A class to represent a RabbitMQ broker."""
