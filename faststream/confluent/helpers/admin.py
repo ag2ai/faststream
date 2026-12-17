@@ -24,14 +24,14 @@ class CreateResult:
 
 class AdminService:
     __slots__ = (
-        "__running",
         "_poll_task",
+        "_running",
         "admin_client",
     )
 
     def __init__(self) -> None:
         self.admin_client: AdminClient | None = None
-        self.__running = False
+        self._running = asyncio.Event()
         self._poll_task: asyncio.Task[None] | None = None
 
     async def connect(
@@ -49,16 +49,16 @@ class AdminService:
             else:
                 self.admin_client = AdminClient(admin_config)
 
-            self.__running = True
-            self._poll_task = asyncio.create_task(self._poll_loop())
+            self._running.set()
+            self._poll_task = asyncio.create_task(self._poll_loop(self.admin_client))
 
-    async def _poll_loop(self) -> None:
-        while self.__running and (client := self.admin_client) is not None:
+    async def _poll_loop(self, client: AdminClient) -> None:
+        while self._running.is_set():
             with suppress(Exception):
                 await call_or_await(client.poll, 0.1)
 
     async def disconnect(self) -> None:
-        self.__running = False
+        self._running.clear()
         if self._poll_task is not None and not self._poll_task.done():
             self._poll_task.cancel()
             with suppress(asyncio.CancelledError):
