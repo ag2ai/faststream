@@ -275,58 +275,57 @@ def test_admin_skips_request_without_topics() -> None:
 
 
 @pytest.mark.confluent()
-@pytest.mark.asyncio()
-async def test_admin_polls_client_until_disconnect() -> None:
-    loop = asyncio.get_running_loop()
-    polled = asyncio.Event()
-    mock_client = MagicMock()
-    mock_client.poll.side_effect = lambda _timeout: loop.call_soon_threadsafe(polled.set)
+class TestAdminPolling:
+    @pytest.mark.asyncio()
+    async def test_polls_client_until_disconnect(self, event: asyncio.Event) -> None:
+        loop = asyncio.get_running_loop()
+        mock_client = MagicMock()
+        mock_client.poll.side_effect = lambda _timeout: loop.call_soon_threadsafe(
+            event.set
+        )
 
-    admin = AdminService()
-    with patch(
-        "faststream.confluent.helpers.admin.AdminClient", return_value=mock_client
-    ):
-        await admin.connect(ConfluentFastConfig())
+        admin = AdminService()
+        with patch(
+            "faststream.confluent.helpers.admin.AdminClient", return_value=mock_client
+        ):
+            await admin.connect(ConfluentFastConfig())
 
-    try:
-        await asyncio.wait_for(polled.wait(), timeout=2.0)
-        assert mock_client.poll.call_count >= 1
-    finally:
-        await admin.disconnect()
+        try:
+            await asyncio.wait_for(event.wait(), timeout=2.0)
+            assert mock_client.poll.call_count >= 1
+        finally:
+            await admin.disconnect()
 
-    assert admin.admin_client is None
-    assert admin._poll_task is None
+        assert admin.admin_client is None
+        assert admin._poll_task is None
 
+    @pytest.mark.asyncio()
+    async def test_survives_poll_errors(self, event: asyncio.Event) -> None:
+        loop = asyncio.get_running_loop()
+        calls = 0
 
-@pytest.mark.confluent()
-@pytest.mark.asyncio()
-async def test_admin_poll_loop_survives_poll_errors() -> None:
-    loop = asyncio.get_running_loop()
-    second_poll = asyncio.Event()
-    calls = 0
+        def flaky_poll(_timeout: float) -> int:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError
+            loop.call_soon_threadsafe(event.set)
+            return 0
 
-    def flaky_poll(_timeout: float) -> int:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            raise RuntimeError
-        loop.call_soon_threadsafe(second_poll.set)
-        return 0
+        mock_client = MagicMock()
+        mock_client.poll.side_effect = flaky_poll
 
-    mock_client = MagicMock()
-    mock_client.poll.side_effect = flaky_poll
+        admin = AdminService()
+        with patch(
+            "faststream.confluent.helpers.admin.AdminClient", return_value=mock_client
+        ):
+            await admin.connect(ConfluentFastConfig())
 
-    admin = AdminService()
-    with patch(
-        "faststream.confluent.helpers.admin.AdminClient", return_value=mock_client
-    ):
-        await admin.connect(ConfluentFastConfig())
-
-    try:
-        await asyncio.wait_for(second_poll.wait(), timeout=2.0)
-        assert calls >= 2
-    finally:
-        await admin.disconnect()
+        try:
+            await asyncio.wait_for(event.wait(), timeout=2.0)
+            assert calls >= 2
+        finally:
+            await admin.disconnect()
 
 
 @pytest.mark.confluent()
