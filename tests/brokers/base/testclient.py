@@ -4,6 +4,7 @@ import json
 from abc import abstractmethod
 from typing import Any
 from unittest.mock import Mock
+from weakref import ref
 
 import anyio
 import pytest
@@ -27,6 +28,23 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
     @abstractmethod
     def get_fake_producer_class(self) -> type:
         raise NotImplementedError
+
+    @pytest.mark.asyncio()
+    async def test_broker_keeps_only_persistent_endpoints(self, queue: str) -> None:
+        broker = self.get_broker()
+        args, kwargs = self.get_subscriber_params(queue)
+        persistent_subscriber = ref(broker.subscriber(*args, **kwargs))
+        persistent_publisher = ref(broker.publisher(queue))
+
+        subscriber = broker.subscriber(*args, **kwargs, persistent=False)
+        publisher = broker.publisher(queue, persistent=False)
+        assert subscriber in broker.subscribers
+        assert publisher in broker.publishers
+
+        del subscriber, publisher
+        gc.collect()
+        assert broker.subscribers == [persistent_subscriber()]
+        assert broker.publishers == [persistent_publisher()]
 
     @pytest.mark.asyncio()
     async def test_correct_clean_fake_subscribers(self) -> None:

@@ -73,26 +73,34 @@ class Registrator(Generic[MsgType, BrokerConfigType_co, RegistratorT]):
         self.config.insert_middleware(middleware)
 
     @abstractmethod
-    def subscriber(
+    def subscriber(self, *args: Any, **kwargs: Any) -> "SubscriberUsecase[Any, Any]":
+        """Create and register a subscriber."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def publisher(self, *args: Any, **kwargs: Any) -> "PublisherUsecase":
+        """Create and register a publisher."""
+        raise NotImplementedError
+
+    def _register_subscriber(
         self,
         subscriber: "SubscriberUsecase[MsgType]",
-        persistent: bool = True,
-    ) -> "SubscriberUsecase[MsgType]":
+        *,
+        persistent: bool,
+    ) -> None:
         self._subscribers.add(subscriber)
         if persistent:
             self.__persistent_subscribers.append(subscriber)
-        return subscriber
 
-    @abstractmethod
-    def publisher(
+    def _register_publisher(
         self,
         publisher: "PublisherUsecase",
-        persistent: bool = True,
-    ) -> "PublisherUsecase":
+        *,
+        persistent: bool,
+    ) -> None:
         self._publishers.add(publisher)
         if persistent:
             self.__persistent_publishers.append(publisher)
-        return publisher
 
     def include_router(
         self,
