@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     )
 
 
-class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
+class NatsRegistrator(Registrator[Msg, NatsBrokerConfig, "NatsRegistrator"]):
     """Includable to NatsBroker router.
 
     Unslotted on purpose: `NatsRouter` mixes this with `BrokerRouter`, a sibling under
@@ -664,7 +664,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         return publisher
 
     @override
-    def include_router(  # type: ignore[override]
+    def include_router(
         self,
         router: "NatsRegistrator",
         *,

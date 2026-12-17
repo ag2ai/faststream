@@ -47,6 +47,7 @@ class KafkaRegistrator(
     Registrator[
         ConsumerRecord[Any, Any] | tuple[ConsumerRecord[Any, Any], ...],
         KafkaBrokerConfig,
+        "KafkaRegistrator",
     ],
 ):
     """Includable to KafkaBroker router."""
@@ -716,7 +717,7 @@ class KafkaRegistrator(
     @override
     def include_router(
         self,
-        router: "KafkaRegistrator",  # type: ignore[override]
+        router: "KafkaRegistrator",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),

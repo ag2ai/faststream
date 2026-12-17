@@ -1,13 +1,13 @@
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Literal, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, Generic, Literal, Optional, Union, cast
 
 from typing_extensions import overload, override
 
 from faststream._internal.broker.registrator import Registrator
+from faststream._internal.configs import BrokerConfigType_co
 from faststream._internal.constants import EMPTY
 from faststream.exceptions import SetupError
 from faststream.middlewares import AckPolicy
-from faststream.redis.configs import RedisBrokerConfig
 from faststream.redis.message import UnifyRedisDict
 from faststream.redis.publisher.factory import create_publisher
 from faststream.redis.subscriber.factory import SubscriberType, create_subscriber
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         BrokerMiddleware,
         CustomCallable,
     )
+    from faststream.redis.configs.broker import RedisBrokerConfig, RedisRouterConfig
     from faststream.redis.parser import MessageFormat
     from faststream.redis.publisher.usecase import (
         ChannelPublisher,
@@ -39,7 +40,12 @@ if TYPE_CHECKING:
     )
 
 
-class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
+class RedisRegistrator(
+    Registrator[
+        UnifyRedisDict, BrokerConfigType_co, "RedisRegistrator[RedisRouterConfig]"
+    ],
+    Generic[BrokerConfigType_co],
+):
     """Includable to RedisBroker router."""
 
     @overload  # type: ignore[override]
@@ -556,7 +562,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
     @override
     def include_router(
         self,
-        router: "RedisRegistrator",  # type: ignore[override]
+        router: "RedisRegistrator[RedisRouterConfig]",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),

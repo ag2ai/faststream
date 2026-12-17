@@ -3,6 +3,8 @@ from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Generic
 from weakref import WeakSet
 
+from typing_extensions import TypeVar
+
 from faststream._internal.configs import (
     BrokerConfig,
     BrokerConfigType_co,
@@ -17,7 +19,10 @@ if TYPE_CHECKING:
     from faststream._internal.endpoint.subscriber import SubscriberUsecase
 
 
-class Registrator(Generic[MsgType, BrokerConfigType_co]):
+RegistratorT = TypeVar("RegistratorT", bound="Registrator[Any, Any, Any]", default=Any)
+
+
+class Registrator(Generic[MsgType, BrokerConfigType_co, RegistratorT]):
     """Basic class for brokers and routers.
 
     Contains subscribers & publishers registration logic only.
@@ -27,7 +32,7 @@ class Registrator(Generic[MsgType, BrokerConfigType_co]):
         self,
         *,
         config: BrokerConfigType_co,
-        routers: Iterable["Registrator[MsgType]"],
+        routers: Iterable[RegistratorT],
     ) -> None:
         self._parser = config.broker_parser
         self._decoder = config.broker_decoder
@@ -36,7 +41,7 @@ class Registrator(Generic[MsgType, BrokerConfigType_co]):
 
         self._subscribers: WeakSet[SubscriberUsecase[MsgType]] = WeakSet()
         self._publishers: WeakSet[PublisherUsecase] = WeakSet()
-        self.routers: list[Registrator[MsgType, Any]] = []
+        self.routers: list[RegistratorT] = []
 
         self.__persistent_subscribers: list[SubscriberUsecase[MsgType]] = []
         self.__persistent_publishers: list[PublisherUsecase] = []
@@ -91,7 +96,7 @@ class Registrator(Generic[MsgType, BrokerConfigType_co]):
 
     def include_router(
         self,
-        router: "Registrator[MsgType, Any]",
+        router: RegistratorT,
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),
@@ -127,7 +132,7 @@ class Registrator(Generic[MsgType, BrokerConfigType_co]):
 
     def include_routers(
         self,
-        *routers: "Registrator[MsgType, Any]",
+        *routers: RegistratorT,
     ) -> None:
         """Includes routers in the object."""
         for r in routers:
