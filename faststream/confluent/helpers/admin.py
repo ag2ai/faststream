@@ -1,7 +1,11 @@
+import asyncio
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from confluent_kafka.admin import AdminClient
+
+from faststream._internal.utils.functions import call_or_await
 
 from .client import _LazyLoggerProxy
 
@@ -19,10 +23,16 @@ class CreateResult:
 
 
 class AdminService:
-    __slots__ = ("admin_client",)
+    __slots__ = (
+        "_poll_task",
+        "_running",
+        "admin_client",
+    )
 
     def __init__(self) -> None:
         self.admin_client: AdminClient | None = None
+        self._running = asyncio.Event()
+        self._poll_task: asyncio.Task[None] | None = None
 
     async def connect(
         self,
@@ -39,7 +49,19 @@ class AdminService:
             else:
                 self.admin_client = AdminClient(admin_config)
 
+            self._poll_task = asyncio.create_task(self._poll_loop(self.admin_client))
+
+    async def _poll_loop(self, client: AdminClient) -> None:
+        while not self._running.is_set():
+            with suppress(Exception):
+                await call_or_await(client.poll, 0.1)
+
     async def disconnect(self) -> None:
+        self._running.set()
+        if self._poll_task is not None:
+            await self._poll_task
+        self._running.clear()
+        self._poll_task = None
         self.admin_client = None
 
     @property
