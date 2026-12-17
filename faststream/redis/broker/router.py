@@ -8,7 +8,7 @@ from faststream._internal.broker.router import (
 )
 from faststream._internal.constants import EMPTY
 from faststream.middlewares import AckPolicy
-from faststream.redis.configs.broker import RedisRouterConfig
+from faststream.redis.configs.broker import RedisBrokerConfig, RedisRouterConfig
 from faststream.redis.message import UnifyRedisDict
 
 from .registrator import RedisRegistrator
@@ -171,7 +171,7 @@ class RedisRoute(SubscriberRoute):
 
 class RedisRouter(
     RedisRegistrator[RedisRouterConfig],
-    BrokerRouter[UnifyRedisDict, RedisRouterConfig],
+    BrokerRouter[UnifyRedisDict, RedisRouterConfig, RedisBrokerConfig],
 ):
     """Includable to RedisBroker router."""
 

@@ -17,6 +17,7 @@ from weakref import ref
 
 from typing_extensions import Self, overload, override
 
+from faststream._internal.configs import BrokerConfigType_co
 from faststream._internal.endpoint.subscriber.hints import (
     check_context_annotations,
 )
@@ -77,7 +78,10 @@ class _CallOptions(NamedTuple):
     codec: Optional["CodecProto"] = None
 
 
-class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
+class SubscriberUsecase(
+    Endpoint[BrokerConfigType_co],
+    Generic[MsgType, StreamMsgType, BrokerConfigType_co],
+):
     """A class representing an asynchronous handler."""
 
     __slots__ = (
@@ -102,15 +106,15 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
 
     def __init__(
         self,
-        config: "SubscriberUsecaseConfig[MsgType, StreamMsgType]",
-        specification: "SubscriberSpecification",
+        config: "SubscriberUsecaseConfig[MsgType, StreamMsgType, BrokerConfigType_co]",
+        specification: "SubscriberSpecification[BrokerConfigType_co, Any]",
         calls: "CallsCollection[MsgType, StreamMsgType]",
     ) -> None:
         """Initialize a new instance of the class."""
         super().__init__(config._outer_config)
 
         self.calls = calls
-        self.specification = specification
+        self.specification: SubscriberSpecification[BrokerConfigType_co] = specification
 
         self._no_reply = config.no_reply
         self._parser = config.parser

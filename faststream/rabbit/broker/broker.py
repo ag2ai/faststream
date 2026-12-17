@@ -410,7 +410,7 @@ class RabbitBroker(
 
         result: aiormq.abc.ConfirmationFrameType | None = await super()._basic_publish(
             cmd,
-            producer=self._producer,
+            producer=self.config.producer,
         )
         return result
 
@@ -488,7 +488,9 @@ class RabbitBroker(
             _publish_type=PublishType.REQUEST,
         )
 
-        msg: RabbitMessage = await super()._basic_request(cmd, producer=self._producer)
+        msg: RabbitMessage = await super()._basic_request(
+            cmd, producer=self.config.producer
+        )
         return msg
 
     async def declare_queue(self, queue: "RabbitQueue") -> "RobustQueue":

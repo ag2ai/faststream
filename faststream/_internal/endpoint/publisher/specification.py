@@ -1,11 +1,11 @@
 from inspect import Parameter, unwrap
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Generic
 
 from fast_depends.core import build_call_model
 from fast_depends.pydantic._compat import create_model, get_config_base  # ruff: ignore[import-private-name]
 from typing_extensions import TypeVar as TypeVar313
 
-from faststream._internal.configs import BrokerConfig, PublisherSpecificationConfig
+from faststream._internal.configs import BrokerConfigType_co, PublisherSpecificationConfig
 from faststream._internal.endpoint.specification import EndpointSpecification
 from faststream.specification.asyncapi.message import get_model_schema
 from faststream.specification.asyncapi.utils import to_camelcase
@@ -20,17 +20,17 @@ T_SpecificationConfig = TypeVar313(
     bound=PublisherSpecificationConfig,
     default=PublisherSpecificationConfig,
 )
-T_BrokerConfig = TypeVar313("T_BrokerConfig", bound=BrokerConfig, default=BrokerConfig)
 
 
 class PublisherSpecification(
-    EndpointSpecification[T_BrokerConfig, T_SpecificationConfig],
+    EndpointSpecification[BrokerConfigType_co, T_SpecificationConfig],
+    Generic[BrokerConfigType_co, T_SpecificationConfig],
 ):
     __slots__ = ("calls",)
 
     def __init__(
         self,
-        _outer_config: "T_BrokerConfig",
+        _outer_config: "BrokerConfigType_co",
         specification_config: "T_SpecificationConfig",
     ) -> None:
         super().__init__(_outer_config, specification_config)

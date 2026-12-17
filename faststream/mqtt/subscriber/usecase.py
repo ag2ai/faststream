@@ -30,7 +30,9 @@ if TYPE_CHECKING:
     from faststream.mqtt.subscriber.config import MQTTSubscriberConfig
 
 
-class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
+class MQTTSubscriber(
+    SubscriberUsecase[zmqtt.Message, "StreamMessage[Any]", "MQTTBrokerConfig"],
+):
     """Base class for all MQTT subscribers."""
 
     __slots__ = (
@@ -41,13 +43,12 @@ class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
         "last_unsubscribe_result",
     )
 
-    _outer_config: "MQTTBrokerConfig"
     _call_wrapper_class = MqttHandlerCallWrapper
 
     def __init__(
         self,
         config: "MQTTSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[MQTTBrokerConfig, Any]",
         calls: "CallsCollection[zmqtt.Message]",
     ) -> None:
         self._address = config.address
