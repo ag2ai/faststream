@@ -1,10 +1,14 @@
+import asyncio
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from dirty_equals import IsPartialDict
 
 from faststream.confluent import KafkaBroker
 from faststream.confluent.helpers import config
+from faststream.confluent.helpers.admin import AdminService
+from faststream.confluent.helpers.config import ConfluentFastConfig
 from tests.brokers.base.connection import BrokerConnectionTestcase
 
 from .settings import Settings
@@ -87,3 +91,57 @@ class TestConnection(BrokerConnectionTestcase):
 
     def get_broker_args(self, settings: Settings) -> dict[str, str]:
         return {"bootstrap_servers": settings.url}
+
+
+@pytest.mark.confluent()
+class TestAdminPolling:
+    @pytest.mark.asyncio()
+    async def test_polls_client_until_disconnect(self, event: asyncio.Event) -> None:
+        loop = asyncio.get_running_loop()
+        mock_client = MagicMock()
+        mock_client.poll.side_effect = lambda _timeout: loop.call_soon_threadsafe(
+            event.set
+        )
+
+        admin = AdminService()
+        with patch(
+            "faststream.confluent.helpers.admin.AdminClient", return_value=mock_client
+        ):
+            await admin.connect(ConfluentFastConfig())
+
+        try:
+            await asyncio.wait_for(event.wait(), timeout=2.0)
+            assert mock_client.poll.call_count >= 1
+        finally:
+            await admin.disconnect()
+
+        assert admin.admin_client is None
+        assert admin._poll_task is None
+
+    @pytest.mark.asyncio()
+    async def test_survives_poll_errors(self, event: asyncio.Event) -> None:
+        loop = asyncio.get_running_loop()
+        calls = 0
+
+        def flaky_poll(_timeout: float) -> int:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError
+            loop.call_soon_threadsafe(event.set)
+            return 0
+
+        mock_client = MagicMock()
+        mock_client.poll.side_effect = flaky_poll
+
+        admin = AdminService()
+        with patch(
+            "faststream.confluent.helpers.admin.AdminClient", return_value=mock_client
+        ):
+            await admin.connect(ConfluentFastConfig())
+
+        try:
+            await asyncio.wait_for(event.wait(), timeout=2.0)
+            assert calls >= 2
+        finally:
+            await admin.disconnect()
