@@ -109,11 +109,9 @@ class TestAdminPolling:
         ):
             await admin.connect(ConfluentFastConfig())
 
-        try:
-            await asyncio.wait_for(event.wait(), timeout=2.0)
-            assert mock_client.poll.call_count >= 1
-        finally:
-            await admin.disconnect()
+        await asyncio.wait_for(event.wait(), timeout=2.0)
+        assert mock_client.poll.call_count >= 1
+        await admin.disconnect()
 
         assert admin.admin_client is None
         assert admin._poll_task is None
@@ -140,8 +138,5 @@ class TestAdminPolling:
         ):
             await admin.connect(ConfluentFastConfig())
 
-        try:
-            await asyncio.wait_for(event.wait(), timeout=2.0)
-            assert calls >= 2
-        finally:
-            await admin.disconnect()
+        await asyncio.wait_for(event.wait(), timeout=2.0)
+        assert calls >= 2

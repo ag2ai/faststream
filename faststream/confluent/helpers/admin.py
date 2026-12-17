@@ -49,7 +49,6 @@ class AdminService:
             else:
                 self.admin_client = AdminClient(admin_config)
 
-            self._running.clear()
             self._poll_task = asyncio.create_task(self._poll_loop(self.admin_client))
 
     async def _poll_loop(self, client: AdminClient) -> None:
@@ -61,6 +60,7 @@ class AdminService:
         self._running.set()
         if self._poll_task is not None:
             await self._poll_task
+        self._running.clear()
         self._poll_task = None
         self.admin_client = None
 
