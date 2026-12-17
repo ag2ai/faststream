@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 
 class KafkaRegistrator(
-    Registrator[Message | tuple[Message, ...], KafkaBrokerConfig],
+    Registrator[Message | tuple[Message, ...], KafkaBrokerConfig, "KafkaRegistrator"],
 ):
     """Includable to KafkaBroker router."""
 
@@ -549,7 +549,7 @@ class KafkaRegistrator(
     @override
     def include_router(
         self,
-        router: "KafkaRegistrator",  # type: ignore[override]
+        router: "KafkaRegistrator",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),

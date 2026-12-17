@@ -21,6 +21,7 @@ from faststream._internal.parser import CodecProto
 from faststream._internal.types import BrokerMiddleware, CustomCallable, IdGenerator
 from faststream.middlewares import AckPolicy
 from faststream.redis.broker.registrator import RedisRegistrator
+from faststream.redis.configs.broker import RedisRouterConfig
 from faststream.redis.parser import MessageFormat
 from faststream.security import BaseSecurity
 from faststream.specification.schema.extra import Tag, TagDict
@@ -123,7 +124,7 @@ class RedisBrokerParams(RedisConnectionParams, total=False):
     middlewares: Sequence[BrokerMiddleware[Any, Any]]
     """Global middlewares. Defaults to ``()``."""
 
-    routers: Iterable[RedisRegistrator]
+    routers: Iterable[RedisRegistrator[RedisRouterConfig]]
     """Routers to include. Defaults to ``()``."""
 
     message_format: type[MessageFormat]

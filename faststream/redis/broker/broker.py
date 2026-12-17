@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 
 class RedisBroker(
-    RedisRegistrator,
+    RedisRegistrator[RedisBrokerConfig],
     BrokerUsecase[UnifyRedisDict, "Redis[bytes]", RedisBrokerConfig],
 ):
     """Redis broker."""
