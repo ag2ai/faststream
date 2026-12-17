@@ -9,7 +9,6 @@ from faststream._internal.di import FastDependsConfig
 from faststream._internal.logger import LoggerState
 from faststream._internal.producer import ProducerProto, ProducerUnset
 from faststream._internal.types import IdGenerator
-from faststream.exceptions import SetupError
 from faststream.message import gen_cor_id
 
 if TYPE_CHECKING:
@@ -102,9 +101,6 @@ class BrokerConfig(Generic[ProducerT]):
     def insert_middleware(self, middleware: "BrokerMiddleware[Any]") -> None:
         self.broker_middlewares = (middleware, *self.broker_middlewares)
 
-    def accepts_parent(self, config: "BrokerConfig[Any]") -> bool:
-        return isinstance(config, type(self))
-
 
 @dataclass(kw_only=True)
 class RouterConfig(BrokerConfig):
@@ -118,51 +114,30 @@ BrokerConfigType_co = TypeVar313(
     covariant=True,
 )
 
-ConfigType: TypeAlias = Union["ConfigComposition", BrokerConfig[Any]]
+ConfigType = Union["ConfigComposition[Any]", "BrokerConfigType_co", BrokerConfig]
 
 
 class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-public-methods]
     def __init__(self, config: BrokerConfigType_co) -> None:
-        self._config = config
-        self._parent: ConfigComposition[BrokerConfigType_co] | None = None
-        self.configs: tuple[ConfigType, ...] = (config,)
+        self.configs: tuple[ConfigType[BrokerConfigType_co], ...] = (config,)
 
     @property
     def broker_config(self) -> "BrokerConfigType_co":
-        if self._parent is not None:
-            return self._parent.broker_config
-        return self._config
+        assert self.configs
+        return self.configs[0]  # type: ignore[return-value]
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}({', '.join(repr(c) for c in self.configs)})"
 
-    def add_config(
-        self,
-        config: "ConfigComposition[BrokerConfigType_co] | BrokerConfigType_co",
-        *,
-        options: RouterConfig | None = None,
-    ) -> None:
-        parent = (
-            ConfigComposition[BrokerConfigType_co](config)
-            if isinstance(config, BrokerConfig)
-            else config
-        )
-        if not self._config.accepts_parent(parent._config):
-            msg = f"Cannot attach {type(self._config).__name__} to {type(parent._config).__name__}"
-            raise SetupError(msg)
-
-        self._parent = parent
-        self.configs = (
-            (parent, options, self._config) if options else (parent, self._config)
-        )
+    def add_config(self, config: "ConfigType[BrokerConfigType_co]") -> None:
+        self.configs = (config, *self.configs)
 
     def reset(self) -> None:
-        self._parent = None
-        self.configs = (self._config,)
+        self.configs = (self.configs[-1],)
 
     # broker priority options
     @property
-    def producer(self: "ConfigComposition[BrokerConfig[ProducerT]]") -> ProducerT:
+    def producer(self) -> "ProducerProto[Any]":
         return self.broker_config.producer
 
     @property
@@ -196,8 +171,7 @@ class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-
         self.broker_config.insert_middleware(middleware)
 
     def __getattr__(self, name: str) -> Any:
-        # A parent composition can override driver attributes, e.g. TestRabbitBroker's declarer.
-        return getattr(self.configs[0], name)
+        return getattr(self.broker_config, name)
 
     # first valuable option
     @property

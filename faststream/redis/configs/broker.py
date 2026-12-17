@@ -1,8 +1,6 @@
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
-
-from typing_extensions import override
+from typing import TYPE_CHECKING
 
 from faststream._internal.configs import (
     BrokerConfig,
@@ -118,10 +116,6 @@ class RedisRouterConfig(RouterConfig):
     default_driver_annotations: UnderlyingDriverAnnotations = field(
         default_factory=_context_annotations_factory,
     )
-
-    @override
-    def accepts_parent(self, config: BrokerConfig[Any]) -> bool:
-        return isinstance(config, (RedisBrokerConfig, RedisRouterConfig))
 
     @property
     def connection(self) -> ConnectionError:

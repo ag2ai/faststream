@@ -2,9 +2,6 @@ from typing import Any
 
 import pytest
 
-from faststream._internal.configs import ConfigComposition, RouterConfig
-from faststream.exceptions import SetupError
-
 from .basic import BaseTestcaseConfig
 
 
@@ -127,6 +124,8 @@ class IncludeSubscriberTestcase(IncludeTestcase):
         router.include_router(router2)
         broker.include_router(router)
 
+        assert router2.config.broker_config is router.config
+        assert router2.config.broker_config.prefix == "1."
         assert obj._outer_config.prefix == "1.2."
 
     def test_complex_router_prefix(self) -> None:
@@ -173,23 +172,21 @@ class IncludeSubscriberTestcase(IncludeTestcase):
         assert router.parent is broker2
         assert router not in broker1.routers
 
-    @pytest.mark.parametrize(
-        "parent",
-        (
-            pytest.param(RouterConfig(), id="options"),
-            pytest.param(ConfigComposition(RouterConfig()), id="composed options"),
-        ),
-    )
-    def test_incompatible_parent_keeps_broker_producer(
-        self, parent: RouterConfig | ConfigComposition[RouterConfig]
-    ) -> None:
-        broker = self.get_broker()
-        producer = broker.config.producer
+    def test_add_config_preserves_previous_layers(self) -> None:
+        router = self.get_router(prefix="inner.")
+        original = router.config.broker_config
+        middle = self.get_router(prefix="middle.").config.broker_config
+        outer = self.get_router(prefix="outer.").config.broker_config
 
-        with pytest.raises(SetupError, match="RouterConfig"):
-            broker.config.add_config(parent)
+        router.config.add_config(middle)
+        router.config.add_config(outer)
 
-        assert broker.config.producer is producer
+        assert router.config.broker_config is outer
+        assert router.config.prefix == "outer.middle.inner."
+
+        router.config.reset()
+        assert router.config.broker_config is original
+        assert router.config.prefix == "inner."
 
 
 class IncludePublisherTestcase(IncludeTestcase):

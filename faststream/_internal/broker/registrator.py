@@ -137,17 +137,17 @@ class Registrator(
         """Includes a router in the current object."""
         if router.parent is self:
             return
-
-        router.config.add_config(
-            self.config,
-            options=RouterConfig(
-                prefix=prefix,
-                include_in_schema=include_in_schema,
-                broker_middlewares=middlewares,
-                broker_dependencies=dependencies,
-            ),
-        )
         router.parent = self
+
+        if options_config := RouterConfig(
+            prefix=prefix,
+            include_in_schema=include_in_schema,
+            broker_middlewares=middlewares,
+            broker_dependencies=dependencies,
+        ):
+            router.config.add_config(options_config)
+
+        router.config.add_config(self.config)
         self.routers.append(router)
 
     @property
@@ -158,6 +158,7 @@ class Registrator(
     def parent(self, parent: "Registrator[MsgType, Any]") -> None:
         if self.__parent is not None and parent is not self.__parent:
             self.__parent.routers.remove(self)
+            self.config.reset()
         self.__parent = parent
 
     def include_routers(
