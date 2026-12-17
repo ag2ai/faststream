@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union, cast
 
 from typing_extensions import TypeVar as TypeVar313
 
@@ -114,22 +114,30 @@ BrokerConfigType_co = TypeVar313(
     covariant=True,
 )
 
-ConfigType = Union["ConfigComposition[Any]", "BrokerConfigType_co", BrokerConfig]
+BrokerConfigT = TypeVar313("BrokerConfigT", bound=BrokerConfig[Any])
+
+# A router and its parent can have different config types, as in Redis.
+ConfigType: TypeAlias = Union[BrokerConfigT, RouterConfig, "ConfigComposition"]
 
 
 class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-public-methods]
+    configs: tuple[ConfigType[BrokerConfigType_co], ...]
+
     def __init__(self, config: BrokerConfigType_co) -> None:
-        self.configs: tuple[ConfigType[BrokerConfigType_co], ...] = (config,)
+        self.configs = (config,)
 
     @property
     def broker_config(self) -> "BrokerConfigType_co":
         assert self.configs
-        return self.configs[0]  # type: ignore[return-value]
+        # A parent composition delegates broker attributes to its first config.
+        return cast("BrokerConfigType_co", self.configs[0])
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}({', '.join(repr(c) for c in self.configs)})"
 
-    def add_config(self, config: "ConfigType[BrokerConfigType_co]") -> None:
+    def add_config(
+        self: "ConfigComposition[BrokerConfigT]", config: ConfigType[BrokerConfigT]
+    ) -> None:
         self.configs = (config, *self.configs)
 
     def reset(self) -> None:
@@ -137,7 +145,7 @@ class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-
 
     # broker priority options
     @property
-    def producer(self) -> "ProducerProto[Any]":
+    def producer(self: "ConfigComposition[BrokerConfig[ProducerT]]") -> ProducerT:
         return self.broker_config.producer
 
     @property
@@ -198,7 +206,7 @@ class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-
     @property
     def ack_policy(self) -> "AckPolicy":
         for c in reversed(self.configs):
-            ack = c.ack_policy
+            ack: AckPolicy = c.ack_policy
             if ack is not EMPTY:
                 return ack
         return EMPTY  # type: ignore[no-any-return]
