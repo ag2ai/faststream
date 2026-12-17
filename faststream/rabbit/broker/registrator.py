@@ -37,7 +37,7 @@ class RabbitRegistrator(
     """Includable to RabbitBroker router."""
 
     @override
-    def subscriber(  # type: ignore[override]
+    def subscriber(
         self,
         queue: Union[str, "RabbitQueue"],
         exchange: Union[str, "RabbitExchange", None] = None,
@@ -94,7 +94,7 @@ class RabbitRegistrator(
             include_in_schema=include_in_schema,
         )
 
-        super().subscriber(subscriber, persistent=persistent)
+        self._register_subscriber(subscriber, persistent=persistent)
 
         return subscriber.add_call(
             parser_=parser,
@@ -104,7 +104,7 @@ class RabbitRegistrator(
         )
 
     @override
-    def publisher(  # type: ignore[override]
+    def publisher(
         self,
         queue: Union["RabbitQueue", str] = "",
         exchange: Union["RabbitExchange", str, None] = None,
@@ -194,7 +194,7 @@ class RabbitRegistrator(
             include_in_schema=include_in_schema,
         )
 
-        super().publisher(publisher, persistent=persistent)
+        self._register_publisher(publisher, persistent=persistent)
 
         return publisher
 

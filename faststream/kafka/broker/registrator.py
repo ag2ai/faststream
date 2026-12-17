@@ -52,7 +52,7 @@ class KafkaRegistrator(
 ):
     """Includable to KafkaBroker router."""
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         *topics: Union[str, "Topic"],
@@ -551,23 +551,16 @@ class KafkaRegistrator(
             include_in_schema=include_in_schema,
         )
 
-        super().subscriber(subscriber, persistent=persistent)
+        self._register_subscriber(subscriber, persistent=persistent)
 
-        subscriber.add_call(
+        return subscriber.add_call(
             parser_=parser,
             decoder_=decoder,
             codec_=codec,
             dependencies_=dependencies,
         )
 
-        if batch:
-            return cast("BatchSubscriber", subscriber)
-
-        if workers > 1 and subscriber.ack_policy is not AckPolicy.ACK_FIRST:
-            return cast("ConcurrentBetweenPartitionsSubscriber", subscriber)
-        return cast("DefaultSubscriber", subscriber)
-
-    @overload  # type: ignore[override]
+    @overload
     def publisher(
         self,
         topic: Union[str, "Topic"],
@@ -708,11 +701,8 @@ class KafkaRegistrator(
             include_in_schema=include_in_schema,
         )
 
-        super().publisher(publisher, persistent=persistent)
-
-        if batch:
-            return cast("BatchPublisher", publisher)
-        return cast("DefaultPublisher", publisher)
+        self._register_publisher(publisher, persistent=persistent)
+        return publisher
 
     @override
     def include_router(

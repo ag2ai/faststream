@@ -48,7 +48,7 @@ class RedisRegistrator(
 ):
     """Includable to RedisBroker router."""
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         channel: Union["PubSub", str],
@@ -344,7 +344,7 @@ class RedisRegistrator(
         # to accept concrete subscriber type instead of its generic params and account for their non-covariance
         # (UnifyRedisDict is wrong but left for compatibility)
         # so when `RedisRegistrator(Registrator[..., SubscriberType])` is used, this cast will be removed
-        super().subscriber(
+        self._register_subscriber(
             cast("SubscriberUsecase[UnifyRedisDict, Any]", subscriber),
             persistent=persistent,
         )
@@ -356,7 +356,7 @@ class RedisRegistrator(
             dependencies_=dependencies,
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def publisher(
         self,
         channel: None = None,
@@ -556,7 +556,7 @@ class RedisRegistrator(
             schema_=schema,
             include_in_schema=include_in_schema,
         )
-        super().publisher(publisher, persistent=persistent)
+        self._register_publisher(publisher, persistent=persistent)
         return publisher
 
     @override

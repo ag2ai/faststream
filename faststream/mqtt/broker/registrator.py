@@ -28,7 +28,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig, "MQTTRegist
     """Includable to MQTTBroker router."""
 
     @override
-    def subscriber(  # type: ignore[override]
+    def subscriber(
         self,
         topic: str,
         *,
@@ -81,7 +81,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig, "MQTTRegist
             include_in_schema=include_in_schema,
         )
 
-        super().subscriber(subscriber, persistent=persistent)
+        self._register_subscriber(subscriber, persistent=persistent)
 
         return subscriber.add_call(
             parser_=parser or self._parser,
@@ -91,7 +91,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig, "MQTTRegist
         )
 
     @override
-    def publisher(  # type: ignore[override]
+    def publisher(
         self,
         topic: str,
         *,
@@ -129,7 +129,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig, "MQTTRegist
             schema_=schema,
             include_in_schema=include_in_schema,
         )
-        super().publisher(publisher, persistent=persistent)
+        self._register_publisher(publisher, persistent=persistent)
         return publisher
 
     @override
