@@ -42,7 +42,10 @@ if TYPE_CHECKING:
 
 class RedisRegistrator(
     Registrator[
-        UnifyRedisDict, BrokerConfigType_co, "RedisRegistrator[RedisRouterConfig]"
+        UnifyRedisDict,
+        BrokerConfigType_co,
+        "RedisRegistrator[RedisRouterConfig]",
+        "RedisBrokerConfig",
     ],
     Generic[BrokerConfigType_co],
 ):
@@ -345,7 +348,7 @@ class RedisRegistrator(
         # (UnifyRedisDict is wrong but left for compatibility)
         # so when `RedisRegistrator(Registrator[..., SubscriberType])` is used, this cast will be removed
         self._register_subscriber(
-            cast("SubscriberUsecase[UnifyRedisDict, Any]", subscriber),
+            cast("SubscriberUsecase[UnifyRedisDict, Any, RedisBrokerConfig]", subscriber),
             persistent=persistent,
         )
 

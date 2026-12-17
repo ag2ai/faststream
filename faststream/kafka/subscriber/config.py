@@ -8,6 +8,7 @@ from faststream._internal.configs import (
 )
 from faststream._internal.constants import EMPTY
 from faststream.kafka.configs import KafkaBrokerConfig
+from faststream.message import StreamMessage
 from faststream.middlewares import AckPolicy
 
 if TYPE_CHECKING:
@@ -24,7 +25,9 @@ class KafkaSubscriberSpecificationConfig(SubscriberSpecificationConfig):
 
 
 @dataclass(kw_only=True)
-class KafkaSubscriberConfig(SubscriberUsecaseConfig):
+class KafkaSubscriberConfig(
+    SubscriberUsecaseConfig[Any, StreamMessage[Any], KafkaBrokerConfig]
+):
     _outer_config: "KafkaBrokerConfig" = field(default_factory=KafkaBrokerConfig)
 
     topics: Sequence["Topic"] = field(default_factory=list)

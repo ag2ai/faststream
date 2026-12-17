@@ -3,8 +3,10 @@ from functools import partial
 from typing import (
     TYPE_CHECKING,
     Any,
+    Generic,
 )
 
+from faststream._internal.configs import BrokerConfigType_co
 from faststream._internal.endpoint.call_wrapper import (
     HandlerCallWrapper,
 )
@@ -31,7 +33,12 @@ if TYPE_CHECKING:
     from .specification import PublisherSpecification
 
 
-class PublisherUsecase(CallAssertions, Endpoint, PublisherProto):
+class PublisherUsecase(
+    CallAssertions,
+    Endpoint[BrokerConfigType_co],
+    PublisherProto,
+    Generic[BrokerConfigType_co],
+):
     """A base class for publishers in an asynchronous API."""
 
     __slots__ = (
@@ -43,12 +50,12 @@ class PublisherUsecase(CallAssertions, Endpoint, PublisherProto):
 
     def __init__(
         self,
-        config: "PublisherUsecaseConfig",
-        specification: "PublisherSpecification",
+        config: "PublisherUsecaseConfig[BrokerConfigType_co]",
+        specification: "PublisherSpecification[BrokerConfigType_co, Any]",
     ) -> None:
         super().__init__(config._outer_config)
 
-        self.specification = specification
+        self.specification: PublisherSpecification[BrokerConfigType_co] = specification
 
         self._fake_handler = False
         self._recorder = CallRecorder(specification.name, self._outer_config)

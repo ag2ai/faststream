@@ -2,6 +2,9 @@ from typing import Any
 
 import pytest
 
+from faststream._internal.configs import ConfigComposition, RouterConfig
+from faststream.exceptions import SetupError
+
 from .basic import BaseTestcaseConfig
 
 
@@ -154,15 +157,39 @@ class IncludeSubscriberTestcase(IncludeTestcase):
 
     def test_reregister_on_include_in_different_brokers(self) -> None:
         router = self.get_router()
+        child = self.get_router()
+        router.include_router(child)
         broker1 = self.get_broker()
         broker2 = self.get_broker()
 
-        broker1.include_router(router)
+        broker1.include_router(router, prefix="first.")
+        assert child.config.producer is broker1.config.producer
+
         broker2.include_router(router)
 
+        assert child.config.producer is broker2.config.producer
+        assert child.config.prefix == ""
         assert len(router.config.configs) == 2
         assert router.parent is broker2
         assert router not in broker1.routers
+
+    @pytest.mark.parametrize(
+        "parent",
+        (
+            pytest.param(RouterConfig(), id="options"),
+            pytest.param(ConfigComposition(RouterConfig()), id="composed options"),
+        ),
+    )
+    def test_incompatible_parent_keeps_broker_producer(
+        self, parent: RouterConfig | ConfigComposition[RouterConfig]
+    ) -> None:
+        broker = self.get_broker()
+        producer = broker.config.producer
+
+        with pytest.raises(SetupError, match="RouterConfig"):
+            broker.config.add_config(parent)
+
+        assert broker.config.producer is producer
 
 
 class IncludePublisherTestcase(IncludeTestcase):

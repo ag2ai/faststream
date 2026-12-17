@@ -1,10 +1,10 @@
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import Any, Generic
 
 from faststream._internal.configs import BrokerConfigType_co
 from faststream._internal.types import MsgType
 
-from .registrator import Registrator
+from .registrator import EndpointConfigT_co, Registrator
 
 
 class ArgsContainer:
@@ -46,7 +46,10 @@ class SubscriberRoute(ArgsContainer):
         super().__init__(*args, **kwargs)
 
 
-class BrokerRouter(Registrator[MsgType, BrokerConfigType_co]):
+class BrokerRouter(
+    Registrator[MsgType, BrokerConfigType_co, Any, EndpointConfigT_co],
+    Generic[MsgType, BrokerConfigType_co, EndpointConfigT_co],
+):
     """A generic class representing a broker router."""
 
     def __init__(

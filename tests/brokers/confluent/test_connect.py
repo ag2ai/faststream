@@ -1,10 +1,9 @@
-from typing import Any
-
 import pytest
 from dirty_equals import IsPartialDict
 
 from faststream.confluent import KafkaBroker
 from faststream.confluent.helpers import config
+from faststream.confluent.publisher.producer import AsyncConfluentFastProducerImpl
 from tests.brokers.base.connection import BrokerConnectionTestcase
 
 from .settings import Settings
@@ -23,7 +22,9 @@ async def test_correct_config_merging(queue: str) -> None:
         },
     )
 
-    @broker.subscriber(queue)
+    subscriber = broker.subscriber(queue)
+
+    @subscriber
     async def handler() -> None: ...
 
     async with broker:
@@ -36,15 +37,12 @@ async def test_correct_config_merging(queue: str) -> None:
             "debug": config.Debug.broker,
         })
 
-        producer: Any = broker._producer
-        producer_config = producer._producer.producer.config
+        producer = broker.config.producer
+        assert isinstance(producer, AsyncConfluentFastProducerImpl)
+        assert producer._producer.producer.config == expected_config
 
-        assert producer_config == expected_config
-
-        subscriber: Any = broker.subscribers[0]
-        subscriber_config = subscriber.consumer.config
-
-        assert subscriber_config == expected_config
+        assert subscriber.consumer is not None
+        assert subscriber.consumer.config == expected_config
 
 
 @pytest.mark.confluent()

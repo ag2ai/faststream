@@ -21,11 +21,9 @@ class RedisSubscriberSpecificationConfig(SubscriberSpecificationConfig):
 
 @dataclass(kw_only=True)
 class RedisSubscriberConfig(
-    SubscriberUsecaseConfig[MsgType, StreamMsgType],
+    SubscriberUsecaseConfig[MsgType, StreamMsgType, RedisBrokerConfig],
     Generic[MsgType, StreamMsgType],
 ):
-    _outer_config: RedisBrokerConfig
-
     list_sub: ListSub | None = field(default=None, repr=False)
     channel_sub: PubSub | None = field(default=None, repr=False)
     stream_sub: StreamSub | None = field(default=None, repr=False)

@@ -1,9 +1,12 @@
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from typing_extensions import override
 
 from faststream._internal.configs import (
     BrokerConfig,
+    RouterConfig,
     UnderlyingDriverAnnotation,
     UnderlyingDriverAnnotations,
 )
@@ -90,7 +93,7 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 
 
 @dataclass(kw_only=True)
-class RedisBrokerConfig(BrokerConfig):
+class RedisBrokerConfig(BrokerConfig["RedisFastProducer | RedisClusterFastProducer"]):
     producer: "RedisFastProducer | RedisClusterFastProducer"
     connection: "ConnectionState[Redis[bytes]] | ConnectionState[RedisCluster[bytes]]"
 
@@ -111,10 +114,14 @@ class RedisBrokerConfig(BrokerConfig):
 
 
 @dataclass(kw_only=True)
-class RedisRouterConfig(BrokerConfig):
+class RedisRouterConfig(RouterConfig):
     default_driver_annotations: UnderlyingDriverAnnotations = field(
         default_factory=_context_annotations_factory,
     )
+
+    @override
+    def accepts_parent(self, config: BrokerConfig[Any]) -> bool:
+        return isinstance(config, (RedisBrokerConfig, RedisRouterConfig))
 
     @property
     def connection(self) -> ConnectionError:

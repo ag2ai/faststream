@@ -9,6 +9,7 @@ from faststream._internal.configs import (
     BrokerConfig,
     BrokerConfigType_co,
     ConfigComposition,
+    RouterConfig,
 )
 from faststream._internal.types import BrokerMiddleware, MsgType
 
@@ -17,12 +18,24 @@ if TYPE_CHECKING:
 
     from faststream._internal.endpoint.publisher import PublisherUsecase
     from faststream._internal.endpoint.subscriber import SubscriberUsecase
+    from faststream.message import StreamMessage
 
 
-RegistratorT = TypeVar("RegistratorT", bound="Registrator[Any, Any, Any]", default=Any)
+RegistratorT = TypeVar(
+    "RegistratorT", bound="Registrator[Any, Any, Any, Any]", default=Any
+)
+# A router may have its own config while its endpoints use the broker's config.
+EndpointConfigT_co = TypeVar(
+    "EndpointConfigT_co",
+    bound=BrokerConfig[Any],
+    default=BrokerConfigType_co,
+    covariant=True,
+)
 
 
-class Registrator(Generic[MsgType, BrokerConfigType_co, RegistratorT]):
+class Registrator(
+    Generic[MsgType, BrokerConfigType_co, RegistratorT, EndpointConfigT_co]
+):
     """Basic class for brokers and routers.
 
     Contains subscribers & publishers registration logic only.
@@ -39,23 +52,29 @@ class Registrator(Generic[MsgType, BrokerConfigType_co, RegistratorT]):
 
         self.config: ConfigComposition[BrokerConfigType_co] = ConfigComposition(config)
 
-        self._subscribers: WeakSet[SubscriberUsecase[MsgType]] = WeakSet()
-        self._publishers: WeakSet[PublisherUsecase] = WeakSet()
+        self._subscribers: WeakSet[
+            SubscriberUsecase[MsgType, StreamMessage[Any], EndpointConfigT_co]
+        ] = WeakSet()
+        self._publishers: WeakSet[PublisherUsecase[EndpointConfigT_co]] = WeakSet()
         self.routers: list[RegistratorT] = []
 
-        self.__persistent_subscribers: list[SubscriberUsecase[MsgType]] = []
-        self.__persistent_publishers: list[PublisherUsecase] = []
+        self.__persistent_subscribers: list[
+            SubscriberUsecase[MsgType, StreamMessage[Any], EndpointConfigT_co]
+        ] = []
+        self.__persistent_publishers: list[PublisherUsecase[EndpointConfigT_co]] = []
 
         self.__parent: Registrator[MsgType, Any] | None = None
 
         self.include_routers(*routers)
 
     @property
-    def subscribers(self) -> list["SubscriberUsecase[MsgType]"]:
+    def subscribers(
+        self,
+    ) -> list["SubscriberUsecase[MsgType, StreamMessage[Any], EndpointConfigT_co]"]:
         return [*self._subscribers, *(sub for r in self.routers for sub in r.subscribers)]
 
     @property
-    def publishers(self) -> list["PublisherUsecase"]:
+    def publishers(self) -> list["PublisherUsecase[EndpointConfigT_co]"]:
         return [*self._publishers, *(pub for r in self.routers for pub in r.publishers)]
 
     def add_middleware(self, middleware: "BrokerMiddleware[Any, Any]") -> None:
@@ -73,18 +92,22 @@ class Registrator(Generic[MsgType, BrokerConfigType_co, RegistratorT]):
         self.config.insert_middleware(middleware)
 
     @abstractmethod
-    def subscriber(self, *args: Any, **kwargs: Any) -> "SubscriberUsecase[Any, Any]":
+    def subscriber(
+        self, *args: Any, **kwargs: Any
+    ) -> "SubscriberUsecase[Any, Any, EndpointConfigT_co]":
         """Create and register a subscriber."""
         raise NotImplementedError
 
     @abstractmethod
-    def publisher(self, *args: Any, **kwargs: Any) -> "PublisherUsecase":
+    def publisher(
+        self, *args: Any, **kwargs: Any
+    ) -> "PublisherUsecase[EndpointConfigT_co]":
         """Create and register a publisher."""
         raise NotImplementedError
 
     def _register_subscriber(
         self,
-        subscriber: "SubscriberUsecase[MsgType]",
+        subscriber: "SubscriberUsecase[MsgType, StreamMessage[Any], EndpointConfigT_co]",
         *,
         persistent: bool,
     ) -> None:
@@ -94,7 +117,7 @@ class Registrator(Generic[MsgType, BrokerConfigType_co, RegistratorT]):
 
     def _register_publisher(
         self,
-        publisher: "PublisherUsecase",
+        publisher: "PublisherUsecase[EndpointConfigT_co]",
         *,
         persistent: bool,
     ) -> None:
@@ -114,17 +137,17 @@ class Registrator(Generic[MsgType, BrokerConfigType_co, RegistratorT]):
         """Includes a router in the current object."""
         if router.parent is self:
             return
+
+        router.config.add_config(
+            self.config,
+            options=RouterConfig(
+                prefix=prefix,
+                include_in_schema=include_in_schema,
+                broker_middlewares=middlewares,
+                broker_dependencies=dependencies,
+            ),
+        )
         router.parent = self
-
-        if options_config := BrokerConfig(
-            prefix=prefix,
-            include_in_schema=include_in_schema,
-            broker_middlewares=middlewares,
-            broker_dependencies=dependencies,
-        ):
-            router.config.add_config(options_config)
-
-        router.config.add_config(self.config)
         self.routers.append(router)
 
     @property
@@ -135,7 +158,6 @@ class Registrator(Generic[MsgType, BrokerConfigType_co, RegistratorT]):
     def parent(self, parent: "Registrator[MsgType, Any]") -> None:
         if self.__parent is not None and parent is not self.__parent:
             self.__parent.routers.remove(self)
-            self.config.reset()
         self.__parent = parent
 
     def include_routers(

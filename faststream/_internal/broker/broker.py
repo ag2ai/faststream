@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from faststream._internal.context.repository import ContextRepo
     from faststream._internal.di import FastDependsConfig
     from faststream._internal.endpoint.subscriber import SubscriberUsecase
-    from faststream._internal.producer import ProducerProto
     from faststream.specification.schema import BrokerSpec
 
 
@@ -64,10 +63,6 @@ class BrokerUsecase(
     @property
     def middlewares(self) -> Sequence["BrokerMiddleware[MsgType]"]:
         return self.config.broker_middlewares
-
-    @property
-    def _producer(self) -> "ProducerProto":
-        return self.config.producer
 
     @property
     def context(self) -> "ContextRepo":
