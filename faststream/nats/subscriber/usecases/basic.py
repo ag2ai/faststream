@@ -1,5 +1,6 @@
 from abc import abstractmethod
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -8,6 +9,7 @@ from typing import (
     cast,
 )
 
+from nats.errors import BadSubscriptionError
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber.usecase import SubscriberUsecase
@@ -24,6 +26,7 @@ from faststream.nats.subscriber.adapters import (
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
     from nats.aio.client import Client
+    from nats.aio.subscription import Subscription
     from nats.js import JetStreamContext
 
     from faststream._internal.endpoint.publisher import PublisherProto
@@ -137,7 +140,7 @@ class LogicSubscriber(SubscriberUsecase[MsgType]):
         return self._outer_config.connection_state.stream
 
     async def start(self) -> None:
-        """Create NATS subscription and start consume tasks."""
+        """Create NATS subscription."""
         await super().start()
 
         if self.calls:
@@ -147,9 +150,11 @@ class LogicSubscriber(SubscriberUsecase[MsgType]):
 
     @override
     async def _close_transport(self) -> None:
-        """Clean up handler subscription, cancel consume task in graceful mode."""
+        """Clean up handler subscription."""
         if self.subscription is not None:
-            await self.subscription.unsubscribe()
+            # BadSubscriptionError happens when drain was called and cancelled by timeout.
+            with suppress(BadSubscriptionError):
+                await self.subscription.unsubscribe()
             self.subscription = None
 
         if self._fetch_sub is not None:
@@ -208,3 +213,18 @@ class DefaultSubscriber(LogicSubscriber[MsgType]):
             message=message,
             subject=self.subject.template,
         )
+
+
+async def drain_subscription(subscription: "Subscription") -> None:
+    # manually fixes https://github.com/nats-io/nats.py/issues/1157
+    try:
+        await subscription.drain()  # type: ignore[no-untyped-call]
+    finally:
+        if stop_processing_func := getattr(subscription, "_stop_processing", None):
+            stop_processing_func()
+        if (
+            remove_sub_func := getattr(
+                getattr(subscription, "_conn", None), "_remove_sub", None
+            )
+        ) and (sub_id := getattr(subscription, "_id", None)) is not None:
+            remove_sub_func(sub_id)

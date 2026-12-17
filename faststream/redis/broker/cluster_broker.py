@@ -1,4 +1,5 @@
 import warnings
+import weakref
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
@@ -98,16 +99,19 @@ class RedisClusterBroker(RedisBroker):
             super().subscriber(channel=channel, list=None, stream=None, **kwargs),
         )
 
+        sub_ref = weakref.ref(sub)
+
         async def _patched_start() -> None:
-            if sub.subscription:
+            if (target := sub_ref()) is None or target.subscription:
                 return
             psub = state.pubsub()
-            sub.subscription = psub  # type: ignore[assignment]
-            if sub.channel.pattern:
-                await psub.psubscribe(sub.channel.name)
+            target.subscription = psub  # type: ignore[assignment]
+            if target.channel.pattern:
+                await psub.psubscribe(target.channel.name)
             else:
-                await psub.subscribe(sub.channel.name)
-            await LogicSubscriber.start(sub, psub)
+                await psub.subscribe(target.channel.name)
+            await target._wait_subscribe_ack()
+            await LogicSubscriber.start(target)
 
         sub.start = _patched_start  # type: ignore[method-assign]
         return sub

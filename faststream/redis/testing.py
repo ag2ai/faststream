@@ -210,8 +210,16 @@ class TestRedisBroker(
 
         pub_sub = AsyncMock()
 
-        async def get_msg(*args: Any, timeout: float, **kwargs: Any) -> None:
+        async def get_msg(
+            *args: Any,
+            ignore_subscribe_messages: bool = False,
+            timeout: float,
+            **kwargs: Any,
+        ) -> dict[str, Any] | None:
+            if not ignore_subscribe_messages:
+                return {"type": "subscribe"}
             await anyio.sleep(timeout)
+            return None
 
         pub_sub.get_message = get_msg
 
