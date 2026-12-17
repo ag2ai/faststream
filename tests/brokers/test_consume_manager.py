@@ -24,7 +24,7 @@ class TestLoopBasedConsumeManager:
         done = asyncio.Event()
         calls = 0
 
-        async def fetch() -> tuple[int, ...] | None:
+        async def fetch() -> tuple[int, ...]:
             nonlocal calls
             calls += 1
             if calls == 1:
@@ -55,11 +55,11 @@ class TestLoopBasedConsumeManager:
         fetch_started = asyncio.Event()
         consume = AsyncMock()
 
-        async def fetch() -> tuple[int, ...] | None:
+        async def fetch() -> tuple[int, ...]:
             with manager.shutdown_cancel_scope():
                 fetch_started.set()
                 await asyncio.Event().wait()
-            return None
+            return ()
 
         manager = LoopBasedConsumeManager(
             fetch_funcs=(fetch,),
@@ -82,7 +82,7 @@ class TestLoopBasedConsumeManager:
         release_consume = asyncio.Event()
         fetch_count = 0
 
-        async def fetch() -> tuple[int, ...] | None:
+        async def fetch() -> tuple[int, ...]:
             nonlocal fetch_count
             fetch_count += 1
             return (fetch_count,)
@@ -115,7 +115,7 @@ class TestLoopBasedConsumeManager:
         supervisor = TasksSupervisor(BrokerConfig())
         failed_once = asyncio.Event()
 
-        async def fetch() -> tuple[int, ...] | None:
+        async def fetch() -> tuple[int, ...]:
             failed_once.set()
             raise ConsumeRetryAfterException(10.0)
 
@@ -146,7 +146,7 @@ class TestLoopBasedConsumeManager:
         supervisor = TasksSupervisor(BrokerConfig())
         fetch_calls = 0
 
-        async def fetch() -> tuple[int, ...] | None:
+        async def fetch() -> tuple[int, ...]:
             nonlocal fetch_calls
             fetch_calls += 1
             raise exc_type
@@ -171,11 +171,11 @@ class TestLoopBasedConsumeManager:
         started = [asyncio.Event(), asyncio.Event()]
 
         def make_fetch(idx: int) -> FetchFunc[int]:
-            async def fetch() -> tuple[int, ...] | None:
+            async def fetch() -> tuple[int, ...]:
                 with manager.shutdown_cancel_scope():
                     started[idx].set()
                     await asyncio.Event().wait()
-                return None
+                return ()
 
             return fetch
 

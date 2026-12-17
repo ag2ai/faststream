@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import suppress
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Optional, cast
@@ -90,7 +90,7 @@ class PullStreamSubscriber(StreamSubscriber):
 
     async def _fetch_for_consume(
         self, batch_size: int | None = None
-    ) -> tuple[list[Msg]] | None:
+    ) -> tuple[list[Msg], ...]:
         assert self.subscription
         try:
             with (
@@ -108,7 +108,7 @@ class PullStreamSubscriber(StreamSubscriber):
             raise ConsumeStopException from e
         except ServiceUnavailableError as e:
             raise ConsumeRetryAfterException(5) from e
-        return None
+        return ()
 
     @override
     async def get_one(self, *, timeout: float = 5) -> Optional["NatsMessage"]:
@@ -230,12 +230,12 @@ class ConcurrentPullStreamSubscriber(PullStreamSubscriber):
             tasks_supervisor=self.tasks_supervisor,
         )
 
-    async def _fetch_one_for_consume(self) -> list[Msg] | None:
+    async def _fetch_one_for_consume(self) -> Sequence[Msg]:
         assert self.subscription
         async with self.fetch_lock:
             if msg := (await super()._fetch_for_consume(batch_size=1)):
                 return msg[0]
-            return None
+            return ()
 
 
 class BatchPullStreamSubscriber(
@@ -366,7 +366,7 @@ class BatchPullStreamSubscriber(
             tasks_supervisor=self.tasks_supervisor,
         )
 
-    async def _fetch_for_consume(self) -> tuple[list[Msg]] | None:
+    async def _fetch_for_consume(self) -> tuple[list[Msg], ...]:
         assert self.subscription
 
         batch_size = self.pull_sub.batch_size
@@ -400,4 +400,4 @@ class BatchPullStreamSubscriber(
                     raise ConsumeRetryAfterException(5) from e
 
                 remaining = None if deadline is None else deadline - monotonic()
-        return (messages,) if messages else None
+        return (messages,) if messages else ()

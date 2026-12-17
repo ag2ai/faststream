@@ -149,7 +149,7 @@ class LogicSubscriber(
             tasks_supervisor=self.tasks_supervisor,
         )
 
-    async def _fetch_for_consume(self) -> Sequence[BaseRedisMsgType] | None:
+    async def _fetch_for_consume(self) -> Sequence[BaseRedisMsgType]:
         try:
             with self.consume_manager.shutdown_cancel_scope():
                 return await self._get_msgs()
@@ -162,10 +162,10 @@ class LogicSubscriber(
                 exc_info=e,
             )
             raise ConsumeRetryAfterException(CONSUME_ERROR_BACKOFF_SECONDS) from e
-        return None
+        return ()
 
     @abstractmethod
-    async def _get_msgs(self) -> Sequence[BaseRedisMsgType] | None:
+    async def _get_msgs(self) -> Sequence[BaseRedisMsgType]:
         raise NotImplementedError
 
     @staticmethod

@@ -131,7 +131,7 @@ class _StreamHandlerMixin(
         )
 
     @override
-    async def _fetch_for_consume(self) -> Sequence[BaseStreamMsgType] | None:
+    async def _fetch_for_consume(self) -> Sequence[BaseStreamMsgType]:
         try:
             with self.consume_manager.shutdown_cancel_scope():
                 return await self._get_msgs()
@@ -160,7 +160,7 @@ class _StreamHandlerMixin(
                 exc_info=e,
             )
             raise ConsumeRetryAfterException(CONSUME_ERROR_BACKOFF_SECONDS) from e
-        return None
+        return ()
 
     async def _read_group(self, _: str) -> ReadResponse:
         stream = self.stream_sub
@@ -508,7 +508,7 @@ class StreamSubscriber(_StreamHandlerMixin[DefaultStreamMessage, RedisStreamMess
         _attach_claim_metadata(msg, [claim_meta])
         return msg
 
-    async def _get_msgs(self) -> Sequence[DefaultStreamMessage] | None:
+    async def _get_msgs(self) -> Sequence[DefaultStreamMessage]:
         assert self.read_func
         result = []
         for stream_name, msgs in await self.read_func(self.last_id):

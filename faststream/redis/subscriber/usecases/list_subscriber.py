@@ -168,7 +168,7 @@ class ListSubscriber(_ListHandlerMixin[DefaultListMessage, RedisListMessage]):
     def _wrap_raw(self, data: bytes) -> DefaultListMessage:
         return DefaultListMessage(type="list", data=data, channel=self.list_sub.name)
 
-    async def _get_msgs(self) -> tuple[DefaultListMessage] | None:
+    async def _get_msgs(self) -> tuple[DefaultListMessage, ...]:
         raw_msg = await self._client.blpop(
             self.list_sub.name,
             timeout=self.list_sub.polling_interval,
@@ -177,7 +177,7 @@ class ListSubscriber(_ListHandlerMixin[DefaultListMessage, RedisListMessage]):
         if raw_msg:
             _, msg_data = raw_msg
             return (self._wrap_raw(msg_data),)
-        return None
+        return ()
 
 
 class ListBatchSubscriber(_ListHandlerMixin[BatchListMessage, RedisBatchListMessage]):
@@ -198,7 +198,7 @@ class ListBatchSubscriber(_ListHandlerMixin[BatchListMessage, RedisBatchListMess
     def _wrap_raw(self, data: bytes) -> BatchListMessage:
         return BatchListMessage(type="blist", data=[data], channel=self.list_sub.name)
 
-    async def _get_msgs(self) -> tuple[BatchListMessage] | None:
+    async def _get_msgs(self) -> tuple[BatchListMessage]:
         raw_msgs = await self._client.lpop(
             name=self.list_sub.name,
             count=self.list_sub.max_records,

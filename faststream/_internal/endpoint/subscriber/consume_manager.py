@@ -10,7 +10,7 @@ from .exceptions import ConsumeRetryAfterException, ConsumeStopException
 from .supervisor import TasksSupervisor
 from .utils import MultiCancelScope, MultiLock
 
-FetchFunc: TypeAlias = Callable[[], Awaitable[Sequence[MsgType] | None]]
+FetchFunc: TypeAlias = Callable[[], Awaitable[Sequence[MsgType]]]
 
 
 class ConsumeManagerProto(Protocol):
@@ -70,10 +70,7 @@ class LoopBasedConsumeManager(ConsumeManagerProto, Generic[MsgType]):
             backoff = 0.0
             with self.consume_lock:
                 try:
-                    msgs = await fetch_func()
-                    if msgs is None:
-                        continue
-                    for msg in msgs:
+                    for msg in await fetch_func():
                         await self.consume_func(msg)
                 except ConsumeRetryAfterException as e:
                     backoff = e.delay

@@ -279,8 +279,8 @@ class MQTTSubscriber(SubscriberUsecase[zmqtt.Message]):
                 ),
             )
 
-    async def _fetch_for_consume(self) -> tuple[zmqtt.Message] | None:
+    async def _fetch_for_consume(self) -> tuple[zmqtt.Message, ...]:
         assert self._subscription is not None
         with self.consume_manager.shutdown_cancel_scope():
             return (await anext(self._subscription),)
-        return None
+        return ()

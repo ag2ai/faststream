@@ -175,7 +175,7 @@ class ObjStoreWatchSubscriber(
             obj_watch_conn
         )
 
-    async def _fetch_for_consume(self) -> tuple["ObjectInfo"] | None:
+    async def _fetch_for_consume(self) -> tuple["ObjectInfo", ...]:
         assert self.subscription
         with suppress(TimeoutError), self.consume_manager.shutdown_cancel_scope():
             if (
@@ -185,7 +185,7 @@ class ObjStoreWatchSubscriber(
                 )
             ) is not None:
                 return (msg,)
-        return None
+        return ()
 
     async def _consume_dispatch_with_context(self, msg: "ObjectInfo") -> None:
         with self._outer_config.context.scope(OBJECT_STORAGE_CONTEXT_KEY, self.bucket):

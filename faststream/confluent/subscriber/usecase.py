@@ -249,7 +249,7 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
     async def get_msg(self) -> MsgType | None:
         raise NotImplementedError
 
-    async def _fetch_for_consume(self) -> tuple[MsgType] | None:
+    async def _fetch_for_consume(self) -> tuple[MsgType, ...]:
         try:
             # get_msg intentionally without shutdown_cancel_scope
             # because librdkafka doesn't notice CancelledError and waits for timeout anyway.
@@ -265,7 +265,7 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
 
             raise ConsumeRetryAfterException(5) from e
 
-        return None
+        return ()
 
     @property
     def topic_names(self) -> list[str]:

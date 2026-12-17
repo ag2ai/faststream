@@ -183,7 +183,7 @@ class KeyValueWatchSubscriber(
             tasks_supervisor=self.tasks_supervisor,
         )
 
-    async def _fetch_for_consume(self) -> tuple["KeyValue.Entry"] | None:
+    async def _fetch_for_consume(self) -> tuple["KeyValue.Entry", ...]:
         assert self.subscription
         with (
             suppress(TimeoutError),
@@ -196,7 +196,7 @@ class KeyValueWatchSubscriber(
                 )
             ) is not None:
                 return (msg,)
-        return None
+        return ()
 
     @override
     def _make_response_publisher(

@@ -352,18 +352,18 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
         )
 
     @abstractmethod
-    async def get_msg(self, consumer: "AIOKafkaConsumer") -> MsgType | None:
+    async def get_msg(self, consumer: "AIOKafkaConsumer") -> MsgType:
         raise NotImplementedError
 
     async def _fetch_for_consume(
         self,
         consumer: Optional["AIOKafkaConsumer"] = None,
-    ) -> tuple[MsgType] | None:
+    ) -> tuple[MsgType, ...]:
         target_consumer = consumer or self.consumer
         assert target_consumer, "You should setup subscriber at first."
         try:
             with self.consume_manager.shutdown_cancel_scope():
-                if (msg := await self.get_msg(target_consumer)) is not None:
+                if msg := await self.get_msg(target_consumer):
                     return (msg,)
         except UnsupportedCodecError as e:
             self._log(
@@ -379,7 +379,7 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
             raise ConsumeRetryAfterException(5) from e
         except ConsumerStoppedError as e:
             raise ConsumeStopException from e
-        return None
+        return ()
 
     @property
     def topic_names(self) -> list[str]:
@@ -489,7 +489,7 @@ class BatchSubscriber(LogicSubscriber[tuple["ConsumerRecord", ...]]):
     async def get_msg(
         self,
         consumer: "AIOKafkaConsumer",
-    ) -> tuple["ConsumerRecord", ...] | None:
+    ) -> tuple["ConsumerRecord", ...]:
         if self.batch_timeout_ms == 0:  # getmany(timeout_ms=0) doesn't yield
             await anyio.lowlevel.checkpoint()
         messages = await consumer.getmany(
@@ -497,7 +497,7 @@ class BatchSubscriber(LogicSubscriber[tuple["ConsumerRecord", ...]]):
             max_records=self.max_records,
         )
         if not messages:  # pragma: no cover
-            return None
+            return ()
         return tuple(chain(*messages.values()))
 
     def get_log_context(

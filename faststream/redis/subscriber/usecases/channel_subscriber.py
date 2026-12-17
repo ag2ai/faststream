@@ -186,6 +186,6 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
 
         return None
 
-    async def _get_msgs(self) -> tuple[PubSubMessage] | None:
+    async def _get_msgs(self) -> tuple[PubSubMessage, ...]:
         msg = await self._get_message()
-        return (msg,) if msg is not None else None
+        return (msg,) if msg is not None else ()
