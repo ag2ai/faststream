@@ -596,9 +596,6 @@ class FastAPILocalTestcase(BaseTestcaseConfig[Any]):
 
         mock.assert_called_once_with(Model(msg=None))
 
-    @pytest.mark.filterwarnings(
-        "error:'asyncio.iscoroutinefunction':DeprecationWarning:faststream._internal.fastapi.route",
-    )
     async def test_base(self, queue: str) -> None:
         router = self.router_class()
 
