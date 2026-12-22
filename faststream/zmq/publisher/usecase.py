@@ -4,12 +4,12 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from faststream._internal.endpoint.publisher import PublisherUsecase
-from faststream._internal.endpoint.utils import ParserComposition
 from faststream.exceptions import FeatureNotSupportedException, SetupError
 from faststream.response import PublishCommand
 from faststream.response.publish_type import PublishType
 from faststream.zmq.config import Destination, ZMQPattern, message_topic
-from faststream.zmq.parser import ZMQParser, validate_metadata
+from faststream.zmq.parser import validate_metadata
+from faststream.zmq.publisher.producer import configure_response
 from faststream.zmq.response import ZMQPublishCommand
 
 if TYPE_CHECKING:
@@ -146,9 +146,6 @@ class ZMQPublisher(PublisherUsecase):
         producer = config.producer
         if config.broker_parser or config.broker_decoder or cmd.codec:
             producer = copy(producer)
-            producer._parser = ZMQParser.response_parser(config.broker_parser)
-            producer._decoder = ParserComposition(
-                config.broker_decoder, (config.broker_codec or producer.codec).decode
-            )
+            configure_response(producer, config)
         response: ZMQMessage = await self._basic_request(cmd, producer=producer)
         return response

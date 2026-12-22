@@ -169,6 +169,32 @@ async def test_independent_frames(with_real: bool) -> None:
         assert results[:2] == ["hello", "hello"]
 
 
+async def test_composed_request_parser(with_real: bool) -> None:
+    parsed: list[bytes] = []
+
+    async def parser(
+        raw: ZMQRawMessage, original: Callable[[ZMQRawMessage], Awaitable[ZMQMessage]]
+    ) -> ZMQMessage:
+        message = await original(raw)
+        parsed.append(message.body)
+        message.correlation_id = "custom"
+        message.reply_to = ""
+        return message
+
+    broker = ZMQBroker(parser=parser)
+    address = "inproc://composed-parser"
+
+    @broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
+    async def echo(body: str) -> str:
+        return body.upper()
+
+    async with TestZMQBroker(broker, with_real=with_real):
+        response = await broker.request("hello", address, timeout=1)
+        assert await response.decode() == "HELLO"
+        assert response.correlation_id == ""
+        assert parsed == [b"hello", b"HELLO"]
+
+
 async def test_custom_response_metadata(with_real: bool) -> None:
     async def parser(raw: ZMQRawMessage) -> ZMQMessage:
         return ZMQMessage(raw_message=raw, body=raw.frames[-1])

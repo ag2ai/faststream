@@ -4,13 +4,12 @@ from typing import TYPE_CHECKING, Any
 from typing_extensions import override
 
 from faststream._internal._compat import json_loads
-from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.parser import DefaultCodec
 from faststream.exceptions import FeatureNotSupportedException
 from faststream.zmq.message import ZMQMessage, ZMQRawMessage
 
 if TYPE_CHECKING:
-    from faststream._internal.types import CustomCallable, Parser
+    from faststream._internal.types import Parser, StreamMsgType
     from faststream.message import StreamMessage
 
 
@@ -31,23 +30,21 @@ def encode_frames(
     return [topic.encode(), body] if has_topic_frame else [body]
 
 
+def with_zmq_metadata(
+    parser: "Parser[ZMQRawMessage, StreamMsgType]",
+) -> "Parser[ZMQRawMessage, StreamMsgType]":
+    async def parse(raw: ZMQRawMessage) -> "StreamMsgType":
+        message = await parser(raw)
+        if raw.reply is not None:
+            message.reply_to = raw.topic
+        message.correlation_id = ""
+        return message
+
+    return parse
+
+
 class ZMQParser:
     __slots__ = ()
-
-    @staticmethod
-    def response_parser(
-        custom: "CustomCallable | None",
-    ) -> "Parser[ZMQRawMessage, ZMQMessage]":
-        if custom is None:
-            return ZMQParser.parse_message
-        parser = ParserComposition(custom, ZMQParser.parse_message)
-
-        async def parse(raw: ZMQRawMessage) -> ZMQMessage:
-            message = await parser(raw)
-            message.correlation_id = ""
-            return message
-
-        return parse
 
     @staticmethod
     async def parse_message(raw: ZMQRawMessage) -> ZMQMessage:
@@ -55,7 +52,11 @@ class ZMQParser:
         if len(raw.frames) != expected:
             msg = "Invalid ZeroMQ multipart frame count"
             raise ValueError(msg)
-        message = ZMQMessage(raw_message=raw, body=raw.frames[-1])
+        message = ZMQMessage(
+            raw_message=raw,
+            body=raw.frames[-1],
+            reply_to=raw.topic if raw.reply is not None else "",
+        )
         message.correlation_id = ""
         return message
 

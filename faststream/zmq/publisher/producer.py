@@ -16,12 +16,31 @@ from faststream.zmq.config import (
     message_topic,
 )
 from faststream.zmq.message import ZMQRawMessage
-from faststream.zmq.parser import ZMQCodec, ZMQParser, encode_frames, validate_metadata
+from faststream.zmq.parser import (
+    ZMQCodec,
+    ZMQParser,
+    encode_frames,
+    validate_metadata,
+    with_zmq_metadata,
+)
 from faststream.zmq.response import ZMQPublishCommand
 from faststream.zmq.runtime import wait_for_socket
 
 if TYPE_CHECKING:
+    from faststream._internal.types import AsyncCallable
     from faststream.zmq.broker.config import ZMQBrokerConfig
+
+
+def configure_response(
+    producer: ProducerProto[ZMQPublishCommand], config: "ZMQBrokerConfig"
+) -> None:
+    parser = ParserComposition(config.broker_parser, ZMQParser.parse_message)
+    producer._parser = (
+        with_zmq_metadata(parser) if parser.custom_func is not None else parser
+    )
+    producer._decoder = ParserComposition(
+        config.broker_decoder, (config.broker_codec or producer.codec).decode
+    )
 
 
 class ZMQProducer(ProducerProto[ZMQPublishCommand]):
@@ -31,12 +50,13 @@ class ZMQProducer(ProducerProto[ZMQPublishCommand]):
         "codec",
         "config",
     )
+    _parser: "AsyncCallable"
+    _decoder: "AsyncCallable"
 
     def __init__(self, config: "ZMQBrokerConfig") -> None:
         self.config = config
         self.codec = config.broker_codec or ZMQCodec()
-        self._parser = ZMQParser.response_parser(config.broker_parser)
-        self._decoder = ParserComposition(config.broker_decoder, self.codec.decode)
+        configure_response(self, config)
 
     def _route(self, cmd: ZMQPublishCommand) -> TransportConfig:
         if cmd.publish_type == PublishType.REQUEST:

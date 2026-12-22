@@ -9,11 +9,11 @@ import zmq.asyncio
 from typing_extensions import override
 
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
-from faststream._internal.endpoint.utils import process_msg
+from faststream._internal.endpoint.utils import ParserComposition, process_msg
 from faststream.exceptions import StopConsume
 from faststream.zmq.config import Destination, ZMQPattern, message_topic
 from faststream.zmq.message import ZMQMessage, ZMQRawMessage, ZMQReply
-from faststream.zmq.parser import ZMQParser
+from faststream.zmq.parser import ZMQParser, with_zmq_metadata
 from faststream.zmq.publisher.fake import ZMQReplyPublisher
 from faststream.zmq.subscriber.queue import ManualQueue
 
@@ -87,21 +87,13 @@ class ZMQSubscriber(SubscriberUsecase[ZMQRawMessage]):
     ]:
         parser, decoder = super()._get_parser_and_decoder(item_parser, item_decoder)
 
-        key = id(
-            item_parser or self._call_options.parser or self._outer_config.broker_parser
-        )
-        if key in self._parsers:
-            return self._parsers[key], decoder
+        if not isinstance(parser, ParserComposition):
+            return parser, decoder
 
-        async def parse_message(raw: ZMQRawMessage) -> "StreamMessage[Any]":
-            message = await parser(raw)
-            if raw.reply is not None:
-                message.reply_to = raw.topic
-            message.correlation_id = ""
-            return message
-
-        self._parsers[key] = parse_message
-        return parse_message, decoder
+        key = id(parser.custom_func)
+        if key not in self._parsers:
+            self._parsers[key] = with_zmq_metadata(parser)
+        return self._parsers[key], decoder
 
     @override
     def _make_response_publisher(
