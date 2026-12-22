@@ -31,7 +31,9 @@ class ZMQSubscriberSpecification(
                 address=self.topic,
                 server_urls=[route.endpoint],
                 bindings=None,
-                description=describe_route(self.description, route, publisher=False),
+                description=describe_route(
+                    self.description, route, topic=self.topic, publisher=False
+                ),
                 operation=Operation(
                     bindings=None,
                     message=Message(

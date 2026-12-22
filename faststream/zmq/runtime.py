@@ -30,6 +30,12 @@ _SOCKET_TYPES = {
 }
 
 
+def validate_pattern(pattern: ZMQPattern, options: Mapping[int, int | bytes]) -> None:
+    if pattern == ZMQPattern.PUB_SUB and options.get(zmq.CONFLATE):
+        msg = "ZMQ_CONFLATE cannot preserve multipart PUB/SUB messages"
+        raise SetupError(msg)
+
+
 async def wait_for_socket(socket: zmq.asyncio.Socket, operation: Awaitable[_T]) -> _T:
     pending = asyncio.ensure_future(operation)
     try:
@@ -57,8 +63,10 @@ class ZMQConnection:
         "_options",
         "_pending_frames",
         "_pending_inproc",
+        "_pending_requests",
         "_receive_tasks",
         "_recovering",
+        "_request_trackers",
         "_sockets",
         "_subscribers",
         "_subscriptions",
@@ -79,6 +87,7 @@ class ZMQConnection:
         socket_options: Mapping[int, int | bytes] | None = None,
         send_timeout: float = 5.0,
         max_requests: int = 100,
+        pending_requests: list[tuple[str, zmq.MessageTracker]] | None = None,
     ) -> None:
         if send_timeout < 0 or not math.isfinite(send_timeout):
             msg = "ZeroMQ send_timeout must be finite and nonnegative"
@@ -88,7 +97,7 @@ class ZMQConnection:
             zmq.SNDHWM: 1000,
             zmq.RCVHWM: 1000,
             zmq.SNDTIMEO: int(send_timeout * 1000),
-            zmq.LINGER: 0,
+            zmq.LINGER: 500,
             **(socket_options or {}),
         }
         if any(
@@ -117,6 +126,10 @@ class ZMQConnection:
             max_requests, max(1, self.context.get(zmq.MAX_SOCKETS) // 4)
         )
         self._inproc_requests: dict[str, list[zmq.asyncio.Socket]] = {}
+        self._pending_requests = pending_requests if pending_requests is not None else []
+        self._request_trackers: dict[
+            zmq.asyncio.Socket, tuple[str, zmq.MessageTracker]
+        ] = {}
         self._pending_inproc: set[zmq.asyncio.Socket] = set()
         self._loop = asyncio.get_running_loop()
         self._thread = threading.get_ident()
@@ -127,6 +140,22 @@ class ZMQConnection:
         except BaseException:
             self.close()
             raise
+
+    @contextmanager
+    def _registering_routes(
+        self, *, temporary: bool = False
+    ) -> Generator[None, None, None]:
+        self._check_open()
+        routes = self.routes.copy()
+        addresses = {key: value.copy() for key, value in self._addresses.items()}
+        restore = True
+        try:
+            yield
+            restore = temporary
+        finally:
+            if restore:
+                self.routes = routes
+                self._addresses = addresses
 
     def add_route(self, topic: str, route: TransportConfig) -> None:
         self._check_open()
@@ -208,9 +237,7 @@ class ZMQConnection:
     def _check_pattern(self, endpoint: str, pattern: ZMQPattern) -> None:
         if pattern == ZMQPattern.REQ_REP:
             return
-        if pattern == ZMQPattern.PUB_SUB and self._options.get(zmq.CONFLATE):
-            msg = "ZMQ_CONFLATE cannot preserve multipart PUB/SUB messages"
-            raise SetupError(msg)
+        validate_pattern(pattern, self._options)
         self._discard_completed_requests(endpoint)
         if endpoint in self._inproc_requests or endpoint in self._transient.values():
             msg = f"Cannot change the pattern at {endpoint!r} while a request is pending"
@@ -225,8 +252,20 @@ class ZMQConnection:
             if not sockets:
                 del self._inproc_requests[endpoint]
 
-    def _check_inproc_capacity(self) -> None:
-        available = self._inproc_limit - len(self._pending_inproc)
+    async def _check_inproc_capacity(self, endpoint: str) -> None:
+        while self._pending_requests:
+            self._pending_requests[:] = [
+                (address, tracker)
+                for address, tracker in self._pending_requests
+                if not tracker.done
+            ]
+            if not any(address == endpoint for address, _ in self._pending_requests):
+                break
+            await asyncio.sleep(0.01)
+            self._check_open()
+        available = (
+            self._inproc_limit - len(self._pending_inproc) - len(self._pending_requests)
+        )
         if sum(map(len, self._inproc_requests.values())) < available:
             return
         for address in tuple(self._inproc_requests):
@@ -263,15 +302,27 @@ class ZMQConnection:
         socket = self._take_pending_request(endpoint)
         if socket is None:
             if external:
-                self._check_inproc_capacity()
+                await self._check_inproc_capacity(endpoint)
             socket = self.request_socket(route, retry=external)
         if external:
             self._pending_inproc.add(socket)
         try:
-            await wait_for_socket(socket, socket.send_multipart(frames))
+            if (
+                external
+                and not self.owns_context
+                and socket not in self._request_trackers
+            ):
+                frame = zmq.Frame(frames[0], copy=False, track=True)
+                self._request_trackers[socket] = endpoint, frame.tracker
+                await wait_for_socket(socket, socket.send_multipart([frame], copy=False))
+                del frame
+            else:
+                await wait_for_socket(socket, socket.send_multipart(frames))
             if external and int(socket.getsockopt(zmq.EVENTS)) & zmq.POLLOUT:
                 self._pending_inproc.discard(socket)
+                self._request_trackers.pop(socket, None)
             yield socket
+            self._request_trackers.pop(socket, None)
         except BaseException:
             if socket in self._pending_inproc and not socket.closed:
                 self._inproc_requests.setdefault(endpoint, []).append(socket)
@@ -346,6 +397,8 @@ class ZMQConnection:
     def _close_socket(
         self, socket: zmq.asyncio.Socket, *, linger: int | None = None
     ) -> None:
+        if (tracked := self._request_trackers.pop(socket, None)) and not tracked[1].done:
+            self._pending_requests.append(tracked)
         if socket in self._bound:
             self._bound.remove(socket)
             if not socket.closed:

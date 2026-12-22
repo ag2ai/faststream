@@ -94,6 +94,16 @@ async def test_real_test_broker_uses_native_peer() -> None:
         context.term()
 
 
+async def test_short_lived_tcp_client_flushes_large_message() -> None:
+    payload = b"x" * (8 * 1024 * 1024)
+    with zmq.asyncio.Context() as context, context.socket(zmq.PULL) as receiver:
+        receiver.bind("tcp://127.0.0.1:*")
+        endpoint = receiver.getsockopt_string(zmq.LAST_ENDPOINT)
+        async with ZMQBroker() as client:
+            await client.publish(payload, endpoint)
+        assert await asyncio.wait_for(receiver.recv(), 2) == payload
+
+
 async def test_owned_context_termination() -> None:
     broker = ZMQBroker(socket_options={zmq.LINGER: 300})
     owner = threading.get_ident()

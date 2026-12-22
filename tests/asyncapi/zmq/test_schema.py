@@ -45,6 +45,8 @@ def test_transport_schema(version: str, pattern: ZMQPattern) -> None:
         assert "bindings" not in channel
         assert f"endpoint: {endpoint}" in channel["description"]
         assert f"pattern: {pattern}" in channel["description"]
+        frames = "[topic, body]" if pattern == ZMQPattern.PUB_SUB else "[body]"
+        assert f"frames: {frames}" in channel["description"]
         server_refs = channel["servers"]
         assert len(server_refs) == 1
         name = (
@@ -163,3 +165,20 @@ def test_opaque_inproc_endpoint() -> None:
     assert schema["servers"]["development"]["x-zmq-endpoint"] == address
     channel = next(iter(schema["channels"].values()))
     assert channel["servers"] == [{"$ref": "#/servers/development"}]
+
+
+@pytest.mark.parametrize(
+    "version", (pytest.param("2.6.0", id="v2"), pytest.param("3.0.0", id="v3"))
+)
+def test_titled_pub_sub_channels(version: str) -> None:
+    broker = ZMQBroker()
+    router = broker.router("inproc://events", pattern=ZMQPattern.PUB_SUB, prefix="store.")
+    router.publisher("orders.created", title="Created")
+
+    @router.subscriber("orders.", title="AllOrders")
+    async def handle(body: str) -> None: ...
+
+    app = FastStream(broker, specification=AsyncAPI(schema_version=version))
+    channels = app.schema.to_specification().to_jsonable()["channels"]
+    assert "topic: 'store.orders.created'" in channels["Created"]["description"]
+    assert "topic prefix: 'store.orders.'" in channels["AllOrders"]["description"]

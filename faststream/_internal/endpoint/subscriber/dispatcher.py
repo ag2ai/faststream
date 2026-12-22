@@ -102,6 +102,8 @@ class ConcurrentDispatcher(ConsumeDispatcherProto[MsgType]):
         async with self.limiter:
             try:
                 await self.consume_func(msg)
+            except anyio.get_cancelled_exc_class():
+                return
             finally:
                 self.pending.release()
 

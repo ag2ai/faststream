@@ -185,7 +185,7 @@ class BoundRegistrator(_Registrator):
         config.set_bind_default(endpoint, "publisher", self._publisher_bind)
         config.configure_endpoint(
             EndpointOptions(address=self.endpoint, pattern=self.pattern),
-            role="publisher",
+            role="router",
         )
         for router in self.routers:
             if isinstance(router, BoundRegistrator):

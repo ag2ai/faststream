@@ -76,7 +76,8 @@ ROUTER/DEALER, XPUB/XSUB, PAIR, STREAM or other pyzmq socket types.
 Define a router with an alias at module level and supply its address when
 creating the broker. The broker resolves aliases before opening sockets.
 Unknown aliases, conflicting patterns and conflicting bind settings for the
-same socket role raise `SetupError`. A router prefix applies only to PUB/SUB
+same socket role raise `SetupError`. A publisher and a subscriber on the same
+broker cannot both bind to the same endpoint. A router prefix applies only to PUB/SUB
 topics. It leaves aliases and addresses unchanged.
 
 PUSH/PULL distributes a message to one receiver. Different logical topics need
@@ -122,6 +123,14 @@ startup handshake must provide one; a fixed sleep is not a delivery guarantee.
 Start a receiver bound to port 5555 before running `publish()`. A client without
 subscribers opens only outbound sockets. Publisher objects support
 `publisher.publish(message)` and `publisher.request(...)`.
+
+A successful `publish()` means that ZeroMQ accepted the message into its queue.
+On normal shutdown, the default [`zmq.LINGER`](https://libzmq.readthedocs.io/en/latest/zmq_setsockopt.html#zmq-linger-set-linger-period-for-socket-shutdown)
+gives ZeroMQ up to 500 ms to send queued messages. Messages still queued after
+that interval can be lost. This setting does not guarantee delivery.
+Set `socket_options={zmq.LINGER: 0}` to discard queued messages immediately.
+With an external context, pending sends can continue after the broker stops.
+
 | Client call | Socket |
 | --- | --- |
 | `await client.publish(message, endpoint)` | PUSH |
@@ -192,7 +201,9 @@ reconnect automatically to a replacement socket at that address.
 
 A broker closes its sockets. It terminates only the context it created.
 The owner of an external context must terminate it after stopping every participant.
-By default, `TestZMQBroker` routes messages in memory. Brokers without a
+By default, `TestZMQBroker` routes messages in memory. It rejects conflicting
+bind roles on the same broker and `CONFLATE` on multipart PUB/SUB routes.
+Use real sockets to detect ports occupied by other processes. Brokers without a
 context share one simulated inproc network. Brokers with an explicit
 `zmq_context` exchange inproc messages only within that context. You can use
 `get_one()` and `async for` on subscribers without handlers. Use
@@ -220,7 +231,9 @@ unbound inproc address can retain pending connections in the shared context.
 A broker limits these connections to the smaller of `max_requests` and one
 quarter of the context's socket limit (at least one). New destinations raise
 `IncorrectState` when no slot is available. You can retry a pending address.
-Binding its peer makes the slot available again.
+When you restart the same broker with an external context, undelivered
+requests still count toward this limit. Retries to the same address wait within
+the request timeout until ZeroMQ releases its queued frames. Start the REP peer and read pending requests to free slots.
 While a request is active on any transport or waiting for an inproc peer,
 the same broker cannot reuse its address for PUSH/PULL or PUB/SUB.
 A timed-out request may still reach the REP server.
@@ -275,7 +288,9 @@ metadata into frames. Trace context is not propagated between peers. Metrics des
 They do not confirm peer processing. Labels use configured logical topics.
 
 AsyncAPI supports versions 2.6 and 3.0. Channels retain logical names and describe
-the physical endpoint, pattern, socket role and wire format. There is no invented
+the physical endpoint, pattern, socket role and frames. PUSH/PULL and REQ/REP
+use `[body]`. PUB/SUB uses `[topic, body]`. Channel descriptions include the
+published topic or subscription prefix even with an explicit `title`. There is no invented
 standard ZeroMQ binding. A browser cannot open a native ZeroMQ socket.
 FastStream disables **Try it out** for ZeroMQ because a channel name alone
 does not identify the socket pattern and topic. Use `TestZMQBroker` for

@@ -97,14 +97,29 @@ async def test_manual_subscriptions_keep_their_own_prefix() -> None:
         assert await apple.get_one(timeout=0.01) is None
 
 
-async def test_cancelled_handler_keeps_receiving() -> None:
+@pytest.mark.parametrize(
+    "pattern",
+    (
+        pytest.param(ZMQPattern.PUSH_PULL, id="pull"),
+        pytest.param(ZMQPattern.PUB_SUB, id="sub"),
+    ),
+)
+@pytest.mark.parametrize(
+    "max_workers", (pytest.param(1, id="direct"), pytest.param(2, id="concurrent"))
+)
+async def test_cancelled_handler_keeps_receiving(
+    queue: str, pattern: ZMQPattern, max_workers: int
+) -> None:
     broker = ZMQBroker()
-    address = "inproc://cancelled-handler"
+    router = broker.router(f"inproc://{queue}", pattern=pattern)
+    publisher = router.publisher()
+    cancelled = asyncio.Event()
     done = asyncio.Event()
 
-    @broker.subscriber(address)
+    @router.subscriber(max_workers=max_workers)
     async def handle(body: str) -> None:
         if body == "cancel":
+            cancelled.set()
             future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
             future.cancel()
             await future
@@ -112,8 +127,12 @@ async def test_cancelled_handler_keeps_receiving() -> None:
 
     async with broker:
         await broker.start()
-        await broker.publish("cancel", address)
-        await broker.publish("next", address)
+        if pattern == ZMQPattern.PUB_SUB:
+            await publish_until(lambda: publisher.publish("cancel"), cancelled)
+        else:
+            await publisher.publish("cancel")
+            await asyncio.wait_for(cancelled.wait(), 1)
+        await publisher.publish("next")
         await asyncio.wait_for(done.wait(), 1)
 
 

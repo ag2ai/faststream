@@ -87,6 +87,7 @@ class ZMQBroker(
         resolved = resolve_aliases(endpoint_aliases or {})
         config = ZMQBrokerConfig(
             routes=resolved,
+            socket_options=socket_options or {},
             max_requests=max_requests,
             broker_middlewares=middlewares,
             broker_parser=parser,
@@ -106,7 +107,7 @@ class ZMQBroker(
         )
         config.producer = ZMQProducer(config)
         self._zmq_context = zmq_context
-        self._socket_options = socket_options
+        self._pending_requests: list[tuple[str, zmq.MessageTracker]] = []
         self._send_timeout = send_timeout
         super().__init__(
             config=config,
@@ -204,7 +205,8 @@ class ZMQBroker(
         connection = ZMQConnection(
             self.config.routes,
             context=self._zmq_context,
-            socket_options=self._socket_options,
+            pending_requests=self._pending_requests,
+            socket_options=self.config.socket_options,
             send_timeout=self._send_timeout,
             max_requests=self.config.max_requests,
         )

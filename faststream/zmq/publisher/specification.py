@@ -32,7 +32,7 @@ class ZMQPublisherSpecification(
                 server_urls=[route.endpoint],
                 bindings=None,
                 description=describe_route(
-                    self.config.description_, route, publisher=True
+                    self.config.description_, route, topic=self.topic, publisher=True
                 ),
                 operation=Operation(
                     bindings=None,

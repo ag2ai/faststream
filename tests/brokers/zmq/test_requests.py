@@ -1254,6 +1254,41 @@ async def test_distinct_unbound_inproc(max_requests: int) -> None:
 
 
 @pytest.mark.connected()
+async def test_missing_peer_across_restarts(queue: str) -> None:
+    address = f"inproc://{queue}"
+
+    async def request_missing(client: ZMQBroker) -> None:
+        with pytest.raises(asyncio.TimeoutError):
+            await client.request("missing", address, timeout=0.01)
+
+    with zmq.asyncio.Context() as context:
+        context.set(zmq.MAX_SOCKETS, 8)
+        with context.socket(zmq.REP) as peer:
+            client = ZMQBroker(zmq_context=context, max_requests=1)
+            try:
+                for _ in range(12):
+                    async with client:
+                        await request_missing(client)
+                with context.socket(zmq.PULL) as unrelated:
+                    unrelated.bind(f"inproc://other-{queue}")
+            finally:
+                peer.bind(address)
+
+            async def echo() -> None:
+                while True:
+                    body = await asyncio.wait_for(peer.recv(), 1)
+                    await peer.send(body)
+                    if body == b"next":
+                        return
+
+            async with client:
+                _, response = await asyncio.gather(
+                    echo(), client.request("next", address, timeout=1)
+                )
+                assert await response.decode() == "next"
+
+
+@pytest.mark.connected()
 async def test_local_requests_do_not_limit_external() -> None:
     local = "inproc://local"
     external = "inproc://external"

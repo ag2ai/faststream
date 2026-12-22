@@ -49,7 +49,7 @@ class ManualReceiver(ManualQueue):
         self.broker = broker
         self.route = broker.config.route(sub.destination)
         self.reading = False
-        limit = (broker._socket_options or {}).get(zmq.RCVHWM, 1000)
+        limit = broker.config.socket_options.get(zmq.RCVHWM, 1000)
         super().__init__(int(limit) if self.route.pattern == ZMQPattern.PUB_SUB else 0)
 
     @contextmanager
@@ -123,6 +123,9 @@ class TestZMQBroker(TestBroker[ZMQBroker, EnterType], broker=ZMQBroker):
                     )
                 broker._prepare_routes()
                 if not self.with_real:
+                    config = broker.config.broker_config
+                    stack.callback(setattr, config, "in_memory", config.in_memory)
+                    config.in_memory = True
                     for sub in cast("list[ZMQSubscriber]", broker.subscribers):
                         stack.callback(setattr, sub, "running", sub.running)
                         if not sub.calls:

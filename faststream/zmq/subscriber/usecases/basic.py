@@ -107,6 +107,10 @@ class ZMQSubscriber(SubscriberUsecase[ZMQRawMessage]):
                 self._open_receiver()
             return
         self.prepare()
+        if self._outer_config.in_memory:
+            self._build_fastdepends_model()
+            self._post_start()
+            return
         try:
             await super().start()
             self._open_receiver()

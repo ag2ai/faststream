@@ -188,10 +188,11 @@ async def test_temporary_pulls(bind: bool) -> None:
             await broker.publish("test", address)
     for broker, address in zip(brokers, addresses, strict=True):
         assert not broker.subscribers
-        broker.subscriber(address, bind=bind)
+        assert broker.config.route(address).subscriber_bind
+        broker.subscriber(address, bind=False)
         async with broker:
             connection = await broker.connect()
-            assert connection.route(address).subscriber_bind == bind
+            assert not connection.route(address).subscriber_bind
 
 
 @pytest.mark.connected()
@@ -228,3 +229,33 @@ async def test_transient_publisher_restart() -> None:
         await broker.start()
         connection = await broker.connect()
         assert not connection.route("jobs").publisher_bind
+
+
+@pytest.mark.parametrize(
+    "with_real",
+    (
+        pytest.param(False, id="memory"),
+        pytest.param(True, id="real", marks=pytest.mark.connected),
+    ),
+)
+class TestSocketConfiguration:
+    async def test_multipart_conflation(self, queue: str, with_real: bool) -> None:
+        broker = ZMQBroker(socket_options={zmq.CONFLATE: 1})
+        router = broker.router(f"inproc://{queue}", pattern=ZMQPattern.PUB_SUB)
+        publisher = router.publisher("orders")
+
+        with pytest.raises(SetupError, match="CONFLATE"):
+            async with TestZMQBroker(broker, with_real=with_real):
+                await publisher.publish("created")
+
+    async def test_both_sides_bind(self, queue: str, with_real: bool) -> None:
+        address = f"inproc://{queue}"
+        broker = ZMQBroker(endpoint_aliases={"jobs": address})
+
+        @broker.subscriber("jobs")
+        async def handle(body: str) -> None: ...
+
+        publisher = broker.publisher(address, bind=True)
+        with pytest.raises(SetupError, match="bind"):
+            async with TestZMQBroker(broker, with_real=with_real):
+                await publisher.publish("job")
