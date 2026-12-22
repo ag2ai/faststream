@@ -152,10 +152,16 @@ def test_no_interactive_actions() -> None:
 async def test_dependency_iterator_on_fallback() -> None:
     seen: list[str] = []
 
+    def check_router() -> None:
+        seen.append("router")
+
     def authorize() -> None:
         seen.append("authorized")
 
-    router = ZMQRouter()
+    def check_handler() -> None:
+        seen.append("handler")
+
+    router = ZMQRouter(dependencies=[Depends(check_router, use_cache=False)])
     address = "inproc://fallback"
     subscriber = router.subscriber(address, dependencies=iter([Depends(authorize)]))
 
@@ -163,7 +169,7 @@ async def test_dependency_iterator_on_fallback() -> None:
     async def skipped(body: str) -> None:
         pytest.fail(body)
 
-    @subscriber
+    @subscriber(dependencies=[Depends(check_handler)])
     async def fallback(body: str) -> None:
         seen.append(body)
 
@@ -171,7 +177,7 @@ async def test_dependency_iterator_on_fallback() -> None:
     app.include_router(router)
     async with TestZMQBroker(router.broker):
         await router.broker.publish("hello", address)
-    assert seen == ["authorized", "hello"]
+    assert seen == ["router", "authorized", "handler", "hello"]
 
 
 @pytest.mark.asyncio()

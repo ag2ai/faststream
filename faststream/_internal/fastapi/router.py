@@ -200,7 +200,6 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
 
     def _subscriber_compatibility_wrapper(
         self,
-        dependencies: Iterable["params.Depends"] = (),
         response_model: Any = Default(None),
         response_model_include: Optional["IncEx"] = None,
         response_model_exclude: Optional["IncEx"] = None,
@@ -220,7 +219,6 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
             """Patch user function to make it FastAPI-compatible."""
             return wrap_callable_to_fastapi_compatible(
                 user_callable=endpoint,
-                dependencies=dependencies,
                 response_model=response_model,
                 response_model_include=response_model_include,
                 response_model_exclude=response_model_exclude,
@@ -262,9 +260,8 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
             **broker_kwargs,
         )
 
-        def make_wrapper(declared: Sequence[Any]) -> Callable[..., Any]:
-            return self._subscriber_compatibility_wrapper(
-                dependencies=declared,
+        sub._call_decorators = (
+            self._subscriber_compatibility_wrapper(
                 response_model=response_model,
                 response_model_include=response_model_include,
                 response_model_exclude=response_model_exclude,
@@ -272,9 +269,10 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
                 response_model_exclude_unset=response_model_exclude_unset,
                 response_model_exclude_defaults=response_model_exclude_defaults,
                 response_model_exclude_none=response_model_exclude_none,
-            )
+            ),
+            *sub._call_decorators,
+        )
 
-        sub._call_decorator_factory = make_wrapper
         return sub
 
     def _wrap_lifespan(
@@ -530,7 +528,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
             if self.broker.config._subscriber_decorator is None:
                 extra = (*self.dependencies, *extra)
             router.config._subscriber_dependencies = cast("Any", extra)
-            router.config._subscriber_decorator = self._subscriber_compatibility_wrapper
+            router.config._subscriber_decorator = self._subscriber_compatibility_wrapper()
             return
 
         msg = (

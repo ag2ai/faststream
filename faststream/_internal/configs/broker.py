@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union
 
@@ -60,7 +60,7 @@ class BrokerConfig:
     )
     default_driver_annotations: UnderlyingDriverAnnotations = field(default_factory=dict)
     broker_dependencies: Sequence["Dependant"] = ()
-    subscriber_decorator: Callable[[Sequence[Any]], "Decorator"] | None = None
+    subscriber_decorator: Optional["Decorator"] = None
     graceful_timeout: float | None = 15.0
     ack_policy: "AckPolicy" = field(default_factory=lambda: EMPTY)
     extra_context: dict[str, Any] = field(default_factory=dict)
@@ -114,7 +114,7 @@ ConfigType = Union["ConfigComposition[Any]", "BrokerConfigType_co", BrokerConfig
 class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-public-methods]
     def __init__(self, config: BrokerConfigType_co) -> None:
         self.configs: tuple[ConfigType[BrokerConfigType_co], ...] = (config,)
-        self._subscriber_decorator: Callable[[Sequence[Any]], Decorator] | None = None
+        self._subscriber_decorator: Decorator | None = None
         self._subscriber_dependencies: Sequence[Dependant] = ()
 
     @property
@@ -173,7 +173,7 @@ class ConfigComposition(Generic[BrokerConfigType_co]):  # ruff: ignore[too-many-
 
     # first valuable option
     @property
-    def subscriber_decorator(self) -> Callable[[Sequence[Any]], "Decorator"] | None:
+    def subscriber_decorator(self) -> Optional["Decorator"]:
         if self._subscriber_decorator is not None:
             return self._subscriber_decorator
         return self.configs[0].subscriber_decorator
