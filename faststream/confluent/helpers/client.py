@@ -120,14 +120,21 @@ class AsyncConfluentProducer:
         loop = asyncio.get_running_loop()
         result_future: asyncio.Future[Message | None] = loop.create_future()
 
-        def ack_callback(err: Any, msg: Message | None) -> None:
-            if err or (msg is not None and (err := msg.error())):
-                loop.call_soon_threadsafe(
-                    result_future.set_exception,
-                    KafkaException(err),
-                )
+        def complete_delivery(error: KafkaException | None, msg: Message | None) -> None:
+            # Cancellation can race with scheduling this callback (see issue #3259).
+            if result_future.done():
+                return
+            if error is not None:
+                result_future.set_exception(error)
             else:
-                loop.call_soon_threadsafe(result_future.set_result, msg)
+                result_future.set_result(msg)
+
+        def ack_callback(err: KafkaError | None, msg: Message | None) -> None:
+            if err or (msg is not None and (err := msg.error())):
+                # Keep failed message payloads out of the event loop's queue.
+                loop.call_soon_threadsafe(complete_delivery, KafkaException(err), None)
+            else:
+                loop.call_soon_threadsafe(complete_delivery, None, msg)
 
         kwargs["on_delivery"] = ack_callback
 
@@ -292,6 +299,9 @@ class AsyncConfluentConsumer:
             "fetch.error.backoff.ms": retry_backoff_ms,
             "auto.offset.reset": auto_offset_reset,
             "enable.auto.commit": enable_auto_commit,
+            # FastStream enables auto commit only for ACK_FIRST. Other ack
+            # policies must store offsets on ack, not when records are polled.
+            "enable.auto.offset.store": enable_auto_commit,
             "auto.commit.interval.ms": auto_commit_interval_ms,
             "check.crcs": check_crcs,
             "metadata.max.age.ms": metadata_max_age_ms,
@@ -303,6 +313,20 @@ class AsyncConfluentConsumer:
             "connections.max.idle.ms": connections_max_idle_ms,
             "isolation.level": isolation_level,
         } | config.consumer_config
+
+        if config_from_params.get("group.protocol") == "consumer":
+            # KIP-848 moves assignment and timers to the broker; librdkafka rejects
+            # these classic options even when they come from the config passthrough.
+            for classic_only in (
+                "partition.assignment.strategy",
+                "session.timeout.ms",
+                "heartbeat.interval.ms",
+            ):
+                config_from_params.pop(classic_only, None)
+
+        if not enable_auto_commit and config_from_params["enable.auto.offset.store"]:
+            msg = "Manual acknowledgement requires `enable.auto.offset.store=False`."
+            raise SetupError(msg)
 
         self.config = config_from_params
         self.consumer = Consumer(self.config, logger=_LazyLoggerProxy(logger))
@@ -440,6 +464,19 @@ class AsyncConfluentConsumer:
             self._thread_pool,
             self.consumer.seek,
             topic_partition.to_confluent(),
+        )
+
+    async def store_offsets(self, *topic_partitions: TopicPartition) -> None:
+        """Stores the offsets to commit for the specified topic partitions."""
+        if not topic_partitions:
+            return
+
+        await run_in_executor(
+            self._thread_pool,
+            self.consumer.store_offsets,
+            offsets=[
+                topic_partition.to_confluent() for topic_partition in topic_partitions
+            ],
         )
 
 

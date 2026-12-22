@@ -39,7 +39,12 @@ def component_payload(request: pytest.FixtureRequest) -> ComponentGenerator:
         if request.param == "v3_0_0":
             kwargs["message_name"] = "Message"
         module._resolve_msg_payloads(**kwargs)
-        return {"components": {"schemas": schemas}}
+        return {
+            "components": {
+                "schemas": schemas,
+                "messages": {"Message": {"payload": message.payload}},
+            }
+        }
 
     return generate
 
@@ -137,6 +142,40 @@ class TestSchemaReferences:
         assert document["components"]["schemas"]["Payload"]["properties"]["copy"] == {
             "$ref": "#/components/schemas/Payload/properties/actual"
         }
+        assert_local_refs_resolve(document)
+
+    def test_repeated_payload_title_keeps_each_reference(
+        self, component_payload: ComponentGenerator
+    ) -> None:
+        types = ["integer", "string", "boolean"]
+        documents = [component_payload({"title": "Shared", "type": t}) for t in types]
+        refs = [
+            d["components"]["messages"]["Message"]["payload"]["$ref"] for d in documents
+        ]
+        assert [resolve_local_ref(documents[-1], ref)["type"] for ref in refs] == types
+
+    def test_colliding_overloaded_payload_rebases_its_own_root_ref(
+        self, component_payload: ComponentGenerator
+    ) -> None:
+        component_payload({"title": "Shared", "type": "integer"})
+        document = component_payload({
+            "oneOf": {
+                "Shared": {
+                    "title": "Shared",
+                    "properties": {
+                        "actual": {"type": "string"},
+                        "copy": {"$ref": "#/properties/actual"},
+                    },
+                },
+                "Other": {"title": "Other", "type": "null"},
+            }
+        })
+        components = document["components"]
+        assert components["schemas"]["Shared"] == {"title": "Shared", "type": "integer"}
+        reference = components["messages"]["Message"]["payload"]["oneOf"][0]["$ref"]
+        schema = resolve_local_ref(document, reference)
+        assert schema["title"] == "Shared"
+        assert schema["properties"]["copy"] == {"$ref": f"{reference}/properties/actual"}
         assert_local_refs_resolve(document)
 
     def test_schema_dependencies_refs_are_rebased(

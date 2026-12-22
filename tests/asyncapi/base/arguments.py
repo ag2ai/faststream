@@ -226,6 +226,60 @@ class SerializerArgumentsTestcase(SpecificationFactory):
             },
         )
 
+    def test_payload_title_does_not_replace_another_channels_definition(self) -> None:
+        broker = self.broker_class(serializer=MsgSpecSerializer())
+
+        @broker.subscriber("array", title="Array")
+        async def handle_array(value: list[Tree]) -> None: ...
+
+        @broker.subscriber("object", title="Object")
+        async def handle_object(
+            value: Annotated[
+                Tree, msgspec.Meta(title="Tree", extra_json_schema={"minProperties": 1})
+            ],
+        ) -> None: ...
+
+        document = self.get_spec(broker).to_jsonable()
+        payloads = {
+            name.split(":", 1)[0]: resolve_local_ref(document, msg["payload"]["$ref"])
+            for name, msg in document["components"]["messages"].items()
+        }
+        item_ref = payloads["Array"]["items"]["$ref"]
+        item = resolve_local_ref(document, item_ref)
+        assert item == {
+            "title": "Tree",
+            "type": "object",
+            "properties": {
+                "children": {"type": "array", "items": {"$ref": item_ref}, "default": []}
+            },
+            "required": [],
+        }
+        assert payloads["Object"] == IsPartialDict({"title": "Tree", "minProperties": 1})
+
+    def test_distinct_payloads_can_share_a_title(self) -> None:
+        broker = self.broker_class()
+
+        @broker.subscriber("flag", title="Flag")
+        async def handle_flag(
+            value: Annotated[
+                Any, Field(title="Shared", json_schema_extra={"const": True})
+            ],
+        ) -> None: ...
+
+        @broker.subscriber("number", title="Number")
+        async def handle_number(
+            value: Annotated[Any, Field(title="Shared", json_schema_extra={"const": 1})],
+        ) -> None: ...
+
+        document = self.get_spec(broker).to_jsonable()
+        payloads = {
+            name.split(":", 1)[0]: resolve_local_ref(document, msg["payload"]["$ref"])
+            for name, msg in document["components"]["messages"].items()
+        }
+        assert payloads["Flag"]["const"] is True
+        assert type(payloads["Number"]["const"]) is int
+        assert payloads["Number"]["const"] == 1
+
     @pytest.mark.parametrize(
         ("factory", "metadata"),
         (

@@ -1,7 +1,7 @@
-from collections import ChainMap
 from collections.abc import Callable
 from copy import deepcopy
-from typing import Any
+from itertools import starmap
+from typing import Any, cast
 from urllib.parse import quote, unquote
 
 
@@ -101,59 +101,89 @@ def _rewrite_schema_ref(value: str, root_ref: str, names: dict[str, str]) -> str
     return value
 
 
-def move_schema_refs(original: Any, *, root_name: str, components: dict[str, Any]) -> Any:
+def register_message_payload(
+    payload: dict[str, Any],
+    *,
+    namespace: str,
+    default_name: str,
+    components: dict[str, Any],
+) -> dict[str, Any]:
+    one_of = payload.get("oneOf")
+    if isinstance(one_of, dict) and one_of:
+        return {
+            **payload,
+            "oneOf": [
+                _register_payload(
+                    child,
+                    name=name,
+                    namespace=f"{namespace}:{name}",
+                    components=components,
+                )
+                for name, child in one_of.items()
+            ],
+        }
+    return _register_payload(
+        payload,
+        name=payload.get("title", default_name),
+        namespace=namespace,
+        components=components,
+    )
+
+
+def _register_payload(
+    payload: dict[str, Any], *, name: str, namespace: str, components: dict[str, Any]
+) -> dict[str, str]:
+    key = clear_key(name)
+    schema = _move_schema_refs(payload, name, key, namespace, components)
+    definitions = _pop_schema_definitions(schema)
+    if key in components and not _schemas_equal(components[key], schema):
+        prefix = f"{clear_key(namespace)}:{key}"
+        key = prefix
+        index = 1
+        while key in components:
+            index += 1
+            key = f"{prefix}:{index}"
+        schema = _move_schema_refs(payload, name, key, namespace, components)
+        definitions = _pop_schema_definitions(schema)
+
+    components.update(definitions)
+    components[key] = schema
+    return ref("components", "schemas", key)
+
+
+def _schemas_equal(first: Any, second: Any) -> bool:
+    # Python equality treats booleans and numbers as interchangeable.
+    if type(first) is not type(second):
+        return False
+    if isinstance(first, dict):
+        return first.keys() == second.keys() and all(
+            _schemas_equal(value, second[name]) for name, value in first.items()
+        )
+    if isinstance(first, (list, tuple)):
+        return len(first) == len(second) and all(
+            starmap(_schemas_equal, zip(first, second, strict=True))
+        )
+    return bool(first == second)
+
+
+def _move_schema_refs(
+    original: dict[str, Any],
+    name: str,
+    component_key: str,
+    namespace: str,
+    components: dict[str, Any],
+) -> dict[str, Any]:
     """Move local definitions to AsyncAPI components without changing data literals."""
     data = deepcopy(original)
-    known: ChainMap[str, Any] = ChainMap({}, components)
+    if "$id" in data:
+        return data
 
-    def visit(
-        schema: Any,
-        root_ref: str,
-        names: dict[str, str],
-        namespace: str = "",
-        *,
-        register: bool = True,
-    ) -> Any:
+    root_ref = ref("components", "schemas", component_key)["$ref"]
+
+    def visit(schema: Any, names: dict[str, str]) -> Any:
         if not isinstance(schema, dict) or "$id" in schema:
             return schema
         schema = schema.copy()
-        if namespace and register:
-            payload_name = clear_key(schema.get("title", root_name))
-            definitions = {
-                name: child
-                for key in ("$defs", "definitions")
-                for name, child in schema.get(key, {}).items()
-            }
-            local_names = {
-                name: f"{namespace}:{name}" if "$ref" in schema else name
-                for name in definitions
-            }
-            index = 0
-            while definitions:
-                current_names = {**names, **local_names}
-                candidates = {
-                    clear_key(local_names[name]): visit(
-                        child, root_ref, current_names, register=False
-                    )
-                    for name, child in definitions.items()
-                    if clear_key(local_names[name]) == payload_name
-                    or clear_key(local_names[name]) in known
-                }
-                if not any(
-                    name == payload_name or known[name] != child
-                    for name, child in candidates.items()
-                ):
-                    break
-                # Rename the whole bundle so dependent definitions stay together.
-                index += 1
-                prefix = namespace if index == 1 else f"{namespace}:{index}"
-                local_names = {name: f"{prefix}:{name}" for name in definitions}
-            names = {**names, **local_names}
-            for key in ("$defs", "definitions"):
-                if key in schema:
-                    schema[key] = {
-                        local_names[name]: child for name, child in schema[key].items()
-                    }
         for key in ("$ref", "$dynamicRef", "$recursiveRef"):
             if isinstance(value := schema.get(key), str):
                 schema[key] = _rewrite_schema_ref(value, root_ref, names)
@@ -166,48 +196,48 @@ def move_schema_refs(original: Any, *, root_name: str, components: dict[str, Any
             )
         for key, value in schema.items():
             if key in _SCHEMA_MAPS and isinstance(value, dict):
-                schema[key] = {
-                    name: visit(child, root_ref, names, register=register)
-                    for name, child in value.items()
-                }
-            elif key == "oneOf" and isinstance(value, dict):
-                # FastStream's overloaded-handler payloads use a named map.
-                children = {}
-                for name, child in value.items():
-                    child_name = (
-                        child.get("title", name) if isinstance(child, dict) else name
-                    )
-                    if not isinstance(child_name, str):
-                        child_name = name
-                    children[name] = visit(
-                        child,
-                        ref("components", "schemas", clear_key(child_name))["$ref"],
-                        names,
-                        f"{namespace or root_name}:{child_name}",
-                        register=register,
-                    )
-                schema[key] = children
+                schema[key] = {name: visit(child, names) for name, child in value.items()}
             elif (key in _SCHEMA_LISTS or key == "items") and isinstance(value, list):
-                schema[key] = [
-                    visit(child, root_ref, names, register=register) for child in value
-                ]
+                schema[key] = [visit(child, names) for child in value]
             elif key in _SCHEMA_VALUES:
-                schema[key] = visit(value, root_ref, names, register=register)
-        if namespace and register:
-            for key in ("$defs", "definitions"):
-                known.update({
-                    clear_key(name): child for name, child in schema.get(key, {}).items()
-                })
+                schema[key] = visit(value, names)
         return schema
 
-    title = data.get("title", root_name) if isinstance(data, dict) else root_name
-    try:
-        return visit(
-            data, ref("components", "schemas", clear_key(title))["$ref"], {}, root_name
-        )
-    finally:
-        # Avoid retaining the component registry until cyclic garbage collection.
-        known.maps = [{}]
+    definitions = {
+        name: child
+        for definitions_key in ("$defs", "definitions")
+        for name, child in data.get(definitions_key, {}).items()
+    }
+    names = {name: component_key}
+    local_names = {
+        name: f"{namespace}:{name}" if "$ref" in data else name for name in definitions
+    }
+    index = 0
+    while definitions:
+        current_names = {**names, **local_names}
+        candidates = {name: clear_key(local_names[name]) for name in definitions}
+        if not any(
+            candidate == component_key
+            or (
+                candidate in components
+                and not _schemas_equal(
+                    components[candidate], visit(definitions[name], current_names)
+                )
+            )
+            for name, candidate in candidates.items()
+        ):
+            break
+        # Rename the whole bundle so dependent definitions stay together.
+        index += 1
+        prefix = namespace if index == 1 else f"{namespace}:{index}"
+        local_names = {name: f"{prefix}:{name}" for name in definitions}
+
+    for definitions_key in ("$defs", "definitions"):
+        if definitions_key in data:
+            data[definitions_key] = {
+                local_names[name]: child for name, child in data[definitions_key].items()
+            }
+    return cast("dict[str, Any]", visit(data, {**names, **local_names}))
 
 
 def _convert_discriminator(
@@ -231,14 +261,16 @@ def _convert_discriminator(
             schema["required"] = [*required, name]
 
 
-def pop_schema_definitions(payload: dict[str, Any]) -> dict[str, Any]:
+def _pop_schema_definitions(payload: dict[str, Any]) -> dict[str, Any]:
     if "$id" in payload:
         return {}
     definitions: dict[str, Any] = {}
     for key in ("$defs", "definitions"):
         for name, schema in (payload.pop(key, None) or {}).items():
             normalized_name = clear_key(name)
-            if normalized_name in definitions and definitions[normalized_name] != schema:
+            if normalized_name in definitions and not _schemas_equal(
+                definitions[normalized_name], schema
+            ):
                 msg = f"Conflicting schema definitions for {normalized_name!r}."
                 raise ValueError(msg)
             definitions[normalized_name] = schema

@@ -153,7 +153,13 @@ def _field_title(parameter: "OptionItem") -> str | None:
     metadata: Sequence[Any] = (
         get_args(annotation)[1:] if get_origin(annotation) is Annotated else ()
     )
-    for value in reversed((*metadata, parameter.default_value)):
+    values = (*metadata, parameter.default_value)
+    # Pydantic applies schema extras after merging field titles.
+    for value in reversed(values):
+        extra = getattr(value, "json_schema_extra", None)
+        if isinstance(extra, dict) and isinstance(title := extra.get("title"), str):
+            return title
+    for value in reversed(values):
         extra = getattr(value, "extra_json_schema", None)
         if isinstance(extra, dict) and isinstance(title := extra.get("title"), str):
             return title

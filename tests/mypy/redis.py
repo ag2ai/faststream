@@ -30,15 +30,12 @@ from faststream.redis.publisher.usecase import (
     LogicPublisher,
     StreamPublisher,
 )
+from faststream.redis.subscriber.factory import SubscriberType
 from faststream.redis.subscriber.usecases import (
-    ChannelConcurrentSubscriber,
     ChannelSubscriber,
     ListBatchSubscriber,
-    ListConcurrentSubscriber,
     ListSubscriber,
-    LogicSubscriber,
     StreamBatchSubscriber,
-    StreamConcurrentSubscriber,
     StreamSubscriber,
 )
 from faststream.redis.testing import PEL
@@ -87,11 +84,11 @@ RedisBroker(decoder=custom_decoder)
 
 
 def sync_parser(msg: Msg) -> Message:
-    return ""  # type: ignore[return-value]
+    raise NotImplementedError
 
 
 async def async_parser(msg: Msg) -> Message:
-    return ""  # type: ignore[return-value]
+    raise NotImplementedError
 
 
 async def custom_parser(
@@ -453,7 +450,7 @@ def check_channel_subscriber_instance_type(
     assert_type(sub1, ChannelSubscriber)
 
     sub2 = broker.subscriber(channel="test", max_workers=2)
-    assert_type(sub2, ChannelConcurrentSubscriber)
+    assert_type(sub2, ChannelSubscriber)
 
 
 def check_stream_subscriber_instance_type(
@@ -472,7 +469,7 @@ def check_stream_subscriber_instance_type(
     assert_type(sub2_unknown, StreamSubscriber | StreamBatchSubscriber)
 
     sub3 = broker.subscriber(stream="test", max_workers=2)
-    assert_type(sub3, StreamConcurrentSubscriber)
+    assert_type(sub3, StreamSubscriber)
 
 
 def check_list_subscriber_instance_type(
@@ -493,20 +490,20 @@ def check_list_subscriber_instance_type(
     assert_type(sub2_unknown, ListSubscriber | ListBatchSubscriber)
 
     sub3 = broker.subscriber(list="test", max_workers=2)
-    assert_type(sub3, ListConcurrentSubscriber)
+    assert_type(sub3, ListSubscriber)
 
 
 def check_destination_is_required(broker: RedisBroker, router: FastAPIRouter) -> None:
     # without a channel, list or stream both raise `SetupError`
-    broker.subscriber()  # type: ignore[call-overload]
-    broker.publisher()  # type: ignore[call-overload]
-    router.subscriber()  # type: ignore[call-overload]
-    router.publisher()  # type: ignore[call-overload]
+    broker.subscriber()  # type: ignore[call-overload]  # ty: ignore[no-matching-overload]
+    broker.publisher()  # type: ignore[call-overload]  # ty: ignore[no-matching-overload]
+    router.subscriber()  # type: ignore[call-overload]  # ty: ignore[no-matching-overload]
+    router.publisher()  # type: ignore[call-overload]  # ty: ignore[no-matching-overload]
 
 
 def check_runtime_destination_type(broker: RedisBroker, name: str | None) -> None:
-    assert_type(broker.subscriber(list=name), LogicSubscriber)
-    assert_type(broker.subscriber(stream=name), LogicSubscriber)
+    assert_type(broker.subscriber(list=name), SubscriberType)
+    assert_type(broker.subscriber(stream=name), SubscriberType)
 
     assert_type(broker.publisher(list=name), LogicPublisher)
     assert_type(broker.publisher(stream=name), LogicPublisher)
@@ -560,4 +557,4 @@ def accepts_list_publisher(publisher: ListPublisher) -> None: ...
 # `publish(*messages)` of a batch publisher would take the `list` passed
 # positionally to `ListPublisher.publish` as a second message
 batch_publisher = RedisBroker().publisher(list=ListSub("test", batch=True))
-accepts_list_publisher(batch_publisher)  # type: ignore[arg-type]
+accepts_list_publisher(batch_publisher)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]

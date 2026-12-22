@@ -5,9 +5,8 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 from faststream._internal.constants import ContentTypes
 from faststream.specification.asyncapi.utils import (
     clear_key,
-    move_schema_refs,
-    pop_schema_definitions,
     ref,
+    register_message_payload,
 )
 from faststream.specification.asyncapi.v2_6_0.schema import (
     ApplicationInfo,
@@ -272,41 +271,12 @@ def _resolve_msg_payloads(
 
     Payloads and messages are editable dicts to store schemas for reference in AsyncAPI.
     """
-    one_of_list: list[Reference] = []
-    m.payload = move_schema_refs(
-        m.payload, root_name=f"{channel_name}:{m.title}:Payload", components=payloads
+    m.payload = register_message_payload(
+        m.payload,
+        namespace=f"{channel_name}:{m.title}:Payload",
+        default_name=f"{channel_name}Payload",
+        components=payloads,
     )
-
-    payloads.update(pop_schema_definitions(m.payload))
-
-    one_of = m.payload.get("oneOf")
-    if isinstance(one_of, dict):
-        for p_title, p in one_of.items():
-            formatted_payload_title = clear_key(p_title)
-            # Promote nested Pydantic $defs from each payload into components/schemas
-            # so that referenced nested models are available globally.
-            payloads.update(pop_schema_definitions(p))
-            if formatted_payload_title not in payloads:
-                payloads[formatted_payload_title] = p
-            one_of_list.append(
-                Reference(**ref("components", "schemas", formatted_payload_title)),
-            )
-
-    if not one_of_list:
-        p_title = m.payload.get("title", f"{channel_name}Payload")
-        p_title = clear_key(p_title)
-        if p_title in payloads and payloads[p_title] != m.payload:
-            warnings.warn(
-                f"Overwriting the message schema, data types have the same name: `{p_title}`",
-                RuntimeWarning,
-                stacklevel=1,
-            )
-
-        payloads[p_title] = m.payload
-        m.payload = ref("components", "schemas", p_title)
-
-    else:
-        m.payload["oneOf"] = one_of_list
 
     assert m.title
     message_title = clear_key(m.title)
