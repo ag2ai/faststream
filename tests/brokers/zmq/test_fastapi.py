@@ -1,5 +1,5 @@
 import asyncio
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 import zmq.asyncio
@@ -10,8 +10,19 @@ from faststream import Depends as StreamDepends
 from faststream.exceptions import SetupError
 from faststream.zmq import ReqRepRouter, TestZMQBroker, ZMQPattern
 from faststream.zmq.fastapi import ZMQRouter
+from tests.brokers.base.fastapi import FastAPIDependenciesTestcase
+from tests.brokers.zmq.basic import ZMQMemoryTestcaseConfig
 
 pytestmark = [pytest.mark.zmq]
+
+
+class TestDependencies(ZMQMemoryTestcaseConfig, FastAPIDependenciesTestcase):
+    router_class = ZMQRouter
+
+    def dependency_subscriber(self, router: ZMQRouter, queue: str, **options: Any) -> Any:
+        rpc = ReqRepRouter(queue)
+        router.include_router(rpc)
+        return rpc.subscriber(**options)
 
 
 def suffix() -> str:

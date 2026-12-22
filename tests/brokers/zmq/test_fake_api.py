@@ -6,6 +6,8 @@ import zmq.asyncio
 
 from faststream.exceptions import SetupError
 from faststream.zmq import TestZMQBroker, ZMQBroker, ZMQPattern
+from tests.brokers.base.testclient import BrokerMockTestcase
+from tests.brokers.zmq.basic import ZMQMemoryTestcaseConfig
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
@@ -200,3 +202,7 @@ async def test_fanout_handler_error() -> None:
         with pytest.raises(ValueError, match="order"):
             await broker.publish("order", address, topic="orders.created")
         assert received == ["order"]
+
+
+class TestMocks(ZMQMemoryTestcaseConfig, BrokerMockTestcase):
+    pass

@@ -404,138 +404,7 @@ class KafkaTombstonePublishTestcase(BaseTestcaseConfig[Any]):
         mock.assert_not_called()
 
 
-class BrokerPublishTestcase(BaseTestcaseConfig[Any]):
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(
-        ("message", "message_type", "expected_message"),
-        (
-            *parametrized,
-            pytest.param(
-                model_to_json(SimpleModel(r="hello!")).encode(),
-                SimpleModel,
-                SimpleModel(r="hello!"),
-                id="bytes->model",
-            ),
-            pytest.param(
-                SimpleModel(r="hello!"),
-                SimpleModel,
-                SimpleModel(r="hello!"),
-                id="model->model",
-            ),
-            pytest.param(
-                SimpleModel(r="hello!"),
-                dict,
-                {"r": "hello!"},
-                id="model->dict",
-            ),
-            pytest.param(
-                {"r": "hello!"},
-                SimpleModel,
-                SimpleModel(r="hello!"),
-                id="dict->model",
-            ),
-        ),
-    )
-    async def test_serialize(
-        self,
-        queue: str,
-        message: Any,
-        message_type: Any,
-        expected_message: Any,
-        mock: MagicMock,
-        event: asyncio.Event,
-    ) -> None:
-        pub_broker = self.get_broker(apply_types=True)
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @pub_broker.subscriber(*args, **kwargs)
-        async def handler(m: message_type) -> None:
-            event.set()
-            mock(m)
-
-        async with self.patch_broker(pub_broker) as br:
-            await br.start()
-
-            await asyncio.wait(
-                (
-                    asyncio.create_task(br.publish(message, queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-
-        mock.assert_called_with(expected_message)
-
-    @pytest.mark.asyncio()
-    async def test_response(
-        self, queue: str, mock: MagicMock, event: asyncio.Event
-    ) -> None:
-        pub_broker = self.get_broker(apply_types=True)
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @pub_broker.subscriber(*args, **kwargs)
-        @pub_broker.publisher(queue + "1")
-        async def m() -> Any:
-            return Response(1, headers={"custom": "1"}, correlation_id="1")
-
-        args2, kwargs2 = self.get_subscriber_params(queue + "1")
-
-        @pub_broker.subscriber(*args2, **kwargs2)
-        async def m_next(msg: Any = Context("message")) -> None:
-            event.set()
-            mock(
-                body=msg.body,
-                headers=msg.headers["custom"],
-                correlation_id=msg.correlation_id,
-            )
-
-        async with self.patch_broker(pub_broker) as br:
-            await br.start()
-            await asyncio.wait(
-                (
-                    asyncio.create_task(br.publish(None, queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-
-        mock.assert_called_with(
-            body=b"1",
-            correlation_id="1",
-            headers="1",
-        )
-
-    @pytest.mark.asyncio()
-    async def test_custom_id_generator(
-        self,
-        queue: str,
-        mock: MagicMock,
-    ) -> None:
-        event = asyncio.Event()
-
-        pub_broker = self.get_broker(apply_types=True, id_generator=lambda: "custom-id")
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @pub_broker.subscriber(*args, **kwargs)
-        async def handler(msg: Any = Context("message")) -> None:
-            event.set()
-            mock(correlation_id=msg.correlation_id)
-
-        async with self.patch_broker(pub_broker) as br:
-            await br.start()
-            await asyncio.wait(
-                (
-                    asyncio.create_task(br.publish("hello", queue)),
-                    asyncio.create_task(event.wait()),
-                ),
-                timeout=self.timeout,
-            )
-
-        mock.assert_called_with(correlation_id="custom-id")
-
+class PublisherTestcase(BaseTestcaseConfig[Any]):
     @pytest.mark.asyncio()
     async def test_unwrap_dict(
         self, queue: str, mock: MagicMock, event: asyncio.Event
@@ -788,6 +657,139 @@ class BrokerPublishTestcase(BaseTestcaseConfig[Any]):
             )
 
         assert mock.call_count == 2
+
+
+class BrokerPublishTestcase(PublisherTestcase):
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(
+        ("message", "message_type", "expected_message"),
+        (
+            *parametrized,
+            pytest.param(
+                model_to_json(SimpleModel(r="hello!")).encode(),
+                SimpleModel,
+                SimpleModel(r="hello!"),
+                id="bytes->model",
+            ),
+            pytest.param(
+                SimpleModel(r="hello!"),
+                SimpleModel,
+                SimpleModel(r="hello!"),
+                id="model->model",
+            ),
+            pytest.param(
+                SimpleModel(r="hello!"),
+                dict,
+                {"r": "hello!"},
+                id="model->dict",
+            ),
+            pytest.param(
+                {"r": "hello!"},
+                SimpleModel,
+                SimpleModel(r="hello!"),
+                id="dict->model",
+            ),
+        ),
+    )
+    async def test_serialize(
+        self,
+        queue: str,
+        message: Any,
+        message_type: Any,
+        expected_message: Any,
+        mock: MagicMock,
+        event: asyncio.Event,
+    ) -> None:
+        pub_broker = self.get_broker(apply_types=True)
+
+        args, kwargs = self.get_subscriber_params(queue)
+
+        @pub_broker.subscriber(*args, **kwargs)
+        async def handler(m: message_type) -> None:
+            event.set()
+            mock(m)
+
+        async with self.patch_broker(pub_broker) as br:
+            await br.start()
+
+            await asyncio.wait(
+                (
+                    asyncio.create_task(br.publish(message, queue)),
+                    asyncio.create_task(event.wait()),
+                ),
+                timeout=self.timeout,
+            )
+
+        mock.assert_called_with(expected_message)
+
+    @pytest.mark.asyncio()
+    async def test_response(
+        self, queue: str, mock: MagicMock, event: asyncio.Event
+    ) -> None:
+        pub_broker = self.get_broker(apply_types=True)
+
+        args, kwargs = self.get_subscriber_params(queue)
+
+        @pub_broker.subscriber(*args, **kwargs)
+        @pub_broker.publisher(queue + "1")
+        async def m() -> Any:
+            return Response(1, headers={"custom": "1"}, correlation_id="1")
+
+        args2, kwargs2 = self.get_subscriber_params(queue + "1")
+
+        @pub_broker.subscriber(*args2, **kwargs2)
+        async def m_next(msg: Any = Context("message")) -> None:
+            event.set()
+            mock(
+                body=msg.body,
+                headers=msg.headers["custom"],
+                correlation_id=msg.correlation_id,
+            )
+
+        async with self.patch_broker(pub_broker) as br:
+            await br.start()
+            await asyncio.wait(
+                (
+                    asyncio.create_task(br.publish(None, queue)),
+                    asyncio.create_task(event.wait()),
+                ),
+                timeout=self.timeout,
+            )
+
+        mock.assert_called_with(
+            body=b"1",
+            correlation_id="1",
+            headers="1",
+        )
+
+    @pytest.mark.asyncio()
+    async def test_custom_id_generator(
+        self,
+        queue: str,
+        mock: MagicMock,
+    ) -> None:
+        event = asyncio.Event()
+
+        pub_broker = self.get_broker(apply_types=True, id_generator=lambda: "custom-id")
+
+        args, kwargs = self.get_subscriber_params(queue)
+
+        @pub_broker.subscriber(*args, **kwargs)
+        async def handler(msg: Any = Context("message")) -> None:
+            event.set()
+            mock(correlation_id=msg.correlation_id)
+
+        async with self.patch_broker(pub_broker) as br:
+            await br.start()
+            await asyncio.wait(
+                (
+                    asyncio.create_task(br.publish("hello", queue)),
+                    asyncio.create_task(event.wait()),
+                ),
+                timeout=self.timeout,
+            )
+
+        mock.assert_called_with(correlation_id="custom-id")
 
     @pytest.mark.asyncio()
     async def test_reply_to(

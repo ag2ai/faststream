@@ -6,6 +6,7 @@ from typing import Any, Generic, overload
 from typing_extensions import TypeVar
 
 from faststream._internal.broker import BrokerUsecase
+from faststream.message import StreamMessage
 
 _BrokerT = TypeVar(
     "_BrokerT",
@@ -61,6 +62,10 @@ class BaseTestcaseConfig(Generic[_BrokerT]):
                 yield tuple(started_brokers)
 
         return enter_broker()
+
+    @staticmethod
+    def is_json_message(message: StreamMessage[Any]) -> bool:
+        return message.content_type == "application/json"
 
     def get_subscriber_params(
         self,
