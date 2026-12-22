@@ -100,6 +100,7 @@ search:
     - [Broker Events](rabbit/broker-events.md)
     - [How-To](howto/rabbit/index.md)
         - [Batch Subscriber](howto/rabbit/batch.md)
+- [ZeroMQ](zmq/index.md)
 - [MQTT](mqtt/index.md)
     - [Publishing](mqtt/publishing.md)
     - [Message & serialization](mqtt/message.md)

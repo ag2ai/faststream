@@ -40,6 +40,7 @@ class BrokerUsecase(
     suites mock — `patch.object(broker, "start")` needs somewhere to put the mock.
     """
 
+    _supports_try_it_out = True
     _connection: ConnectionType | None
 
     def __init__(

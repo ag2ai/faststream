@@ -95,6 +95,10 @@ class TryItOutProcessor:
                 )
 
             broker, test_broker_cls = entry
+        if not broker._supports_try_it_out:
+            return JSONResponse(
+                {"details": "Try it out is unavailable for this broker."}, 501
+            )
         payload: Any = body.get("message", {}).get("message")
         use_real_broker = body.get("options", {}).get("sendToRealBroker", False)
 

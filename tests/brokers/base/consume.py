@@ -285,7 +285,7 @@ class BrokerConsumeTestcase(MultibrokerTestcase, BaseTestcaseConfig[Any]):
 
         sub = consume_broker.subscriber(*args, **kwargs)
 
-        @sub(filter=lambda m: m.content_type == "application/json")
+        @sub(filter=self.is_json_message)
         async def handler(m: Any) -> None:
             mock.handler(m)
             event.set()

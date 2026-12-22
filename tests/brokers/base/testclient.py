@@ -14,6 +14,7 @@ from faststream import Depends
 from faststream.exceptions import SetupError
 from tests.tools import spy_decorator
 
+from .basic import BaseTestcaseConfig
 from .consume import BrokerConsumeTestcase
 from .publish import BrokerPublishTestcase
 
@@ -23,59 +24,7 @@ class BodyModel(BaseModel):
     age: int
 
 
-class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
-    @abstractmethod
-    def get_fake_producer_class(self) -> type:
-        raise NotImplementedError
-
-    @pytest.mark.asyncio()
-    async def test_correct_clean_fake_subscribers(self) -> None:
-        broker = self.get_broker()
-
-        @broker.subscriber("test")
-        async def handler1(msg: Any) -> None: ...
-
-        # protect publishers from gc
-        pub1 = broker.publisher("test2")  # ruff: ignore[unused-variable]
-        pub2 = broker.publisher("test")  # ruff: ignore[unused-variable]
-
-        assert len(broker.subscribers) == 1, len(broker.subscribers)
-
-        test_client = self.patch_broker(broker)
-        async with test_client as br:
-            assert len(br.subscribers) == 2, len(broker.subscribers)
-
-        gc.collect()
-        assert len(broker.subscribers) == 1, len(broker.subscribers)
-
-    @pytest.mark.asyncio()
-    async def test_fake_subscribers_deregistered_without_gc(self) -> None:
-        """Fixes https://github.com/ag2ai/faststream/issues/2990.
-
-        A second TestBroker must not reuse a fake left behind by the first.
-        """
-        broker = self.get_broker()
-
-        @broker.subscriber("test")
-        async def handler(msg: Any) -> None: ...
-
-        pub = broker.publisher("test2")  # ruff: ignore[unused-variable]
-
-        async with self.patch_broker(broker):
-            pass
-
-        # No gc.collect() before this line: the leftover fake stayed weakly reachable
-        # until the next collection, which is exactly what hid the bug.
-        assert len(broker.subscribers) == 1, len(broker.subscribers)
-
-        second_client: Any = self.patch_broker(broker)
-        async with second_client as br:
-            # This client owns its own fake, so the collector cannot take it away
-            # mid-test and leave `publish()` raising `SubscriberNotFound`.
-            assert len(second_client._fake_subscribers) == 1
-            gc.collect()
-            assert len(br.subscribers) == 2, len(br.subscribers)
-
+class BrokerMockTestcase(BaseTestcaseConfig[Any]):
     @pytest.mark.asyncio()
     async def test_broker_dependencies_from_a_generator_reach_every_subscriber(
         self, queue: str, mock: Mock
@@ -213,6 +162,62 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
 
             with pytest.raises(ValueError):  # ruff: ignore[pytest-raises-too-broad]
                 await br.publish("hello", queue)
+
+
+class BrokerTestclientTestcase(
+    BrokerMockTestcase, BrokerPublishTestcase, BrokerConsumeTestcase
+):
+    @abstractmethod
+    def get_fake_producer_class(self) -> type:
+        raise NotImplementedError
+
+    @pytest.mark.asyncio()
+    async def test_correct_clean_fake_subscribers(self) -> None:
+        broker = self.get_broker()
+
+        @broker.subscriber("test")
+        async def handler1(msg: Any) -> None: ...
+
+        # protect publishers from gc
+        pub1 = broker.publisher("test2")  # ruff: ignore[unused-variable]
+        pub2 = broker.publisher("test")  # ruff: ignore[unused-variable]
+
+        assert len(broker.subscribers) == 1, len(broker.subscribers)
+
+        test_client = self.patch_broker(broker)
+        async with test_client as br:
+            assert len(br.subscribers) == 2, len(broker.subscribers)
+
+        gc.collect()
+        assert len(broker.subscribers) == 1, len(broker.subscribers)
+
+    @pytest.mark.asyncio()
+    async def test_fake_subscribers_deregistered_without_gc(self) -> None:
+        """Fixes https://github.com/ag2ai/faststream/issues/2990.
+
+        A second TestBroker must not reuse a fake left behind by the first.
+        """
+        broker = self.get_broker()
+
+        @broker.subscriber("test")
+        async def handler(msg: Any) -> None: ...
+
+        pub = broker.publisher("test2")  # ruff: ignore[unused-variable]
+
+        async with self.patch_broker(broker):
+            pass
+
+        # No gc.collect() before this line: the leftover fake stayed weakly reachable
+        # until the next collection, which is exactly what hid the bug.
+        assert len(broker.subscribers) == 1, len(broker.subscribers)
+
+        second_client: Any = self.patch_broker(broker)
+        async with second_client as br:
+            # This client owns its own fake, so the collector cannot take it away
+            # mid-test and leave `publish()` raising `SubscriberNotFound`.
+            assert len(second_client._fake_subscribers) == 1
+            gc.collect()
+            assert len(br.subscribers) == 2, len(br.subscribers)
 
     @pytest.mark.asyncio()
     async def test_broker_gets_patched_attrs_within_cm(

@@ -16,6 +16,7 @@ from pydantic import Field, create_model
 from pydantic.fields import FieldInfo
 
 from faststream._internal._compat import PYDANTIC_V2, PydanticUndefined
+from faststream.exceptions import SetupError
 
 if TYPE_CHECKING:
     from fastapi.dependencies import models
@@ -46,31 +47,25 @@ def get_fastapi_dependant(
     dependencies: Iterable["params.Depends"],
 ) -> Any:
     """Generate FastStream-Compatible FastAPI Dependant object."""
-    dependent = get_fastapi_native_dependant(
-        orig_call=orig_call,
-        dependencies=dependencies,
-    )
-
-    return _patch_fastapi_dependent(dependent)
-
-
-def get_fastapi_native_dependant(
-    orig_call: Callable[..., Any],
-    dependencies: Iterable["params.Depends"],
-) -> Any:
-    """Generate native FastAPI Dependant."""
-    dependent = get_dependant(
-        path="",
-        call=orig_call,
-    )
+    dependent = get_fastapi_native_dependant(orig_call)
 
     for depends in list(dependencies)[::-1]:
+        if not isinstance(depends, params.Depends):
+            msg = "Use fastapi.Depends for dependencies on routers included in FastAPI"
+            raise SetupError(msg)
         dependent.dependencies.insert(
             0,
             get_parameterless_sub_dependant(depends=depends, path=""),
         )
 
-    return dependent
+    return _patch_fastapi_dependent(dependent)
+
+
+def get_fastapi_native_dependant(orig_call: Callable[..., Any]) -> Dependant:
+    dependent = getattr(orig_call, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER, None)
+    if isinstance(dependent, Dependant):
+        return dependent
+    return get_dependant(path="", call=orig_call)
 
 
 def _patch_fastapi_dependent(dependant: "models.Dependant") -> "models.Dependant":
@@ -84,8 +79,6 @@ def _patch_fastapi_dependent(dependant: "models.Dependant") -> "models.Dependant
     params_unique = {}
 
     call = dependant.call
-    if is_faststream_decorated(call):
-        call = getattr(call, "__wrapped__", call)
     globalns = getattr(call, "__globals__", {})
 
     for p in params:
@@ -203,8 +196,8 @@ FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER = "__faststream_consumer__"
 
 
 def is_faststream_decorated(func: object) -> bool:
-    return getattr(func, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER, False)
+    return hasattr(func, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER)
 
 
-def mark_faststream_decorated(func: object) -> None:
-    setattr(func, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER, True)
+def mark_faststream_decorated(func: object, dependent: Dependant) -> None:
+    setattr(func, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER, dependent)

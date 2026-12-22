@@ -10,6 +10,8 @@ from .basic import BaseTestcaseConfig
 
 @pytest.mark.asyncio()
 class LocalCustomParserTestcase(BaseTestcaseConfig[Any]):
+    decoded_hello: bytes | str = b"hello"
+
     async def test_local_parser(
         self,
         mock: MagicMock,
@@ -161,7 +163,7 @@ class LocalCustomParserTestcase(BaseTestcaseConfig[Any]):
         args, kwargs = self.get_subscriber_params(queue)
         sub = broker.subscriber(*args, **kwargs)
 
-        @sub(filter=lambda m: m.content_type == "application/json")
+        @sub(filter=self.is_json_message)
         async def handle(m: Any) -> None:
             event.set()
 
@@ -239,7 +241,7 @@ class LocalCustomParserTestcase(BaseTestcaseConfig[Any]):
 
             await t
             data = t.result()
-            assert data == b"hello", data
+            assert data == self.decoded_hello, data
 
     @pytest.mark.connected()
     async def test_get_one_respect_decoder(

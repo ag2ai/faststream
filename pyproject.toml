@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "faststream"
-description = "A thin, typed Python client for Kafka, RabbitMQ, NATS, Redis and MQTT — with AsyncAPI docs and in-memory testing."
+description = "A thin, typed Python client for Kafka, RabbitMQ, NATS, Redis, MQTT and ZeroMQ — with AsyncAPI docs and in-memory testing."
 readme = "README.md"
 authors = [
     { name = "AG2AI", email = "support@ag2.ai" },
@@ -22,6 +22,7 @@ keywords = [
     "nats",
     "redis",
     "mqtt",
+    "zmq",
     "asyncapi",
     "framework",
     "message brokers",
@@ -80,6 +81,8 @@ redis = ["redis>=5.0.0,<9.0.0"]
 
 mqtt = ["zmqtt>=0.2.4,<0.3.0"]
 
+zmq = ["pyzmq>=27.2,<28"]
+
 cli = [
     "typer>=0.9,!=0.12,<=0.27.1",
     "watchfiles>=0.15.0,<1.4.0"
@@ -90,7 +93,7 @@ otel = ["opentelemetry-sdk>=1.24.0,<2.0.0"]
 prometheus = ["prometheus-client>=0.20.0,<0.30.0"]
 
 [dependency-groups]
-optionals = ["faststream[rabbit,kafka,confluent,nats,redis,mqtt,otel,cli,prometheus]"]
+optionals = ["faststream[rabbit,kafka,confluent,nats,redis,mqtt,zmq,otel,cli,prometheus]"]
 
 docs = [
     "mkdocs-material==9.8.0",
@@ -268,6 +271,13 @@ ignore_errors = true
 module = ["docs.docs_src.integrations.http_frameworks_integrations.tornado"]
 disallow_subclassing_any = false
 
+[[tool.mypy.overrides]]
+module = [
+    "faststream.zmq.broker.registrator",
+    "faststream.zmq.fastapi.fastapi",
+]
+disable_error_code = ["override"]
+
 [tool.pyright]
 # Public API surface only: `tests/mypy` exercises the documented API the way a
 # user does. Pyright still follows imports into `faststream/`, so breakage in
@@ -312,6 +322,7 @@ markers = [
     "redis_cluster",
     "redis_sentinel",
     "mqtt",
+    "zmq",
     "slow",
     "connected",
     "all",
@@ -389,6 +400,7 @@ modules = [
     "faststream.nats",
     "faststream.redis",
     "faststream.mqtt",
+    "faststream.zmq",
 ]
 # The AMQP bindings read RabbitQueue / RabbitExchange for annotations only,
 # under TYPE_CHECKING; nothing of RabbitMQ is imported at runtime.
@@ -425,6 +437,7 @@ forbidden_modules = [
     "faststream.nats",
     "faststream.redis",
     "faststream.mqtt",
+    "faststream.zmq",
 ]
 ignore_imports = [
     "faststream.specification.schema.bindings.amqp -> faststream.rabbit.schemas",
@@ -512,6 +525,16 @@ ignore_imports = [
     "faststream.mqtt.** -> zmqtt",
 ]
 
+[[tool.importlinter.contracts]]
+id = "zmq-driver"
+name = "Only faststream.zmq imports zmq"
+type = "forbidden"
+source_modules = ["faststream"]
+forbidden_modules = ["zmq"]
+allow_indirect_imports = true
+unmatched_ignore_imports_alerting = "none"
+ignore_imports = ["faststream.zmq -> zmq", "faststream.zmq.** -> zmq"]
+
 [tool.bandit]
 skips = ["B101"]
 
@@ -550,8 +573,8 @@ exclude-classes = '''
 | ^faststream\.asgi\.
 | ^faststream\.(message\.message|response\.response|params\.no_cast):
 | ^faststream\.specification\.schema\.
-| ^faststream\.(kafka|confluent|mqtt|nats|rabbit|redis)\.(broker\.router|testing):
-| ^faststream\.(kafka|confluent|mqtt|nats|rabbit|redis)\.(opentelemetry|prometheus)\.middleware:\w+Middleware$
+| ^faststream\.(kafka|confluent|mqtt|nats|rabbit|redis|zmq)\.(broker\.router|testing):
+| ^faststream\.(kafka|confluent|mqtt|nats|rabbit|redis|zmq)\.(opentelemetry|prometheus)\.middleware:\w+Middleware$
 | ^faststream\.middlewares\.acknowledgement\.middleware:AcknowledgementMiddleware$
 | ^faststream\.(confluent\.configs\.broker:ConsumerBuilder|nats\.schemas\.schedule:Schedule|rabbit\.schemas\.channel:Channel)$
 '''

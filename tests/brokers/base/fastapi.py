@@ -576,7 +576,249 @@ class KafkaTombstoneFastAPILocalTestcase(BaseTestcaseConfig[Any]):
 
 
 @pytest.mark.asyncio()
-class FastAPILocalTestcase(BaseTestcaseConfig[Any]):
+class FastAPIDependenciesTestcase(BaseTestcaseConfig[Any]):
+    router_class: Any
+
+    def dependency_subscriber(self, router: Any, queue: str, **options: Any) -> Any:
+        args, kwargs = self.get_subscriber_params(queue, **options)
+        return router.subscriber(*args, **kwargs)
+
+    async def test_depends(self, mock: Mock, queue: str) -> None:
+        router = self.router_class()
+
+        def dep(a: Any) -> Any:
+            mock(a)
+            return a
+
+        @self.dependency_subscriber(router, queue)
+        async def hello(a: Any, w: Any = Depends(dep)) -> Any:
+            return w
+
+        async with self.patch_broker(router.broker) as br:
+            r = await br.request(
+                {"a": "hi"},
+                queue,
+                timeout=0.5,
+            )
+            assert await r.decode() == "hi", r
+
+        mock.assert_called_once_with("hi")
+
+    async def test_mixed_depends(self, mock: Mock, queue: str) -> None:
+        router = self.router_class()
+
+        def dep(a: str) -> str:
+            mock(a)
+            return a
+
+        @self.dependency_subscriber(router, queue)
+        async def hello(
+            a: str,
+            w: Annotated[
+                str,
+                Depends(dep),
+                FSDepends(dep),  # will be ignored
+            ],
+        ) -> str:
+            return w
+
+        async with self.patch_broker(router.broker) as br:
+            r = await br.request(
+                {"a": "hi"},
+                queue,
+                timeout=0.5,
+            )
+            assert await r.decode() == "hi", r
+
+        mock.assert_called_once_with("hi")
+
+    async def test_depends_from_fastdepends_default(self, queue: str) -> None:
+        router = self.router_class()
+
+        args, kwargs = self.get_subscriber_params(queue)
+
+        subscriber = router.subscriber(*args, **kwargs)
+
+        @subscriber
+        def sub(d: Any = FSDepends(lambda: 1)) -> None: ...
+
+        app = FastAPI()
+        app.include_router(router)
+
+        with pytest.raises(SetupError):  # ruff: ignore[pytest-raises-with-multiple-statements]
+            async with self.patch_broker(router.broker):
+                with TestClient(app):
+                    ...
+
+    async def test_depends_from_fastdepends_annotated(self, queue: str) -> None:
+        router = self.router_class()
+
+        args, kwargs = self.get_subscriber_params(queue)
+
+        subscriber = router.subscriber(*args, **kwargs)
+
+        @subscriber
+        def sub(d: Annotated[Any, FSDepends(lambda: 1)]) -> None: ...
+
+        app = FastAPI()
+        app.include_router(router)
+
+        with pytest.raises(SetupError):  # ruff: ignore[pytest-raises-with-multiple-statements]
+            async with self.patch_broker(router.broker):
+                with TestClient(app):
+                    ...
+
+    async def test_depends_combined_annotated(self, queue: str) -> None:
+        router = self.router_class()
+
+        args, kwargs = self.get_subscriber_params(queue)
+
+        subscriber = router.subscriber(*args, **kwargs)
+
+        @subscriber
+        def sub(
+            d: Annotated[Any, FSDepends(lambda: 1), Depends(lambda: 1)],
+        ) -> None: ...
+
+        app = FastAPI()
+        app.include_router(router)
+
+        async with self.patch_broker(router.broker):
+            with TestClient(app):
+                ...
+
+    async def test_faststream_context(self, queue: str) -> None:
+        router = self.router_class()
+
+        @self.dependency_subscriber(router, queue)
+        async def hello(msg: Any = FSContext()) -> None: ...
+
+        app = FastAPI()
+        app.include_router(router)
+
+        with pytest.raises(SetupError):  # ruff: ignore[pytest-raises-with-multiple-statements]
+            async with self.patch_broker(router.broker):
+                with TestClient(app):
+                    ...
+
+    async def test_faststream_context_annotated(self, queue: str) -> None:
+        router = self.router_class()
+
+        @self.dependency_subscriber(router, queue)
+        async def hello(msg: Annotated[Any, FSContext()]) -> None: ...
+
+        app = FastAPI()
+        app.include_router(router)
+
+        with pytest.raises(SetupError):  # ruff: ignore[pytest-raises-with-multiple-statements]
+            async with self.patch_broker(router.broker):
+                with TestClient(app):
+                    ...
+
+    async def test_combined_context_annotated(self, queue: str) -> None:
+        router = self.router_class()
+
+        @self.dependency_subscriber(router, queue)
+        async def hello(
+            msg: Annotated[
+                Any,
+                Context("message.headers"),
+                FSContext("message.headers"),
+            ],
+        ) -> None: ...
+
+        app = FastAPI()
+        app.include_router(router)
+
+        async with self.patch_broker(router.broker):
+            with TestClient(app):
+                ...
+
+    async def test_nested_combined_context_annotated(self, queue: str) -> None:
+        router = self.router_class()
+
+        @self.dependency_subscriber(router, queue)
+        async def hello(
+            msg: Annotated[
+                Annotated[Any, FSContext("message.headers")],
+                Context("message.headers"),
+            ],
+        ) -> None: ...
+
+        app = FastAPI()
+        app.include_router(router)
+
+        async with self.patch_broker(router.broker):
+            with TestClient(app):
+                ...
+
+    async def test_yield_depends(self, mock: Mock, queue: str) -> None:
+        router = self.router_class()
+
+        def dep(a: Any) -> Iterator[Any]:
+            mock.start()
+            yield a
+            mock.close()
+
+        @self.dependency_subscriber(router, queue)
+        async def hello(a: Any, w: Any = Depends(dep)) -> Any:
+            mock.inside(started=mock.start.call_count, closed=mock.close.call_count)
+            return w
+
+        async with self.patch_broker(router.broker) as br:
+            r = await br.request(
+                {"a": "hi"},
+                queue,
+                timeout=0.5,
+            )
+            assert await r.decode() == "hi", r
+
+        # the dependency is open while the handler runs and closed after it
+        mock.inside.assert_called_once_with(started=1, closed=0)
+        mock.start.assert_called_once()
+        mock.close.assert_called_once()
+
+    async def test_router_depends(self, mock: Mock, queue: str) -> None:
+        def mock_dep() -> None:
+            mock()
+
+        router = self.router_class(dependencies=(Depends(mock_dep, use_cache=False),))
+
+        @self.dependency_subscriber(router, queue)
+        async def hello(a: Any) -> Any:
+            return a
+
+        async with self.patch_broker(router.broker) as br:
+            r = await br.request("hi", queue, timeout=0.5)
+            assert await r.decode() == "hi", r
+
+        mock.assert_called_once()
+
+    async def test_subscriber_depends(self, mock: Mock, queue: str) -> None:
+        def mock_dep() -> None:
+            mock()
+
+        router = self.router_class()
+
+        @self.dependency_subscriber(
+            router, queue, dependencies=(Depends(mock_dep, use_cache=False),)
+        )
+        async def hello(a: Any) -> Any:
+            return a
+
+        async with self.patch_broker(router.broker) as br:
+            r = await br.request(
+                "hi",
+                queue,
+                timeout=0.5,
+            )
+            assert await r.decode() == "hi", r
+
+        mock.assert_called_once()
+
+
+@pytest.mark.asyncio()
+class FastAPILocalTestcase(FastAPIDependenciesTestcase):
     router_class: Any
     broker_router_class: Any
 
@@ -698,258 +940,6 @@ class FastAPILocalTestcase(BaseTestcaseConfig[Any]):
                 timeout=0.5,
             )
             assert await r.decode() == "hi", r
-
-    async def test_depends(self, mock: Mock, queue: str) -> None:
-        router = self.router_class()
-
-        def dep(a: Any) -> Any:
-            mock(a)
-            return a
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(a: Any, w: Any = Depends(dep)) -> Any:
-            return w
-
-        async with self.patch_broker(router.broker) as br:
-            r = await br.request(
-                {"a": "hi"},
-                queue,
-                timeout=0.5,
-            )
-            assert await r.decode() == "hi", r
-
-        mock.assert_called_once_with("hi")
-
-    async def test_mixed_depends(self, mock: Mock, queue: str) -> None:
-        router = self.router_class()
-
-        def dep(a: str) -> str:
-            mock(a)
-            return a
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(
-            a: str,
-            w: Annotated[
-                str,
-                Depends(dep),
-                FSDepends(dep),  # will be ignored
-            ],
-        ) -> str:
-            return w
-
-        async with self.patch_broker(router.broker) as br:
-            r = await br.request(
-                {"a": "hi"},
-                queue,
-                timeout=0.5,
-            )
-            assert await r.decode() == "hi", r
-
-        mock.assert_called_once_with("hi")
-
-    async def test_depends_from_fastdepends_default(self, queue: str) -> None:
-        router = self.router_class()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        subscriber = router.subscriber(*args, **kwargs)
-
-        @subscriber
-        def sub(d: Any = FSDepends(lambda: 1)) -> None: ...
-
-        app = FastAPI()
-        app.include_router(router)
-
-        with pytest.raises(SetupError):  # ruff: ignore[pytest-raises-with-multiple-statements]
-            async with self.patch_broker(router.broker):
-                with TestClient(app):
-                    ...
-
-    async def test_depends_from_fastdepends_annotated(self, queue: str) -> None:
-        router = self.router_class()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        subscriber = router.subscriber(*args, **kwargs)
-
-        @subscriber
-        def sub(d: Annotated[Any, FSDepends(lambda: 1)]) -> None: ...
-
-        app = FastAPI()
-        app.include_router(router)
-
-        with pytest.raises(SetupError):  # ruff: ignore[pytest-raises-with-multiple-statements]
-            async with self.patch_broker(router.broker):
-                with TestClient(app):
-                    ...
-
-    async def test_depends_combined_annotated(self, queue: str) -> None:
-        router = self.router_class()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        subscriber = router.subscriber(*args, **kwargs)
-
-        @subscriber
-        def sub(
-            d: Annotated[Any, FSDepends(lambda: 1), Depends(lambda: 1)],
-        ) -> None: ...
-
-        app = FastAPI()
-        app.include_router(router)
-
-        async with self.patch_broker(router.broker):
-            with TestClient(app):
-                ...
-
-    async def test_faststream_context(self, queue: str) -> None:
-        router = self.router_class()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(msg: Any = FSContext()) -> None: ...
-
-        app = FastAPI()
-        app.include_router(router)
-
-        with pytest.raises(SetupError):  # ruff: ignore[pytest-raises-with-multiple-statements]
-            async with self.patch_broker(router.broker):
-                with TestClient(app):
-                    ...
-
-    async def test_faststream_context_annotated(self, queue: str) -> None:
-        router = self.router_class()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(msg: Annotated[Any, FSContext()]) -> None: ...
-
-        app = FastAPI()
-        app.include_router(router)
-
-        with pytest.raises(SetupError):  # ruff: ignore[pytest-raises-with-multiple-statements]
-            async with self.patch_broker(router.broker):
-                with TestClient(app):
-                    ...
-
-    async def test_combined_context_annotated(self, queue: str) -> None:
-        router = self.router_class()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(
-            msg: Annotated[
-                Any,
-                Context("message.headers"),
-                FSContext("message.headers"),
-            ],
-        ) -> None: ...
-
-        app = FastAPI()
-        app.include_router(router)
-
-        async with self.patch_broker(router.broker):
-            with TestClient(app):
-                ...
-
-    async def test_nested_combined_context_annotated(self, queue: str) -> None:
-        router = self.router_class()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(
-            msg: Annotated[
-                Annotated[Any, FSContext("message.headers")],
-                Context("message.headers"),
-            ],
-        ) -> None: ...
-
-        app = FastAPI()
-        app.include_router(router)
-
-        async with self.patch_broker(router.broker):
-            with TestClient(app):
-                ...
-
-    async def test_yield_depends(self, mock: Mock, queue: str) -> None:
-        router = self.router_class()
-
-        def dep(a: Any) -> Iterator[Any]:
-            mock.start()
-            yield a
-            mock.close()
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(a: Any, w: Any = Depends(dep)) -> Any:
-            mock.inside(started=mock.start.call_count, closed=mock.close.call_count)
-            return w
-
-        async with self.patch_broker(router.broker) as br:
-            r = await br.request(
-                {"a": "hi"},
-                queue,
-                timeout=0.5,
-            )
-            assert await r.decode() == "hi", r
-
-        # the dependency is open while the handler runs and closed after it
-        mock.inside.assert_called_once_with(started=1, closed=0)
-        mock.start.assert_called_once()
-        mock.close.assert_called_once()
-
-    async def test_router_depends(self, mock: Mock, queue: str) -> None:
-        def mock_dep() -> None:
-            mock()
-
-        router = self.router_class(dependencies=(Depends(mock_dep, use_cache=False),))
-
-        args, kwargs = self.get_subscriber_params(queue)
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(a: Any) -> Any:
-            return a
-
-        async with self.patch_broker(router.broker) as br:
-            r = await br.request("hi", queue, timeout=0.5)
-            assert await r.decode() == "hi", r
-
-        mock.assert_called_once()
-
-    async def test_subscriber_depends(self, mock: Mock, queue: str) -> None:
-        def mock_dep() -> None:
-            mock()
-
-        router = self.router_class()
-
-        args, kwargs = self.get_subscriber_params(
-            queue,
-            dependencies=(Depends(mock_dep, use_cache=False),),
-        )
-
-        @router.subscriber(*args, **kwargs)
-        async def hello(a: Any) -> Any:
-            return a
-
-        async with self.patch_broker(router.broker) as br:
-            r = await br.request(
-                "hi",
-                queue,
-                timeout=0.5,
-            )
-            assert await r.decode() == "hi", r
-
-        mock.assert_called_once()
 
     async def test_hooks(self, mock: Mock) -> None:
         router = self.router_class()

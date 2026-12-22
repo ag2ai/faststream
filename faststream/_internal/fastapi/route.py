@@ -1,5 +1,5 @@
 import inspect
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from functools import wraps
 from itertools import dropwhile
@@ -36,7 +36,6 @@ from .get_dependant import (
 )
 
 if TYPE_CHECKING:
-    from fastapi import params
     from fastapi._compat import ModelField
     from fastapi.dependencies.models import Dependant as FastAPIDependant
     from fastapi.types import IncEx
@@ -76,7 +75,6 @@ def wrap_callable_to_fastapi_compatible(
     user_callable: Callable[P_HandlerParams, T_HandlerReturn],
     *,
     fastapi_config: "FastAPIConfig",
-    dependencies: Iterable["params.Depends"],
     response_model: Any,
     response_model_include: Optional["IncEx"],
     response_model_exclude: Optional["IncEx"],
@@ -112,11 +110,9 @@ def wrap_callable_to_fastapi_compatible(
     else:
         response_field = None
 
+    dependent = get_fastapi_native_dependant(user_callable)
     parsed_callable = build_faststream_to_fastapi_parser(
-        dependent=get_fastapi_native_dependant(
-            user_callable,
-            dependencies=list(dependencies),
-        ),
+        dependent=dependent,
         fastapi_config=fastapi_config,
         response_field=response_field,
         response_model_include=response_model_include,
@@ -128,7 +124,7 @@ def wrap_callable_to_fastapi_compatible(
         context=context,
     )
 
-    mark_faststream_decorated(parsed_callable)
+    mark_faststream_decorated(parsed_callable, dependent)
     return wraps(user_callable)(parsed_callable)
 
 
