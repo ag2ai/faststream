@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from faststream._internal.types import BrokerMiddleware, CustomCallable
     from faststream.specification.schema import Tag, TagDict
     from faststream.zmq.publisher.usecase import ZMQPublisher
-    from faststream.zmq.subscriber.usecase import ZMQSubscriber
+    from faststream.zmq.subscriber.usecases import ZMQSubscriber
 
 
 class ZMQBroker(

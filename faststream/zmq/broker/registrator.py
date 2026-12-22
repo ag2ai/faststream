@@ -12,7 +12,7 @@ from faststream.zmq.message import ZMQRawMessage
 from faststream.zmq.publisher.factory import create_publisher
 from faststream.zmq.publisher.usecase import ZMQPublisher
 from faststream.zmq.subscriber.factory import create_subscriber
-from faststream.zmq.subscriber.usecase import ZMQSubscriber
+from faststream.zmq.subscriber.usecases import ZMQSubscriber
 
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant

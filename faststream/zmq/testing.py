@@ -35,7 +35,7 @@ from faststream.zmq.subscriber.queue import ManualQueue
 
 if TYPE_CHECKING:
     from faststream.zmq.publisher.usecase import ZMQPublisher
-    from faststream.zmq.subscriber.usecase import ZMQSubscriber
+    from faststream.zmq.subscriber.usecases import ReqRepSubscriber, ZMQSubscriber
 
 __all__ = ("TestZMQBroker",)
 
@@ -368,7 +368,7 @@ class FakeProducer(RecordingProducer):
                     handlers = self._subscribers(cmd)
                     if not handlers:
                         raise SubscriberNotFound
-                    handler = handlers[0]
+                    handler = cast("ReqRepSubscriber", handlers[0])
                     if handler._test_receiver:
                         handler._test_receiver.deliver(replace(raw, topic=handler.topic))
                         return

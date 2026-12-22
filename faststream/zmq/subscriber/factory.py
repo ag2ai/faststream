@@ -7,7 +7,12 @@ from faststream.zmq.message import ZMQRawMessage
 
 from .config import ZMQSubscriberConfig, ZMQSubscriberSpecificationConfig
 from .specification import ZMQSubscriberSpecification
-from .usecase import ZMQSubscriber
+from .usecases import (
+    PubSubSubscriber,
+    PushPullSubscriber,
+    ReqRepSubscriber,
+    ZMQSubscriber,
+)
 
 if TYPE_CHECKING:
     from faststream.zmq.broker.config import ZMQBrokerConfig
@@ -43,4 +48,8 @@ def create_subscriber(
         ),
         calls,
     )
-    return ZMQSubscriber(config, spec, calls)
+    if options.pattern == ZMQPattern.PUB_SUB:
+        return PubSubSubscriber(config, spec, calls)
+    if options.pattern == ZMQPattern.REQ_REP:
+        return ReqRepSubscriber(config, spec, calls)
+    return PushPullSubscriber(config, spec, calls)
