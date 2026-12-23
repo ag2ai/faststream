@@ -11,7 +11,7 @@ from faststream._internal.parser import DefaultCodec
 from faststream.exceptions import IncorrectState
 
 if TYPE_CHECKING:
-    from redis.asyncio.client import Redis
+    from redis.asyncio.client import PubSub, Redis
     from redis.asyncio.cluster import RedisCluster
 
     from faststream.redis.parser import MessageFormat
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
         RedisFastProducer,
     )
 
-    from .state import ConnectionState
+    from .state import ClusterPubSubProxy, ConnectionState
 
 
 def _context_annotations_factory() -> UnderlyingDriverAnnotations:
@@ -92,7 +92,10 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 @dataclass(kw_only=True)
 class RedisBrokerConfig(BrokerConfig):
     producer: "RedisFastProducer | RedisClusterFastProducer"
-    connection: "ConnectionState[Redis[bytes]] | ConnectionState[RedisCluster[bytes]]"
+    connection: (
+        "ConnectionState[Redis[bytes], PubSub]"
+        " | ConnectionState[RedisCluster[bytes], ClusterPubSubProxy]"
+    )
 
     message_format: type["MessageFormat"]
 

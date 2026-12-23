@@ -1,4 +1,5 @@
 import asyncio
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, call, patch
 
 import anyio
@@ -9,6 +10,10 @@ from faststream.redis import StreamSub
 from tests.brokers.redis.stream_claim import make_pending
 
 from .basic import RedisClusterTestcaseConfig
+
+if TYPE_CHECKING:
+    from faststream.redis.message import RedisStreamMessage
+    from faststream.redis.subscriber.usecases.basic import LogicSubscriber
 
 
 @pytest.mark.connected()
@@ -38,11 +43,13 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
             mock(body)
             raise NackMessage
 
-        @broker.subscriber(
+        sub: LogicSubscriber[Any, Any] = broker.subscriber(
             stream=StreamSub(
                 queue, group="workers", consumer="retry", min_idle_time=50, batch=batch
             )
         )
+
+        @sub
         async def retry(body: str | list[str]) -> None:
             mock2(body)
             if mock2.call_count == 2:
@@ -138,11 +145,12 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
             await broker.publish("unread", stream=queue)
 
             with anyio.fail_after(self.timeout):
+                message: RedisStreamMessage | None
                 if use_iterator:
                     message = await anext(aiter(subscriber))
                 else:
                     message = await subscriber.get_one(timeout=self.timeout)
-                    assert message is not None
+                assert message is not None
                 assert await message.decode() == "idle"
 
     async def test_get_one_without_pending_entries(self, queue: str) -> None:

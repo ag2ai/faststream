@@ -73,6 +73,7 @@ class TestConnectionState:
                 pool = state._thread_pool
                 assert pool is not None
 
+            sync_client.return_value.close.assert_called_once_with()
             with pytest.raises(RuntimeError, match="after shutdown"):
                 pool.submit(str)
 

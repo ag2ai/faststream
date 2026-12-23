@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import nullcontext
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 import anyio
@@ -17,6 +17,9 @@ from tests.brokers.base.publish import BrokerPublishTestcase
 from tests.tools import spy_decorator
 
 from .basic import RedisClusterTestcaseConfig
+
+if TYPE_CHECKING:
+    from faststream.redis.subscriber.factory import SubscriberType
 
 
 @pytest.mark.connected()
@@ -183,6 +186,7 @@ class TestPipelineWarnings(RedisClusterTestcaseConfig):
     async def test_publish_ignores_pipeline(self, queue: str, transport: str) -> None:
         broker = self.get_broker()
         destination: dict[str, Any] = {transport: queue}
+        subscriber: SubscriberType
         if transport == "channel":
             subscriber = broker.subscriber(channel=queue)
         else:

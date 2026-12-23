@@ -14,22 +14,32 @@ from .basic import RedisClusterTestcaseConfig
 @pytest.mark.connected()
 @pytest.mark.asyncio()
 class TestPubSub(RedisClusterTestcaseConfig):
-    async def test_fanout(self, queue: str) -> None:
+    async def test_fanout(self, queue: str, mock: MagicMock, mock2: MagicMock) -> None:
         broker = self.get_broker()
-        first = broker.subscriber(queue)
-        second = broker.subscriber(queue)
+        router = self.get_router()
+        first_received = anyio.Event()
+        second_received = anyio.Event()
 
-        async with self.patch_broker(broker):
+        @broker.subscriber(queue)
+        async def first(body: str) -> None:
+            mock(body)
+            first_received.set()
+
+        @router.subscriber(queue)
+        async def second(body: str) -> None:
+            mock2(body)
+            second_received.set()
+
+        broker.include_router(router)
+        async with broker:
             await broker.start()
-            await broker.publish("shared", queue)
+            with anyio.fail_after(self.timeout):
+                await broker.publish("shared", queue)
+                await first_received.wait()
+                await second_received.wait()
 
-            first_message = await first.get_one(timeout=self.timeout)
-            assert first_message is not None
-            assert await first_message.decode() == "shared"
-
-            second_message = await second.get_one(timeout=self.timeout)
-            assert second_message is not None
-            assert await second_message.decode() == "shared"
+        mock.assert_called_once_with("shared")
+        mock2.assert_called_once_with("shared")
 
     async def test_get_one_timeout(self, queue: str) -> None:
         broker = self.get_broker()

@@ -83,10 +83,15 @@ class TestMisconfigure(RedisClusterTestcaseConfig):
     def test_max_workers_ignored_by_batch(self, destination: dict[str, Any]) -> None:
         broker = self.get_broker()
 
-        with pytest.warns(RuntimeWarning, match="`max_workers` option is ignored"):
+        with pytest.warns(
+            RuntimeWarning, match="`max_workers` option is ignored"
+        ) as record:
             subscriber = broker.subscriber(**destination, max_workers=2)
 
         assert subscriber.config.max_workers == 1
+        assert [w.filename for w in record if "max_workers" in str(w.message)] == [
+            __file__
+        ]
 
 
 @pytest.mark.redis_cluster()

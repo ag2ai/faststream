@@ -1,7 +1,9 @@
 import ssl
 import warnings
+from unittest.mock import patch
 
 import pytest
+from dirty_equals import IsPartialDict
 
 from faststream.security import BaseSecurity, SASLPlaintext
 
@@ -50,12 +52,26 @@ class TestSecurity(RedisClusterTestcaseConfig):
 
     def test_explicit_ssl_kwarg_preserved(self) -> None:
         broker = self.get_broker(
-            security=BaseSecurity(use_ssl=True),
+            ssl=True,
             ssl_ca_certs="/path/to/ca.pem",
         )
         opts = broker.config.broker_config.connection._options
         assert opts.get("ssl") is True
         assert opts.get("ssl_ca_certs") == "/path/to/ca.pem"
+
+    @pytest.mark.asyncio()
+    async def test_pubsub_preserves_tls_options(self) -> None:
+        broker = self.get_broker(ssl=True, ssl_ca_certs="/path/to/ca.pem")
+        broker.subscriber("events")
+
+        with patch("faststream.redis.configs.state.SyncRC") as sync_cluster:
+            async with broker:
+                await broker.start()
+
+        assert sync_cluster.call_args.kwargs == IsPartialDict({
+            "ssl": True,
+            "ssl_ca_certs": "/path/to/ca.pem",
+        })
 
     @pytest.mark.parametrize(
         "use_ssl",

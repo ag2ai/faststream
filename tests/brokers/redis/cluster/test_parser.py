@@ -25,6 +25,13 @@ class PublisherFormat(BinaryMessageFormatV1):
         return await super().encode(**kwargs)
 
 
+class SubscriberFormat(BinaryMessageFormatV1):
+    @classmethod
+    def parse(cls, data: bytes) -> tuple[bytes, dict[str, Any]]:
+        body, headers = super().parse(data)
+        return body.upper(), headers
+
+
 @pytest.mark.connected()
 @pytest.mark.redis_cluster()
 class TestCustomParser(RedisClusterTestcaseConfig, CustomParserTestcase):
@@ -190,9 +197,9 @@ class TestTestBrokerFormats(RedisClusterMemoryTestcaseConfig):
     async def test_message_format(self, queue: str) -> None:
         broker = self.get_broker(message_format=BinaryMessageFormatV1)
 
-        @broker.subscriber(queue, message_format=BinaryMessageFormatV1)
+        @broker.subscriber(queue, message_format=SubscriberFormat)
         async def handler(body: str) -> None: ...
 
         async with self.patch_broker(broker) as br:
             await br.publish("hello", queue)
-            handler.mock.assert_called_once_with("hello")
+            handler.mock.assert_called_once_with("HELLO")

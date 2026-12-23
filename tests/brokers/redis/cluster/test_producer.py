@@ -9,11 +9,10 @@ from faststream.redis.publisher.producer import RedisClusterFastProducer
 from faststream.redis.response import RedisPublishCommand
 from faststream.response.publish_type import PublishType
 
-
-async def encoded_message() -> bytes:
-    return await BinaryMessageFormatV1.encode(
-        message=b"hello", headers=None, reply_to="", correlation_id="id"
-    )
+ENCODED_MESSAGE = (
+    b"\x89BIN\r\n\x1a\n\x00\x01\x00\x00\x00\x12\x00\x00\x00("
+    b"\x00\x01\x00\x0ecorrelation_id\x00\x02idhello"
+)
 
 
 @pytest.mark.redis_cluster()
@@ -44,7 +43,7 @@ class TestProducer:
         state.sync_publish.return_value = 2
 
         assert await producer.publish(command) == 2
-        state.sync_publish.assert_awaited_once_with("events", await encoded_message())
+        state.sync_publish.assert_awaited_once_with("events", ENCODED_MESSAGE)
 
     async def test_publish_list(self) -> None:
         producer, state = self.get_producer()
@@ -54,7 +53,7 @@ class TestProducer:
         state.client.rpush.return_value = 3
 
         assert await producer.publish(command) == 3
-        state.client.rpush.assert_awaited_once_with("jobs", await encoded_message())
+        state.client.rpush.assert_awaited_once_with("jobs", ENCODED_MESSAGE)
 
     async def test_publish_stream(self) -> None:
         producer, state = self.get_producer()
@@ -69,7 +68,7 @@ class TestProducer:
 
         assert await producer.publish(command) == b"1-0"
         state.client.xadd.assert_awaited_once_with(
-            name="log", fields={"__data__": await encoded_message()}, maxlen=50
+            name="log", fields={"__data__": ENCODED_MESSAGE}, maxlen=50
         )
 
     async def test_publish_to_unreachable_destination(self) -> None:

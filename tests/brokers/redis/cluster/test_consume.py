@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from faststream.message import StreamMessage
+    from faststream.redis.subscriber.usecases.basic import LogicSubscriber
 
 
 class Item(BaseModel):
@@ -98,6 +99,7 @@ class TestConsume(RedisClusterTestcaseConfig, BrokerRealConsumeTestcase):
         self, queue: str, mock: MagicMock, transport: str
     ) -> None:
         broker = self.get_broker()
+        sub: LogicSubscriber[Any, Any]
         if transport == "channel":
             sub = broker.subscriber(channel=queue, max_workers=2)
             publish = partial(broker.publish, channel=queue)
@@ -115,7 +117,6 @@ class TestConsume(RedisClusterTestcaseConfig, BrokerRealConsumeTestcase):
         )
         active = peak = 0
 
-        @sub
         async def handler(body: int) -> None:
             nonlocal active, peak
             active += 1
@@ -127,6 +128,8 @@ class TestConsume(RedisClusterTestcaseConfig, BrokerRealConsumeTestcase):
             mock(body)
             if mock.call_count == 5:
                 completed.set()
+
+        sub(handler)
 
         async with self.patch_broker(broker):
             await broker.start()
@@ -437,11 +440,13 @@ class TestConsumeStream(RedisClusterTestcaseConfig):
     ) -> None:
         broker = self.get_broker()
 
-        @broker.subscriber(
+        sub: LogicSubscriber[Any, Any] = broker.subscriber(
             stream=StreamSub(
                 queue, batch=batch, polling_interval=polling_interval, last_id="0"
             )
         )
+
+        @sub
         async def handler(body: str | list[str]) -> None:
             mock(body)
             event.set()

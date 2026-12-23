@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from typing import Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic
 
 from redis.asyncio.client import Redis
 from redis.asyncio.cluster import RedisCluster
@@ -12,21 +12,26 @@ from redis.cluster import (
     ClusterNode,
     RedisCluster as SyncRC,
 )
+from typing_extensions import TypeVar
 
 from faststream.__about__ import __version__
 from faststream._internal.utils.functions import run_in_executor
 from faststream.exceptions import IncorrectState
-from faststream.redis._compat import REDIS_V720
+from faststream.redis._compat import REDIS_V720, REDIS_V800
+
+if TYPE_CHECKING:
+    from redis.asyncio.client import PubSub
 
 if REDIS_V720:
     from redis.driver_info import DriverInfo
 
 
 ClientT = TypeVar("ClientT")
+PubSubT_co = TypeVar("PubSubT_co", covariant=True, default=Any)
 
 
-def _get_driver_info() -> dict[str, Any]:
-    if REDIS_V720:
+def _get_driver_info(*, cluster: bool = False) -> dict[str, Any]:
+    if REDIS_V800 or (REDIS_V720 and not cluster):
         return {
             "driver_info": DriverInfo(
                 name="faststream",
@@ -39,24 +44,16 @@ def _get_driver_info() -> dict[str, Any]:
     }
 
 
-class ConnectionState(ABC, Generic[ClientT]):
+class ConnectionState(ABC, Generic[ClientT, PubSubT_co]):
     """Base connection state."""
 
-    __slots__ = (
-        "_client",
-        "_connected",
-        "_options",
-        "_sync_cluster",
-        "_thread_pool",
-    )
+    __slots__ = ("_client", "_connected", "_options")
 
     def __init__(self, options: dict[str, Any] | None = None) -> None:
         self._options = options or {}
 
         self._connected = False
         self._client: ClientT | None = None
-        self._sync_cluster: Any = None
-        self._thread_pool: Any = None
 
     @property
     def client(self) -> ClientT:
@@ -82,6 +79,9 @@ class ConnectionState(ABC, Generic[ClientT]):
     @abstractmethod
     async def connect(self) -> ClientT: ...
 
+    @abstractmethod
+    def pubsub(self) -> PubSubT_co: ...
+
     async def disconnect(self) -> None:
         if self._client:
             await self._client.aclose()  # type: ignore[attr-defined]
@@ -90,7 +90,7 @@ class ConnectionState(ABC, Generic[ClientT]):
         self._connected = False
 
 
-class RedisConnectionState(ConnectionState["Redis[bytes]"]):
+class RedisConnectionState(ConnectionState["Redis[bytes]", "PubSub"]):
     __slots__ = ()
 
     async def connect(self) -> "Redis[bytes]":
@@ -104,6 +104,9 @@ class RedisConnectionState(ConnectionState["Redis[bytes]"]):
         self._connected = True
 
         return client
+
+    def pubsub(self) -> "PubSub":
+        return self.client.pubsub()
 
 
 class RedisSentinelConnectionState(RedisConnectionState):
@@ -156,7 +159,9 @@ class RedisSentinelConnectionState(RedisConnectionState):
         return client
 
 
-class RedisClusterConnectionState(ConnectionState["RedisCluster[bytes]"]):
+class RedisClusterConnectionState(
+    ConnectionState["RedisCluster[bytes]", "ClusterPubSubProxy"]
+):
     """Manages a Redis Cluster connection lifecycle.
 
     Uses an **async** ``RedisCluster`` for List/Stream/KV commands and a
@@ -165,32 +170,19 @@ class RedisClusterConnectionState(ConnectionState["RedisCluster[bytes]"]):
     ``publish`` / ``pubsub`` until ``redis-py >= 8.0.0``.
     """
 
-    __slots__ = ()
+    __slots__ = ("_sync_cluster", "_thread_pool")
 
     def __init__(self, options: dict[str, Any] | None = None) -> None:
-        self._options = options or {}
-
-        self._connected = False
-        self._client: RedisCluster[bytes] | None = None
+        super().__init__(options)
         self._sync_cluster: Any = None
         self._thread_pool: ThreadPoolExecutor | None = None
 
-    @property
-    def client(self) -> "RedisCluster[bytes]":
-        if not self._client:
-            msg = "Connection is not available yet. Please, connect the broker first."
-            raise IncorrectState(msg)
-        return self._client
-
-    def __bool__(self) -> bool:
-        return self._connected
-
     async def connect(self) -> "RedisCluster[bytes]":
         if self._connected:
-            return self._client  # type: ignore[return-value]
+            return self.client
 
         connection_kwargs = {k: v for k, v in self._options.items() if v is not None}
-        connection_kwargs |= _get_driver_info()
+        connection_kwargs |= _get_driver_info(cluster=True)
 
         client: RedisCluster[bytes] = RedisCluster(**connection_kwargs)
         self._client = client
@@ -198,39 +190,32 @@ class RedisClusterConnectionState(ConnectionState["RedisCluster[bytes]"]):
         return client
 
     async def disconnect(self) -> None:
-        if self._thread_pool is not None:
-            self._thread_pool.shutdown(wait=False)
-            self._thread_pool = None
+        try:
+            if self._sync_cluster is not None:
+                await run_in_executor(self._thread_pool, self._sync_cluster.close)
+        finally:
             self._sync_cluster = None
-        if self._client:
-            await self._client.aclose()  # type: ignore[attr-defined]
-        self._client = None
-        self._connected = False
+            if self._thread_pool is not None:
+                self._thread_pool.shutdown(wait=False)
+                self._thread_pool = None
+            await super().disconnect()
 
     async def sync_publish(self, channel: str, body: bytes) -> int:
         sync = self._get_sync_cluster()
         return await run_in_executor(self._thread_pool, sync.publish, channel, body)
 
-    def pubsub(self) -> "_SyncPubSubProxy":
-        if self._thread_pool is not None:
-            pool = self._thread_pool
-        elif self._client is not None:
-            # Test mode: store the pool so disconnect() cleans it up
-            pool = self._thread_pool = ThreadPoolExecutor(max_workers=1)
-        else:
+    def pubsub(self) -> "ClusterPubSubProxy":
+        if not self._connected:
             msg = "Pub/Sub proxy is not available"
             raise IncorrectState(msg)
 
         sync = self._get_sync_cluster()
-        return _SyncPubSubProxy(sync, pool)
+        assert self._thread_pool is not None
+        return ClusterPubSubProxy(sync, self._thread_pool)
 
     def _get_sync_cluster(self) -> Any:
         if self._sync_cluster is not None:
             return self._sync_cluster
-
-        # Test mode: _client set by _fake_connect, _connected stays False
-        if not self._connected and self._client is not None:
-            return self._client
 
         raw = self._options
         nodes = [ClusterNode(n.host, n.port) for n in raw.get("startup_nodes", [])]
@@ -243,15 +228,15 @@ class RedisClusterConnectionState(ConnectionState["RedisCluster[bytes]"]):
             startup_nodes=nodes,
             password=raw.get("password"),
             username=raw.get("username"),
-            ssl=raw.get("ssl", False),
             socket_timeout=raw.get("socket_timeout"),
             socket_connect_timeout=raw.get("socket_connect_timeout"),
+            **{k: v for k, v in raw.items() if k == "ssl" or k.startswith("ssl_")},
         )
         self._thread_pool = ThreadPoolExecutor(max_workers=4)
         return self._sync_cluster
 
 
-class _SyncPubSubProxy:
+class ClusterPubSubProxy:
     """Wraps a **sync** ``redis.cluster.RedisCluster.pubsub()`` for async use.
 
     ``redis-py``'s async ``RedisCluster`` lacks ``publish`` / ``pubsub``

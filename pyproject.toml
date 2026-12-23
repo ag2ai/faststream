@@ -231,6 +231,8 @@ module = [
     "tests.brokers.redis.call_assertions",
     "tests.brokers.redis.glob_pattern",
     "tests.brokers.redis.stream_claim",
+    "tests.brokers.redis.stream_group_pel",
+    "tests.brokers.redis.testclient",
 ]
 disallow_untyped_decorators = false
 
