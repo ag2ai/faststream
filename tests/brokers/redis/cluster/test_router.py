@@ -1,4 +1,3 @@
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -55,27 +54,47 @@ class TestRouterLocal(RedisClusterMemoryTestcaseConfig, RouterLocalTestcase):
 
         mock.assert_called_once_with(name="john", id=2)
 
-    @pytest.mark.parametrize(
-        "transport",
-        (
-            pytest.param("channel", id="channel"),
-            pytest.param("list", id="list"),
-            pytest.param("stream", id="stream"),
-        ),
-    )
-    async def test_delayed_handler_with_prefix(
-        self, queue: str, transport: str, mock: MagicMock
+    async def test_delayed_channel_handler_with_prefix(
+        self, queue: str, mock: MagicMock
     ) -> None:
         broker = self.get_broker()
 
         async def handler(body: str) -> None:
             mock(body)
 
-        destination: dict[str, Any] = {transport: queue}
-        prefixed: dict[str, Any] = {transport: "test_" + queue}
-        route = RedisRoute(handler, **destination)
+        route = RedisRoute(handler, channel=queue)
         broker.include_router(self.get_router(prefix="test_", handlers=(route,)))
         async with self.patch_broker(broker) as br:
-            await br.publish("hello", **prefixed)
+            await br.publish("hello", channel=f"test_{queue}")
+
+        mock.assert_called_once_with("hello")
+
+    async def test_delayed_list_handler_with_prefix(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        broker = self.get_broker()
+
+        async def handler(body: str) -> None:
+            mock(body)
+
+        route = RedisRoute(handler, list=queue)
+        broker.include_router(self.get_router(prefix="test_", handlers=(route,)))
+        async with self.patch_broker(broker) as br:
+            await br.publish("hello", list=f"test_{queue}")
+
+        mock.assert_called_once_with("hello")
+
+    async def test_delayed_stream_handler_with_prefix(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        broker = self.get_broker()
+
+        async def handler(body: str) -> None:
+            mock(body)
+
+        route = RedisRoute(handler, stream=queue)
+        broker.include_router(self.get_router(prefix="test_", handlers=(route,)))
+        async with self.patch_broker(broker) as br:
+            await br.publish("hello", stream=f"test_{queue}")
 
         mock.assert_called_once_with("hello")

@@ -14,29 +14,34 @@ from .basic import RedisClusterTestcaseConfig
 @pytest.mark.connected()
 @pytest.mark.asyncio()
 class TestPubSub(RedisClusterTestcaseConfig):
-    async def test_fanout(self, queue: str, mock: MagicMock, mock2: MagicMock) -> None:
+    async def test_fanout(
+        self,
+        queue: str,
+        mock: MagicMock,
+        mock2: MagicMock,
+        event: asyncio.Event,
+        event2: asyncio.Event,
+    ) -> None:
         broker = self.get_broker()
         router = self.get_router()
-        first_received = anyio.Event()
-        second_received = anyio.Event()
 
         @broker.subscriber(queue)
         async def first(body: str) -> None:
             mock(body)
-            first_received.set()
+            event.set()
 
         @router.subscriber(queue)
         async def second(body: str) -> None:
             mock2(body)
-            second_received.set()
+            event2.set()
 
         broker.include_router(router)
         async with broker:
             await broker.start()
             with anyio.fail_after(self.timeout):
                 await broker.publish("shared", queue)
-                await first_received.wait()
-                await second_received.wait()
+                await event.wait()
+                await event2.wait()
 
         mock.assert_called_once_with("shared")
         mock2.assert_called_once_with("shared")

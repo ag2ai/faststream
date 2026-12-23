@@ -1,9 +1,11 @@
 import asyncio
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, call, patch
 
 import anyio
 import pytest
+import pytest_asyncio
 
 from faststream.exceptions import NackMessage
 from faststream.redis import StreamSub
@@ -12,7 +14,7 @@ from tests.brokers.redis.stream_claim import make_pending
 from .basic import RedisClusterTestcaseConfig
 
 if TYPE_CHECKING:
-    from faststream.redis.message import RedisStreamMessage
+    from faststream.redis.subscriber.usecases import StreamSubscriber
     from faststream.redis.subscriber.usecases.basic import LogicSubscriber
 
 
@@ -120,13 +122,10 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
             call("one"),
         ]
 
-    @pytest.mark.parametrize(
-        "use_iterator",
-        (pytest.param(False, id="get-one"), pytest.param(True, id="iterator")),
-    )
-    async def test_reclaim_only_idle_entries(
-        self, queue: str, use_iterator: bool
-    ) -> None:
+    @pytest_asyncio.fixture()
+    async def subscriber_with_idle_entry(
+        self, queue: str
+    ) -> AsyncIterator["StreamSubscriber"]:
         broker = self.get_broker()
         subscriber = broker.subscriber(
             stream=StreamSub(
@@ -144,14 +143,21 @@ class TestAutoClaim(RedisClusterTestcaseConfig):
             await client.xclaim(queue, "workers", "first", 0, [idle_id], idle=120000)  # type: ignore[no-untyped-call]
             await broker.publish("unread", stream=queue)
 
-            with anyio.fail_after(self.timeout):
-                message: RedisStreamMessage | None
-                if use_iterator:
-                    message = await anext(aiter(subscriber))
-                else:
-                    message = await subscriber.get_one(timeout=self.timeout)
-                assert message is not None
-                assert await message.decode() == "idle"
+            yield subscriber
+
+    async def test_get_one_reclaims_only_idle_entries(
+        self, subscriber_with_idle_entry: "StreamSubscriber"
+    ) -> None:
+        message = await subscriber_with_idle_entry.get_one(timeout=self.timeout)
+        assert message is not None
+        assert await message.decode() == "idle"
+
+    async def test_iterator_reclaims_only_idle_entries(
+        self, subscriber_with_idle_entry: "StreamSubscriber"
+    ) -> None:
+        with anyio.fail_after(self.timeout):
+            message = await anext(aiter(subscriber_with_idle_entry))
+        assert await message.decode() == "idle"
 
     async def test_get_one_without_pending_entries(self, queue: str) -> None:
         broker = self.get_broker()

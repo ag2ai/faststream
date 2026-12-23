@@ -1,5 +1,5 @@
 import asyncio
-from functools import partial
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, call
 
@@ -24,9 +24,10 @@ from .basic import RedisClusterTestcaseConfig
 from .settings import SettingsCluster
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator
 
     from faststream.message import StreamMessage
+    from faststream.redis import RedisClusterBroker
     from faststream.redis.subscriber.usecases.basic import LogicSubscriber
 
 
@@ -87,36 +88,61 @@ class TestConsume(RedisClusterTestcaseConfig, BrokerRealConsumeTestcase):
         # The cluster can propagate publishes on different channels in either order.
         assert sorted(mock.call_args_list) == [call("one"), call("two")]
 
-    @pytest.mark.parametrize(
-        "transport",
-        (
-            pytest.param("channel", id="channel"),
-            pytest.param("list", id="list"),
-            pytest.param("stream", id="stream"),
-        ),
-    )
-    async def test_concurrent_workers(
-        self, queue: str, mock: MagicMock, transport: str
+    async def test_concurrent_channel_workers(
+        self,
+        queue: str,
+        event: asyncio.Event,
+        event2: asyncio.Event,
+        event3: asyncio.Event,
     ) -> None:
         broker = self.get_broker()
-        sub: LogicSubscriber[Any, Any]
-        if transport == "channel":
-            sub = broker.subscriber(channel=queue, max_workers=2)
-            publish = partial(broker.publish, channel=queue)
-        elif transport == "list":
-            sub = broker.subscriber(list=ListSub(queue), max_workers=2)
-            publish = partial(broker.publish, list=queue)
-        else:
-            sub = broker.subscriber(stream=StreamSub(queue, last_id="0"), max_workers=2)
-            publish = partial(broker.publish, stream=queue)
+        sub = broker.subscriber(channel=queue, max_workers=2)
 
-        both_started, release, completed = (
-            asyncio.Event(),
-            asyncio.Event(),
-            asyncio.Event(),
-        )
+        async with self._concurrent_workers(broker, sub, event, event2, event3):
+            for i in range(5):
+                await broker.publish(i, channel=queue)
+
+    async def test_concurrent_list_workers(
+        self,
+        queue: str,
+        event: asyncio.Event,
+        event2: asyncio.Event,
+        event3: asyncio.Event,
+    ) -> None:
+        broker = self.get_broker()
+        sub = broker.subscriber(list=ListSub(queue), max_workers=2)
+
+        async with self._concurrent_workers(broker, sub, event, event2, event3):
+            for i in range(5):
+                await broker.publish(i, list=queue)
+
+    async def test_concurrent_stream_workers(
+        self,
+        queue: str,
+        event: asyncio.Event,
+        event2: asyncio.Event,
+        event3: asyncio.Event,
+    ) -> None:
+        broker = self.get_broker()
+        sub = broker.subscriber(stream=StreamSub(queue, last_id="0"), max_workers=2)
+
+        async with self._concurrent_workers(broker, sub, event, event2, event3):
+            for i in range(5):
+                await broker.publish(i, stream=queue)
+
+    @asynccontextmanager
+    async def _concurrent_workers(
+        self,
+        broker: "RedisClusterBroker",
+        sub: "LogicSubscriber[Any, Any]",
+        both_started: asyncio.Event,
+        release: asyncio.Event,
+        completed: asyncio.Event,
+    ) -> "AsyncGenerator[None, None]":
         active = peak = 0
+        received: list[int] = []
 
+        @sub
         async def handler(body: int) -> None:
             nonlocal active, peak
             active += 1
@@ -125,31 +151,32 @@ class TestConsume(RedisClusterTestcaseConfig, BrokerRealConsumeTestcase):
                 both_started.set()
             await release.wait()
             active -= 1
-            mock(body)
-            if mock.call_count == 5:
+            received.append(body)
+            if len(received) == 5:
                 completed.set()
-
-        sub(handler)
 
         async with self.patch_broker(broker):
             await broker.start()
             try:
-                for i in range(5):
-                    await publish(i)
+                yield
                 await asyncio.wait_for(both_started.wait(), self.timeout)
             finally:
                 release.set()
             await asyncio.wait_for(completed.wait(), self.timeout)
 
-        assert peak == 2
-        assert sorted(mock.call_args_list) == [call(i) for i in range(5)]
+        assert (peak, sorted(received)) == (2, list(range(5)))
 
     async def test_stopping_channel_finishes_only_active_handlers(
-        self, queue: str, mock: MagicMock, mock2: MagicMock
+        self,
+        queue: str,
+        mock: MagicMock,
+        mock2: MagicMock,
+        event: asyncio.Event,
+        event2: asyncio.Event,
     ) -> None:
         broker = self.get_broker()
         sub = broker.subscriber(channel=queue, max_workers=2)
-        busy, release = asyncio.Event(), asyncio.Event()
+        busy, release = event, event2
 
         @sub
         async def handler(body: int) -> None:
@@ -203,10 +230,12 @@ class TestConsumeList(RedisClusterTestcaseConfig):
 
         assert mock.call_args_list == [call("first"), call("second")]
 
-    async def test_stop_drains_popped_messages(self, queue: str, mock: MagicMock) -> None:
+    async def test_stop_drains_popped_messages(
+        self, queue: str, mock: MagicMock, event: asyncio.Event, event2: asyncio.Event
+    ) -> None:
         broker = self.get_broker()
         sub = broker.subscriber(list=queue, max_workers=2)
-        both_started, release = asyncio.Event(), asyncio.Event()
+        both_started, release = event, event2
 
         @sub
         async def handler(body: str) -> None:
@@ -823,6 +852,7 @@ class TestConsumeStream(RedisClusterTestcaseConfig):
         self,
         queue: str,
         event: asyncio.Event,
+        event2: asyncio.Event,
         mock: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -831,9 +861,8 @@ class TestConsumeStream(RedisClusterTestcaseConfig):
         sub = broker.subscriber(
             stream=StreamSub(queue, group="workers", consumer="reader")
         )
-        exited = asyncio.Event()
         app = MagicMock()
-        app.exit.side_effect = exited.set
+        app.exit.side_effect = event2.set
 
         @sub
         async def handler(body: str) -> None:
@@ -848,7 +877,7 @@ class TestConsumeStream(RedisClusterTestcaseConfig):
                 await event.wait()
             client = await broker.connect()
             await client.delete(queue)
-            await asyncio.wait_for(exited.wait(), self.timeout)
+            await asyncio.wait_for(event2.wait(), self.timeout)
             with anyio.fail_after(self.timeout):
                 while sub.running:  # ruff: ignore[async-busy-wait]
                     await anyio.sleep(0.01)
