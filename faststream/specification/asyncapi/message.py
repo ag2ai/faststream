@@ -17,6 +17,15 @@ if TYPE_CHECKING:
 
 
 _DEFINITIONS = ("$defs", "definitions")
+_ANNOTATIONS = frozenset({
+    "title",
+    "description",
+    "default",
+    "examples",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+})
 
 
 def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
@@ -87,16 +96,7 @@ def prepare_payload(schema: dict[str, Any], *, prefix: str) -> dict[str, Any]:
             and "$id" not in target
         ):
             siblings = {k: v for k, v in body.items() if k != "$ref"}
-            annotations = {
-                "title",
-                "description",
-                "default",
-                "examples",
-                "deprecated",
-                "readOnly",
-                "writeOnly",
-            }
-            if siblings.keys() - annotations:
+            if siblings.keys() - _ANNOTATIONS:
                 body = {
                     **siblings,
                     "allOf": [deepcopy(target), *siblings.get("allOf", [])],

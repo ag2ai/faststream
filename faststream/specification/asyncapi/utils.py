@@ -61,16 +61,16 @@ def _encode_json_pointer_part(part: str) -> str:
     return quote(pointer_part, safe="~:._-")
 
 
-_SCHEMA_MAPS = {
+_SCHEMA_MAPS = frozenset({
     "properties",
     "patternProperties",
     "dependentSchemas",
     "dependencies",
     "$defs",
     "definitions",
-}
-_SCHEMA_LISTS = {"allOf", "anyOf", "oneOf", "prefixItems"}
-_SCHEMA_VALUES = {
+})
+_SCHEMA_LISTS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_SCHEMA_VALUES = frozenset({
     "additionalProperties",
     "additionalItems",
     "unevaluatedProperties",
@@ -83,7 +83,7 @@ _SCHEMA_VALUES = {
     "then",
     "else",
     "contentSchema",
-}
+})
 
 
 def _rewrite_schema_ref(value: str, root_ref: str, names: dict[str, str]) -> str:
