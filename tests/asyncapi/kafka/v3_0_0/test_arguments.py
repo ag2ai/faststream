@@ -4,12 +4,13 @@ import pytest
 from syrupy.assertion import SnapshotAssertion
 
 from faststream.kafka import KafkaBroker
+from tests.asyncapi.base.arguments import SerializerArgumentsTestcase
 from tests.asyncapi.base.body_binding import BodyBindingTestcase
 from tests.asyncapi.base.v3_0_0.arguments import ArgumentsTestcase
 
 
 @pytest.mark.kafka()
-class TestArguments(BodyBindingTestcase, ArgumentsTestcase):
+class TestArguments(SerializerArgumentsTestcase, BodyBindingTestcase, ArgumentsTestcase):
     broker_class = KafkaBroker
 
     def test_subscriber_bindings(self, snapshot_json: SnapshotAssertion) -> None:

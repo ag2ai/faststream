@@ -1,10 +1,8 @@
-import sys
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Annotated, Any, Literal
 
 import pydantic
-import pytest
 from dirty_equals import IsDict, IsPartialDict, IsStr
 from fast_depends import Depends
 
@@ -624,23 +622,22 @@ class FastAPICompatible(AsyncAPI260Factory):
             "title": "Handle:Message:Payload",
         })
 
-        fastapi_payload = schema["components"]["schemas"].get("Handle:Message:Payload")
         if self.is_fastapi:
-            if fastapi_payload:
-                assert fastapi_payload == IsPartialDict({
+            expected_schema = (
+                IsPartialDict({
                     "anyOf": [
                         {"$ref": "#/components/schemas/Sub2"},
                         {"$ref": "#/components/schemas/Sub"},
                     ],
                 })
-
-            expected_schema = (
-                IsPartialDict({"$ref": "#/components/schemas/Handle:Message:Payload"})
                 | expected_schema
             )
 
-        assert schema["components"]["messages"][key]["payload"] == expected_schema, (
-            schema["components"]
+        assert schema["components"]["messages"][key]["payload"] == {
+            "$ref": "#/components/schemas/Handle:Message:Payload"
+        }
+        assert (
+            schema["components"]["schemas"]["Handle:Message:Payload"] == expected_schema
         )
 
         assert schema["components"]["schemas"] == IsPartialDict({
@@ -709,6 +706,8 @@ class FastAPICompatible(AsyncAPI260Factory):
                     "properties": {
                         "msg": {
                             "discriminator": "type",
+                            "properties": {"type": {}},
+                            "required": ["type"],
                             "oneOf": [
                                 {"$ref": "#/components/schemas/Sub2"},
                                 {"$ref": "#/components/schemas/Sub"},
@@ -826,51 +825,3 @@ class ArgumentsTestcase(FastAPICompatible):
                     "type": "object",
                 },
             )
-
-    @pytest.mark.skipif(
-        sys.version_info >= (3, 14),
-        reason="Python 3.14 disallows redefining a class with the same name",
-    )
-    def test_overwrite_schema(self) -> None:
-        @dataclass
-        class User:
-            id: int
-            name: str = ""
-
-        broker = self.broker_class()
-
-        @broker.subscriber("test")
-        async def handle(user: User) -> None: ...
-
-        @dataclass
-        class User:  # type: ignore[no-redef]
-            id: int
-            email: str = ""
-
-        @broker.subscriber("test2")
-        async def second_handle(user: User) -> None: ...
-
-        with pytest.warns(
-            RuntimeWarning,
-            match="Overwriting the message schema, data types have the same name",
-        ):
-            schema = self.get_spec(broker).to_jsonable()
-
-        payload = schema["components"]["schemas"]
-
-        key, value = next(iter(payload.items()))
-
-        assert key == "User"
-        assert value == {
-            "properties": IsDict({
-                "id": {"title": "Id", "type": "integer"},
-                "email": {"default": "", "title": "Email", "type": "string"},
-            })
-            | IsDict({
-                "id": {"title": "Id", "type": "integer"},
-                "name": {"default": "", "title": "Name", "type": "string"},
-            }),
-            "required": ["id"],
-            "title": key,
-            "type": "object",
-        }

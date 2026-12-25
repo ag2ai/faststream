@@ -2,9 +2,12 @@ import warnings
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Optional, Union
 
-from faststream._internal._compat import DEF_KEY
 from faststream._internal.constants import ContentTypes
-from faststream.specification.asyncapi.utils import clear_key, move_pydantic_refs, ref
+from faststream.specification.asyncapi.utils import (
+    clear_key,
+    ref,
+    register_message_payload,
+)
 from faststream.specification.asyncapi.v2_6_0.schema import (
     ApplicationInfo,
     ApplicationSchema,
@@ -268,55 +271,12 @@ def _resolve_msg_payloads(
 
     Payloads and messages are editable dicts to store schemas for reference in AsyncAPI.
     """
-    one_of_list: list[Reference] = []
-    m.payload = move_pydantic_refs(m.payload, DEF_KEY)
-
-    if DEF_KEY in m.payload:
-        payloads.update(m.payload.pop(DEF_KEY))
-
-    one_of = m.payload.get("oneOf")
-    if isinstance(one_of, dict):
-        for p_title, p in one_of.items():
-            formatted_payload_title = clear_key(p_title)
-            # Promote nested Pydantic $defs from each payload into components/schemas
-            # so that referenced nested models are available globally.
-            if isinstance(p, dict) and DEF_KEY in p:
-                defs = p.pop(DEF_KEY) or {}
-                for def_name, def_schema in defs.items():
-                    payloads[clear_key(def_name)] = def_schema
-            payloads.update(p.pop(DEF_KEY, {}))
-            if formatted_payload_title not in payloads:
-                payloads[formatted_payload_title] = p
-            one_of_list.append(
-                Reference(**ref("components", "schemas", formatted_payload_title)),
-            )
-
-    elif one_of is not None:
-        # Discriminator case
-        for p in one_of:
-            p_value = next(iter(p.values()))
-            p_title = p_value.split("/")[-1]
-            p_title = clear_key(p_title)
-            if p_title not in payloads:
-                payloads[p_title] = p
-            one_of_list.append(Reference(**ref("components", "schemas", p_title)))
-
-    if not one_of_list:
-        payloads.update(m.payload.pop(DEF_KEY, {}))
-        p_title = m.payload.get("title", f"{channel_name}Payload")
-        p_title = clear_key(p_title)
-        if p_title in payloads and payloads[p_title] != m.payload:
-            warnings.warn(
-                f"Overwriting the message schema, data types have the same name: `{p_title}`",
-                RuntimeWarning,
-                stacklevel=1,
-            )
-
-        payloads[p_title] = m.payload
-        m.payload = ref("components", "schemas", p_title)
-
-    else:
-        m.payload["oneOf"] = one_of_list
+    m.payload = register_message_payload(
+        m.payload,
+        namespace=f"{channel_name}:{m.title}:Payload",
+        default_name=f"{channel_name}Payload",
+        components=payloads,
+    )
 
     assert m.title
     message_title = clear_key(m.title)
