@@ -154,7 +154,7 @@ To make your message schema reusable between different subscribers and publisher
 
 AsyncAPI payload schemas use the serializer configured on the broker, including
 `msgspec.Struct`, `msgspec.field` aliases and `msgspec.Meta` constraints. This
-requires FastDepends 4.0.0a0 or newer. Both AsyncAPI 2.6 and 3.0 are supported.
+requires FastDepends 4.0.0a1 or newer. Both AsyncAPI 2.6 and 3.0 are supported.
 
 The same backend describes subscriber bodies, publisher return annotations and
 explicit publisher `schema=` types. A subscriber with one body parameter describes

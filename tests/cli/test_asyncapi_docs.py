@@ -291,6 +291,7 @@ def test_serve_asyncapi_docs_from_file(
 def test_serve_preserves_replies(
     runner: CliRunner,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     extension: str,
 ) -> None:
     channel = {"$ref": "#/channels/responses"}
@@ -333,8 +334,9 @@ def test_serve_preserves_replies(
         json.dumps(document) if extension == "json" else yaml.safe_dump(document),
         encoding="utf-8",
     )
+    monkeypatch.chdir(tmp_path)
     with patch("faststream._internal.cli.docs.serve_app") as serve:
-        result = runner.invoke(cli, ["docs", "serve", str(path)])
+        result = runner.invoke(cli, ["docs", "serve", path.name])
 
     assert result.exit_code == 0, result.output
     served = serve.call_args.args[0].to_jsonable()

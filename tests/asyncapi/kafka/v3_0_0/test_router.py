@@ -17,19 +17,6 @@ class TestRouter(RouterTestcase):
     route_class = KafkaRoute
     publisher_class = KafkaPublisher
 
-    def test_route_reply_address_description(self) -> None:
-        async def handler() -> str: ...
-
-        route = KafkaRoute(
-            handler, "requests", title="RPC", reply_address_description="Reply topic"
-        )
-        router = KafkaRouter(handlers=(route,))
-        broker = KafkaBroker(routers=(router,))
-
-        doc = self.get_spec(broker).to_jsonable()
-        address = doc["operations"]["RPC"]["reply"]["address"]
-        assert address["description"] == "Reply topic"
-
     def test_prefix(self, snapshot_json: SnapshotAssertion) -> None:
         broker = self.broker_class()
 

@@ -1,12 +1,16 @@
-from datetime import datetime, timedelta
+from collections import deque
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Annotated, Any
+from enum import Enum
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import pytest
 from dirty_equals import IsStr
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+from typing_extensions import TypedDict
 
 from faststream.specification import AsyncAPI
 from tests.asyncapi.base.serialization import resolve_local_ref
@@ -17,6 +21,27 @@ if TYPE_CHECKING:
 
 class PublicResult(BaseModel):
     value: str = Field(serialization_alias="publicValue")
+
+
+class Payment(TypedDict):
+    total: Decimal
+
+
+@dataclass
+class Invoice:
+    amount: Decimal
+    duration: timedelta
+
+
+class Price(BaseModel):
+    amount: Decimal
+
+
+Success = Literal["ok"] | Literal["success"]  # ruff: ignore[unnecessary-literal-union]
+
+
+class Status(Enum):
+    OK = "ok"
 
 
 class EventTime(BaseModel):
@@ -33,6 +58,19 @@ class FastAPITestCase:
 
     router_class: Any
     broker_wrapper: Any
+
+    def test_reply_address_description(self) -> None:
+        router = self.router_class()
+
+        @router.subscriber(
+            "requests", title="RPC", reply_address_description="Caller inbox"
+        )
+        async def handler(msg: str) -> str: ...
+
+        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
+        reply = doc["operations"]["RPC"]["reply"]
+        address = reply.get("address", doc["channels"]["RPC:Reply"])
+        assert address["description"] == "Caller inbox"
 
     @pytest.mark.parametrize(
         ("by_alias", "key"),
@@ -176,6 +214,38 @@ class FastAPITestCase:
         assert schemas["Explicit:Reply:Message:Payload"]["items"]["type"] == "string"
 
     @pytest.mark.asyncio()
+    async def test_inferred_reply_nested_encoding(self) -> None:
+        router = self.router_class()
+
+        @router.subscriber("requests", title="RPC")
+        async def handler(msg: str) -> tuple[Invoice, Payment, deque[Decimal], Price]:
+            amount = Decimal("2.25")
+            return (
+                Invoice(amount, timedelta(seconds=12)),
+                {"total": amount},
+                deque([amount]),
+                Price(amount=amount),
+            )
+
+        async with self.broker_wrapper(router.broker) as broker:
+            response = await broker.request("hello", "requests")
+            assert await response.decode() == [
+                {"amount": 2.25, "duration": 12.0},
+                {"total": 2.25},
+                [2.25],
+                {"amount": "2.25"},
+            ]
+
+        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
+        schemas = doc["components"]["schemas"]
+        assert schemas["Invoice"]["properties"]["amount"]["type"] == "number"
+        assert schemas["Invoice"]["properties"]["duration"]["type"] == "number"
+        assert schemas["Payment"]["properties"]["total"]["type"] == "number"
+        items = schemas["RPC:Reply:Message:Payload"]["prefixItems"]
+        assert items[2]["items"]["type"] == "number"
+        assert schemas["Price"]["properties"]["amount"]["type"] == "string"
+
+    @pytest.mark.asyncio()
     async def test_reply_content_type(self) -> None:
         router = self.router_class()
 
@@ -187,15 +257,63 @@ class FastAPITestCase:
         async def explicit(msg: str) -> timedelta:
             return timedelta(seconds=12)
 
+        @router.subscriber("optional", title="Optional")
+        async def optional(msg: str) -> str | None:
+            return "ok"
+
+        @router.subscriber("status", title="Status")
+        async def status(msg: str) -> Success:
+            return "ok"
+
         doc = AsyncAPI(router.broker).to_specification().to_jsonable()
         async with self.broker_wrapper(router.broker) as broker:
-            for name in ("Inferred", "Explicit"):
+            for name in ("Inferred", "Explicit", "Optional", "Status"):
                 response = await broker.request("hello", name.lower())
                 message = doc["components"]["messages"][f"{name}:Reply:Message"]
                 assert (
                     message.get("contentType", doc["defaultContentType"])
                     == response.content_type
                 )
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(
+        ("annotation", "value", "expected"),
+        (
+            pytest.param(Decimal, Decimal("2.25"), "2.25", id="decimal"),
+            pytest.param(list[Decimal], [Decimal("2.25")], ["2.25"], id="collection"),
+            pytest.param(timedelta, timedelta(seconds=12), "PT12S", id="duration"),
+            pytest.param(
+                datetime,
+                datetime(2026, 1, 1, tzinfo=UTC),
+                "2026-01-01T00:00:00Z",
+                id="datetime",
+            ),
+            pytest.param(Status, Status.OK, "ok", id="enum"),
+        ),
+    )
+    async def test_direct_broker_reply_encoding(
+        self, annotation: Any, value: Any, expected: Any
+    ) -> None:
+        router = self.router_class()
+
+        @router.broker.subscriber("requests", title="RPC")
+        async def handler(msg: str) -> annotation:
+            return value
+
+        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
+        message = doc["components"]["messages"]["RPC:Reply:Message"]
+        async with self.broker_wrapper(router.broker) as broker:
+            response = await broker.request("hello", "requests")
+            assert await response.decode() == expected
+            assert (
+                message.get("contentType", doc["defaultContentType"])
+                == response.content_type
+            )
+
+        schema = resolve_local_ref(doc, message["payload"]["$ref"])
+        if annotation == list[Decimal]:
+            schema = schema["items"]
+        assert schema["type"] == "string"
 
     def test_reply_on_router_broker(self) -> None:
         router = self.router_class()

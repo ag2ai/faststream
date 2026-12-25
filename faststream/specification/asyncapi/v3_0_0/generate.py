@@ -236,11 +236,11 @@ def get_broker_channels(
         destination = sub.specification.reply_destination
         request_bindings = None
         if replies is not None and not sub.no_reply and destination is not None:
-            reply_payloads, reply_content_type = sub.specification.get_reply_payloads()
+            reply_payloads = sub.specification.get_reply_payloads()
             if reply_payloads:
                 request_bindings = MessageBinding.from_sub(destination.request_bindings)
         else:
-            reply_payloads, reply_content_type = [], None
+            reply_payloads = {}
 
         # A title cannot name the operations of several channels: written once
         # per channel it leaves one operation and the rest unreferenced.
@@ -286,7 +286,6 @@ def get_broker_channels(
                     operation=operations[operation_key],
                     channel_key=channel_key,
                     payloads=reply_payloads,
-                    content_type=reply_content_type,
                     header=destination.header,
                     address_description=sub.specification.config.reply_address_description,
                 )

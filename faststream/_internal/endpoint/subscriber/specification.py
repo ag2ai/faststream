@@ -7,20 +7,19 @@ from typing_extensions import (
 )
 
 from faststream._internal.configs import BrokerConfig, SubscriberSpecificationConfig
-from faststream._internal.constants import ContentTypes
 from faststream._internal.endpoint.specification import EndpointSpecification
 from faststream.exceptions import SetupError
 from faststream.specification.asyncapi.message import (
-    is_text_response,
     parse_handler_params,
     parse_handler_response,
 )
-from faststream.specification.asyncapi.utils import to_camelcase
+from faststream.specification.asyncapi.utils import schemas_equal, to_camelcase
 
 if TYPE_CHECKING:
     from faststream._internal.endpoint.subscriber.call_item import (
         CallsCollection,
     )
+    from faststream.specification.asyncapi.message import ReplyPayloads
     from faststream.specification.schema import SubscriberSpec
     from faststream.specification.schema.bindings import MessageBinding
 
@@ -107,21 +106,22 @@ class SubscriberSpecification(
 
         return payloads
 
-    def get_reply_payloads(self) -> tuple[list[dict[str, Any]], str | None]:
-        """Return the possible response bodies and their shared media type."""
-        payloads: list[dict[str, Any]] = []
-        text_only = self._outer_config.broker_codec is None
+    def get_reply_payloads(self) -> "ReplyPayloads":
+        """Group distinct reply schemas by the media type of each handler."""
+        groups: ReplyPayloads = {}
         for item in self.calls:
             call = item.dependant
             if call is None:
                 msg = "You should setup `Handler` at first."
                 raise SetupError(msg)
 
-            payload = parse_handler_response(call) or {}
-            text_only = text_only and is_text_response(call, payload)
-            if payload not in payloads:
+            payload, content_type = parse_handler_response(call)
+            if self._outer_config.broker_codec is not None:
+                content_type = None
+            payloads = groups.setdefault(content_type, [])
+            if not any(schemas_equal(payload, existing) for existing in payloads):
                 payloads.append(payload)
-        return payloads, ContentTypes.TEXT.value if text_only else None
+        return groups
 
     @property
     @abstractmethod

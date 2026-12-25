@@ -144,7 +144,7 @@ def register_payload(
         # A recursive schema must reference its final component name.
         schema = _move_schema_refs(payload, name, key, namespace, components)
         definitions = _pop_schema_definitions(schema)
-        if key not in components or _schemas_equal(components[key], schema):
+        if key not in components or schemas_equal(components[key], schema):
             break
         index += 1
         prefix = clear_key(fallback_name or f"{namespace}:{name}")
@@ -155,17 +155,17 @@ def register_payload(
     return ref("components", "schemas", key)
 
 
-def _schemas_equal(first: Any, second: Any) -> bool:
+def schemas_equal(first: Any, second: Any) -> bool:
     # Python equality treats booleans and numbers as interchangeable.
     if type(first) is not type(second):
         return False
     if isinstance(first, dict):
         return first.keys() == second.keys() and all(
-            _schemas_equal(value, second[name]) for name, value in first.items()
+            schemas_equal(value, second[name]) for name, value in first.items()
         )
     if isinstance(first, (list, tuple)):
         return len(first) == len(second) and all(
-            starmap(_schemas_equal, zip(first, second, strict=True))
+            starmap(schemas_equal, zip(first, second, strict=True))
         )
     return bool(first == second)
 
@@ -224,7 +224,7 @@ def _move_schema_refs(
             candidate == component_key
             or (
                 candidate in components
-                and not _schemas_equal(
+                and not schemas_equal(
                     components[candidate], visit(definitions[name], current_names)
                 )
             )
@@ -272,7 +272,7 @@ def _pop_schema_definitions(payload: dict[str, Any]) -> dict[str, Any]:
     for key in ("$defs", "definitions"):
         for name, schema in (payload.pop(key, None) or {}).items():
             normalized_name = clear_key(name)
-            if normalized_name in definitions and not _schemas_equal(
+            if normalized_name in definitions and not schemas_equal(
                 definitions[normalized_name], schema
             ):
                 msg = f"Conflicting schema definitions for {normalized_name!r}."

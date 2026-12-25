@@ -14,6 +14,7 @@ from tests.asyncapi.base.serialization import (
     Tree,
     assert_local_refs_resolve,
     assert_msgspec_payload,
+    resolve_local_ref,
 )
 from tests.marks import pydantic_v2
 
@@ -64,6 +65,16 @@ class ReplyTestcase(AsyncAPI300Factory):
             assert payload == {"$ref": "#/components/schemas/RPC:Reply:Message:Payload"}
         else:
             assert payload == {"$ref": f"#/components/schemas/{name}"}
+
+    def test_msgspec_mixed_literal_reply(self) -> None:
+        broker = self.broker_class(serializer=MsgSpecSerializer())
+
+        @broker.subscriber("requests", title="RPC")
+        async def handler() -> Literal["pending", 42]: ...
+
+        doc = self.get_spec(broker).to_jsonable()
+        payload = doc["components"]["messages"]["RPC:Reply:Message"]["payload"]
+        assert set(resolve_local_ref(doc, payload["$ref"])["enum"]) == {"pending", 42}
 
     def test_rpc_reply(self) -> None:
         """Fixes https://github.com/ag2ai/faststream/issues/1586."""
@@ -132,7 +143,9 @@ class ReplyTestcase(AsyncAPI300Factory):
         operations = doc["operations"]
         assert set(operations) == {"RPC", "Events", "Audit"}
         assert all("reply" not in operations[name] for name in ("Events", "Audit"))
-        assert operations["RPC"]["reply"]["channel"] == {"$ref": "#/channels/RPC:Reply"}
+        reply = operations["RPC"]["reply"]
+        assert reply["channel"] == {"$ref": "#/channels/RPC:Reply"}
+        assert reply["messages"] == [{"$ref": "#/channels/RPC:Reply/messages/Message"}]
 
     def test_no_reply_with_publishers(self) -> None:
         broker = self.broker_class()
@@ -227,11 +240,35 @@ class ReplyTestcase(AsyncAPI300Factory):
         assert_local_refs_resolve(doc)
         assert self.get_spec(broker).to_jsonable() == doc
 
+    def test_filtered_reply_distinguishes_boolean_and_number(self) -> None:
+        broker = self.broker_class()
+        sub = broker.subscriber("requests", title="RPC")
+
+        @sub(filter=lambda _: True)
+        async def boolean() -> Annotated[
+            Any, pydantic.Field(json_schema_extra={"const": True})
+        ]: ...
+
+        @sub
+        async def number() -> Annotated[
+            Any, pydantic.Field(json_schema_extra={"const": 1})
+        ]: ...
+
+        doc = self.get_spec(broker).to_jsonable()
+        payload = doc["components"]["messages"]["RPC:Reply:Message"]["payload"]
+        values = [
+            resolve_local_ref(doc, item["$ref"])["const"] for item in payload["anyOf"]
+        ]
+        assert [(type(value), value) for value in values] == [(bool, True), (int, 1)]
+
     def test_reply_content_type(self) -> None:
         broker = self.broker_class()
 
         @broker.subscriber("text", title="Text")
         async def text() -> str: ...
+
+        @broker.subscriber("optional", title="Optional")
+        async def optional() -> str | None: ...
 
         @broker.subscriber("status", title="Status")
         async def status() -> Annotated[Literal["pending", "done"], pydantic.Field()]: ...
@@ -255,9 +292,36 @@ class ReplyTestcase(AsyncAPI300Factory):
         assert messages["Text:Reply:Message"]["contentType"] == "text/plain"
         assert messages["Status:Reply:Message"]["contentType"] == "text/plain"
         assert doc["defaultContentType"] == "application/json"
-        for name in ("Amount", "Binary", "Mixed"):
-            assert "contentType" not in messages[f"{name}:Reply:Message"]
-        assert len(messages["Mixed:Reply:Message"]["payload"]["anyOf"]) == 2
+        assert messages["Optional:Reply:Message"]["contentType"] == "text/plain"
+        assert (
+            messages["Binary:Reply:Message"]["contentType"] == "application/octet-stream"
+        )
+        assert "contentType" not in messages["Amount:Reply:Message"]
+
+        reply = doc["operations"]["Mixed"]["reply"]
+        text_ref, json_ref = reply["messages"]
+        text_link = resolve_local_ref(doc, text_ref["$ref"])
+        json_link = resolve_local_ref(doc, json_ref["$ref"])
+        text_message = resolve_local_ref(doc, text_link["$ref"])
+        json_message = resolve_local_ref(doc, json_link["$ref"])
+        assert text_message["contentType"] == "text/plain"
+        assert resolve_local_ref(doc, text_message["payload"]["$ref"])["type"] == "string"
+        assert "contentType" not in json_message
+        assert json_message["payload"] == {"$ref": "#/components/schemas/Out"}
+        assert_local_refs_resolve(doc)
+
+    def test_msgspec_binary_reply(self) -> None:
+        broker = self.broker_class(serializer=MsgSpecSerializer())
+
+        @broker.subscriber("requests", title="RPC")
+        async def handler() -> bytes: ...
+
+        doc = self.get_spec(broker).to_jsonable()
+        message = doc["components"]["messages"]["RPC:Reply:Message"]
+        assert message["contentType"] == "application/octet-stream"
+        payload = resolve_local_ref(doc, message["payload"]["$ref"])
+        assert payload["format"] == "binary"
+        assert "contentEncoding" not in payload
 
     def test_reply_unresolved_annotation(self) -> None:
         broker = self.broker_class(apply_types=False)
@@ -316,7 +380,6 @@ class ReplyTestcase(AsyncAPI300Factory):
         ("annotation", "apply_types"),
         (
             pytest.param(Opaque, True, id="opaque"),
-            pytest.param(Literal["pending", 42], True, id="mixed-literals"),
             pytest.param(list[int] | list[str], False, id="array-union"),
             pytest.param(Response | int, False, id="response-union"),
             pytest.param("Unavailable", False, id="unresolved"),

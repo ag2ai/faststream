@@ -175,13 +175,15 @@ unconstrained. Without a model override, `-> None` describes an empty reply,
 while `Any` or a missing annotation leaves the payload unconstrained.
 For example, FastAPI encodes a return value annotated with `list[Decimal]`
 as JSON numbers. With `response_model=list[Decimal]`, it encodes the values
-as strings.
+as strings. A handler registered directly with `@router.broker.subscriber`
+uses the broker's encoder, which also serializes these decimals as strings
+with the default Pydantic serializer.
 
-With the default codec, a handler returning `str` sends plain text.
-Its reply message sets `contentType` to `text/plain`.
-If filtered handlers have different return types, the reply lists the
-possible schemas under `anyOf`. When they mix text and JSON, the message
-omits `contentType` and inherits the document's default.
+With the default codec, FastStream describes `str` and `str | None` replies
+as `text/plain` and raw `bytes` as `application/octet-stream`.
+If filtered handlers return both text and JSON, the reply channel lists
+a separate message for each format. When several return types share a
+format, their message lists the possible schemas under `anyOf`.
 
 ## Generate Schema.json, customize and serve it
 
