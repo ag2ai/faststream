@@ -77,6 +77,7 @@ def create_subscriber(
     # Specification information
     title_: str | None,
     description_: str | None,
+    reply_address_description: str | None = None,
     include_in_schema: bool,
 ) -> "LogicSubscriber[Any]":
     _validate_input_for_misconfigure(
@@ -168,6 +169,7 @@ def create_subscriber(
         filter_subjects=list(config.filter_subjects or ()),
         title_=title_,
         description_=description_,
+        reply_address_description=reply_address_description,
         include_in_schema=include_in_schema,
     )
 

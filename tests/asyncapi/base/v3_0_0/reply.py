@@ -95,6 +95,28 @@ class ReplyTestcase(AsyncAPI300Factory):
             "result": {"title": "Result", "type": "string"},
         }
 
+    def test_reply_address_description(self) -> None:
+        broker = self.broker_class()
+
+        @broker.subscriber(
+            "requests",
+            title="RPC",
+            description="Order requests",
+            reply_address_description="Order updates for the caller",
+        )
+        async def handler(request: In) -> Out: ...
+
+        doc = self.get_spec(broker).to_jsonable()
+        assert doc["channels"]["RPC"]["description"] == "Order requests"
+        reply = doc["operations"]["RPC"]["reply"]
+        if self.reply_header:
+            assert reply["address"] == {
+                "location": "$message.header#/reply_to",
+                "description": "Order updates for the caller",
+            }
+        else:
+            assert "address" not in reply
+
     def test_reply_independent_of_publishers(self) -> None:
         broker = self.broker_class()
 

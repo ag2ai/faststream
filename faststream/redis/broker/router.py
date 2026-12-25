@@ -107,6 +107,7 @@ class RedisRoute(SubscriberRoute):
         no_reply: bool = False,
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
         persistent: bool = True,
@@ -140,6 +141,8 @@ class RedisRoute(SubscriberRoute):
                 AsyncAPI subscriber object title.
             description:
                 AsyncAPI subscriber object description. Uses decorated docstring as default.
+            reply_address_description:
+                Description of the reply address in AsyncAPI 3.
             include_in_schema:
                 Whetever to include operation in AsyncAPI schema or not.
             max_workers:
@@ -162,6 +165,7 @@ class RedisRoute(SubscriberRoute):
             no_reply=no_reply,
             title=title,
             description=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
             persistent=persistent,
             codec=codec,

@@ -340,6 +340,7 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -364,6 +365,7 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
                 no_reply=no_reply,
                 title=title,
                 description=description,
+                reply_address_description=reply_address_description,
                 include_in_schema=include_in_schema,
                 # FastAPI args
                 response_model=response_model,

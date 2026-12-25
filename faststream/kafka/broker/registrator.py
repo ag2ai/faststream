@@ -98,6 +98,7 @@ class KafkaRegistrator(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
     ) -> "ConcurrentBetweenPartitionsSubscriber": ...
 
@@ -148,6 +149,7 @@ class KafkaRegistrator(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
     ) -> "DefaultSubscriber": ...
 
@@ -198,6 +200,7 @@ class KafkaRegistrator(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
     ) -> "BatchSubscriber": ...
 
@@ -248,6 +251,7 @@ class KafkaRegistrator(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
     ) -> Union[
         "DefaultSubscriber",
@@ -302,6 +306,7 @@ class KafkaRegistrator(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
     ) -> Union[
         "DefaultSubscriber",
@@ -502,6 +507,7 @@ class KafkaRegistrator(
             no_reply: Whether to disable **FastStream** RPC and Reply To auto responses or not.
             title: Specification subscriber object title.
             description: Specification subscriber object description. " "Uses decorated docstring as default.
+            reply_address_description: Description of the reply address in AsyncAPI 3.
             include_in_schema: Whetever to include operation in Specification schema or not.
             persistent: Whether to make the subscriber persistent or not.
         """
@@ -547,6 +553,7 @@ class KafkaRegistrator(
             # Specification
             title_=title,
             description_=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
         )
 

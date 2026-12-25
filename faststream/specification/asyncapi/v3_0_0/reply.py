@@ -21,6 +21,7 @@ class Reply:
     payloads: list[dict[str, Any]]
     content_type: str | None
     header: str | None
+    address_description: str | None = None
 
     def register(
         self,
@@ -48,7 +49,10 @@ class Reply:
             messages={"Message": Reference(**ref("components", "messages", title))},
         )
         self.operation.reply = OperationReply(
-            address=OperationReplyAddress(location=f"$message.header#/{self.header}")
+            address=OperationReplyAddress(
+                location=f"$message.header#/{self.header}",
+                description=self.address_description,
+            )
             if self.header
             else None,
             channel=Reference(**ref("channels", name)),

@@ -283,6 +283,7 @@ def get_broker_channels(
                     payloads=reply_payloads,
                     content_type=reply_content_type,
                     header=destination.header,
+                    address_description=sub.specification.config.reply_address_description,
                 )
 
     for pub in filter(lambda p: p.specification.include_in_schema, broker.publishers):

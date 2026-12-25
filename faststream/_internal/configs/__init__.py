@@ -8,7 +8,7 @@ from .broker import (
 from .endpoint import PublisherUsecaseConfig, SubscriberUsecaseConfig
 from .specification import (
     PublisherSpecificationConfig,
-    SpecificationConfig as SubscriberSpecificationConfig,
+    SubscriberSpecificationConfig,
 )
 
 __all__ = (

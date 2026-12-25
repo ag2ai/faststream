@@ -397,6 +397,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "CoreSubscriber": ...
 
     @overload
@@ -442,6 +444,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "PushStreamSubscriber": ...
 
     @overload
@@ -487,6 +491,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "PullStreamSubscriber": ...
 
     @overload
@@ -532,6 +538,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "ConcurrentPullStreamSubscriber": ...
 
     @overload
@@ -577,6 +585,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "BatchPullStreamSubscriber": ...
 
     @overload
@@ -622,6 +632,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> Union["PullStreamSubscriber", "BatchPullStreamSubscriber"]: ...
 
     @overload
@@ -667,6 +679,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "KeyValueWatchSubscriber": ...
 
     @overload
@@ -712,6 +726,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "ObjStoreWatchSubscriber": ...
 
     @overload
@@ -757,6 +773,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "LogicSubscriber[Any]": ...
 
     @override
@@ -802,6 +820,8 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
+        *,
+        reply_address_description: str | None = None,
     ) -> "LogicSubscriber[Any]":
         """Creates NATS subscriber object.
 
@@ -840,6 +860,7 @@ class NatsRouter(StreamRouter["Msg"]):
             no_reply: Whether to disable **FastStream** RPC and Reply To auto responses or not.
             title: AsyncAPI subscriber object title.
             description: AsyncAPI subscriber object description. Uses decorated docstring as default.
+            reply_address_description: AsyncAPI 3 description of the JetStream reply address.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
             response_model: The type to use for the response.
                 It could be any valid Pydantic *field* type. So, it doesn't have to
@@ -932,6 +953,7 @@ class NatsRouter(StreamRouter["Msg"]):
                 no_reply=no_reply,
                 title=title,
                 description=description,
+                reply_address_description=reply_address_description,
                 include_in_schema=include_in_schema,
                 dependencies=dependencies,
                 # FastAPI args

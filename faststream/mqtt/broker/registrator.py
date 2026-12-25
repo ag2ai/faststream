@@ -46,6 +46,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
     ) -> "MQTTSubscriber":
         """Subscribe a handler to an MQTT topic.
@@ -66,6 +67,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
             persistent: Whether to retain the subscriber across broker restarts.
             title: AsyncAPI subscriber object title.
             description: AsyncAPI subscriber object description.
+            reply_address_description: MQTT uses a native reply address, so AsyncAPI omits this description.
             include_in_schema: Whether to include operation in AsyncAPI schema.
         """
         subscriber = create_subscriber(
@@ -78,6 +80,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
             max_workers=max_workers,
             title_=title,
             description_=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
         )
 

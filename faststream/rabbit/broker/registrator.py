@@ -53,6 +53,7 @@ class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
     ) -> "RabbitSubscriber":
         """Subscribe a handler to a RabbitMQ queue.
@@ -70,6 +71,7 @@ class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
             no_reply (bool, optional): Whether to disable **FastStream** RPC and Reply To auto responses or not.
             title (Optional[str], optional): AsyncAPI subscriber object title.
             description (Optional[str], optional): AsyncAPI subscriber object description. Uses decorated docstring as default.
+            reply_address_description: RabbitMQ uses a native reply address, so AsyncAPI omits this description.
             include_in_schema (bool, optional): Whether to include operation in AsyncAPI schema or not.
             persistent (bool): Whether to make the subscriber persistent or not.
 
@@ -89,6 +91,7 @@ class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
             # specification args
             title_=title,
             description_=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
         )
 

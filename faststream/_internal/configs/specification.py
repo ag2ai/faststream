@@ -11,5 +11,10 @@ class SpecificationConfig:
 
 
 @dataclass(kw_only=True)
+class SubscriberSpecificationConfig(SpecificationConfig):
+    reply_address_description: str | None = None
+
+
+@dataclass(kw_only=True)
 class PublisherSpecificationConfig(SpecificationConfig):
     schema_: Any | None
