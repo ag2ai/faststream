@@ -1,40 +1,20 @@
-import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from nats.errors import ConnectionClosedError, TimeoutError
 from nats.js.errors import ServiceUnavailableError
 
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    WorkerPoolConsumeManager,
+)
 from faststream._internal.endpoint.subscriber.dispatcher import DirectDispatcher
+from faststream._internal.endpoint.subscriber.exceptions import (
+    ConsumeRetryAfterException,
+    ConsumeStopException,
+)
 from faststream.nats import JStream, NatsBroker, PullSub
 from faststream.nats.subscriber.usecases import ConcurrentPullStreamSubscriber
-
-
-class _FakeSubscription:
-    def __init__(self, messages: int = 2) -> None:
-        self.messages = messages
-        self.fetch_requests: list[int] = []
-        self.next_fetch_started = asyncio.Event()
-
-    async def fetch(
-        self,
-        *,
-        batch: int,
-        timeout: float | None,
-        min_pending: int | None = None,
-        min_ack_pending: int | None = None,
-    ) -> list[object]:
-        self.fetch_requests.append(batch)
-        if len(self.fetch_requests) <= self.messages:
-            return [object()]
-
-        self.next_fetch_started.set()
-        await asyncio.Event().wait()
-        return []
-
-    async def unsubscribe(self) -> None:
-        pass
 
 
 def _create_concurrent_pull_subscriber(
@@ -50,12 +30,20 @@ def _create_concurrent_pull_subscriber(
         max_workers=max_workers,
     )
     assert isinstance(subscriber, ConcurrentPullStreamSubscriber)
+    subscriber._post_start()
     return subscriber
 
 
 @pytest.mark.asyncio()
 @pytest.mark.nats()
 class TestConcurrentPullStreamSubscriber:
+    async def test_uses_worker_pool_manager_with_direct_dispatcher(self) -> None:
+        subscriber = _create_concurrent_pull_subscriber(max_workers=3)
+
+        assert isinstance(subscriber.consume_dispatcher, DirectDispatcher)
+        assert isinstance(subscriber.consume_manager, WorkerPoolConsumeManager)
+        assert subscriber.consume_manager.worker_count == 3
+
     @pytest.mark.parametrize(
         ("batch_size", "max_workers"),
         (
@@ -63,7 +51,7 @@ class TestConcurrentPullStreamSubscriber:
             pytest.param(1, 3, id="batch-smaller-than-workers"),
         ),
     )
-    async def test_pull_waits_for_worker_capacity(
+    async def test_fetch_one_always_requests_single_message(
         self,
         batch_size: int,
         max_workers: int,
@@ -73,142 +61,45 @@ class TestConcurrentPullStreamSubscriber:
             batch_size=batch_size,
             max_workers=max_workers,
         )
-        subscription: Any = _FakeSubscription(messages=max_workers)
+        raw_msg = object()
+        subscription: Any = AsyncMock()
+        subscription.fetch = AsyncMock(return_value=[raw_msg])
         subscriber.subscription = subscription
 
-        handlers_started = 0
-        all_handlers_started = asyncio.Event()
-        release_handler = asyncio.Semaphore(0)
+        result = await subscriber._fetch_one_for_consume()
 
-        async def consume(message: object) -> None:
-            nonlocal handlers_started
-            handlers_started += 1
-            if handlers_started == max_workers:
-                all_handlers_started.set()
-            await release_handler.acquire()
+        assert result is raw_msg
+        subscription.fetch.assert_awaited_once_with(
+            batch=1,
+            timeout=subscriber.pull_sub.timeout,
+            min_pending=subscriber.pull_sub.min_pending,
+            min_ack_pending=subscriber.pull_sub.min_ack_pending,
+        )
 
-        assert isinstance(subscriber.consume_dispatcher, DirectDispatcher)
-        subscriber.consume_dispatcher.consume_func = consume
-        subscriber._post_start()
-        subscriber.consume_manager.run_consume_loop()
-
-        try:
-            await asyncio.wait_for(all_handlers_started.wait(), timeout=1.0)
-            assert subscription.fetch_requests == [1] * max_workers
-
-            release_handler.release()
-            await asyncio.wait_for(subscription.next_fetch_started.wait(), timeout=1.0)
-            assert subscription.fetch_requests == [1] * (max_workers + 1)
-        finally:
-            for _ in range(max_workers):
-                release_handler.release()
-            await asyncio.wait_for(subscriber.stop(), timeout=1.0)
-
-    async def test_continues_after_timeout(self) -> None:
-        """Fixes https://github.com/ag2ai/faststream/issues/2563."""
-        subscriber = _create_concurrent_pull_subscriber(max_workers=2)
-        second_fetch_started = asyncio.Event()
-        fetch_requests: list[int] = []
-
-        class _TimeoutOnceSubscription:
-            async def fetch(
-                self,
-                *,
-                batch: int,
-                timeout: float | None,
-                min_pending: int | None = None,
-                min_ack_pending: int | None = None,
-            ) -> list[object]:
-                fetch_requests.append(batch)
-                if len(fetch_requests) == 1:
-                    raise TimeoutError
-                second_fetch_started.set()
-                await asyncio.Event().wait()
-                return []
-
-            async def unsubscribe(self) -> None:
-                pass
-
-        subscription: Any = _TimeoutOnceSubscription()
+    async def test_fetch_one_returns_none_on_timeout(self) -> None:
+        subscriber = _create_concurrent_pull_subscriber()
+        subscription: Any = AsyncMock()
+        subscription.fetch = AsyncMock(side_effect=TimeoutError)
         subscriber.subscription = subscription
-        subscriber._post_start()
-        subscriber.consume_manager.run_consume_loop()
 
-        try:
-            await asyncio.wait_for(second_fetch_started.wait(), timeout=1.0)
-            assert fetch_requests == [1, 1]
-        finally:
-            await asyncio.wait_for(subscriber.stop(), timeout=1.0)
+        assert await subscriber._fetch_one_for_consume() is None
 
-    async def test_backs_off_after_service_unavailable(self) -> None:
-        subscriber = _create_concurrent_pull_subscriber(max_workers=2)
-        retried_after_backoff = asyncio.Event()
-        fetch_requests: list[int] = []
-
-        class _UnavailableSubscription:
-            async def fetch(
-                self,
-                *,
-                batch: int,
-                timeout: float | None,
-                min_pending: int | None = None,
-                min_ack_pending: int | None = None,
-            ) -> list[object]:
-                fetch_requests.append(batch)
-                if len(fetch_requests) <= 2:
-                    raise ServiceUnavailableError
-                retried_after_backoff.set()
-                await asyncio.Event().wait()
-                return []
-
-            async def unsubscribe(self) -> None:
-                pass
-
-        subscription: Any = _UnavailableSubscription()
+    async def test_fetch_one_retries_on_service_unavailable(self) -> None:
+        subscriber = _create_concurrent_pull_subscriber()
+        subscription: Any = AsyncMock()
+        subscription.fetch = AsyncMock(side_effect=ServiceUnavailableError)
         subscriber.subscription = subscription
-        subscriber._post_start()
 
-        with patch(
-            "faststream._internal.endpoint.subscriber.consume_manager.asyncio.sleep",
-            new_callable=AsyncMock,
-        ) as sleep_mock:
-            subscriber.consume_manager.run_consume_loop()
-            try:
-                await asyncio.wait_for(retried_after_backoff.wait(), timeout=1.0)
-                assert fetch_requests == [1, 1, 1]
-                sleep_mock.assert_awaited_with(5)
-            finally:
-                await asyncio.wait_for(subscriber.stop(), timeout=1.0)
+        with pytest.raises(ConsumeRetryAfterException) as exc_info:
+            await subscriber._fetch_one_for_consume()
 
-    async def test_stops_cleanly_on_connection_closed(self) -> None:
-        subscriber = _create_concurrent_pull_subscriber(max_workers=2)
-        fetch_requests: list[int] = []
+        assert exc_info.value.delay == 5
 
-        class _ClosedSubscription:
-            async def fetch(
-                self,
-                *,
-                batch: int,
-                timeout: float | None,
-                min_pending: int | None = None,
-                min_ack_pending: int | None = None,
-            ) -> list[object]:
-                fetch_requests.append(batch)
-                raise ConnectionClosedError
-
-            async def unsubscribe(self) -> None:
-                pass
-
-        subscription: Any = _ClosedSubscription()
+    async def test_fetch_one_stops_on_connection_closed(self) -> None:
+        subscriber = _create_concurrent_pull_subscriber()
+        subscription: Any = AsyncMock()
+        subscription.fetch = AsyncMock(side_effect=ConnectionClosedError)
         subscriber.subscription = subscription
-        subscriber._post_start()
-        subscriber.consume_manager.run_consume_loop()
 
-        try:
-            await asyncio.wait_for(
-                asyncio.gather(*subscriber.tasks_supervisor.tasks),
-                timeout=1.0,
-            )
-            assert fetch_requests == [1, 1]
-        finally:
-            await asyncio.wait_for(subscriber.stop(), timeout=1.0)
+        with pytest.raises(ConsumeStopException):
+            await subscriber._fetch_one_for_consume()

@@ -226,8 +226,10 @@ class TestRedisBroker(
         connection.pubsub.side_effect = lambda: pub_sub
         connection.aclose = AsyncMock()
 
+        connection.ping = AsyncMock(return_value=True)
         connection.xack = AsyncMock()
         connection.xdel = AsyncMock()
+        connection.xrevrange = AsyncMock(return_value=[])
 
         connection_state = broker.config.broker_config.connection
         connection_state._client = connection

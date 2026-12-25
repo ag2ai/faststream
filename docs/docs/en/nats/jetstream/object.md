@@ -26,8 +26,8 @@ The main difference between *KV* and *Object* storages is that in the *Object* s
 
 First of all, you need to create an *Object Storage* object and put some value to it:
 
-```python linenums="1" hl_lines="11-12"
-{! docs_src/nats/js/object.py [ln:1-2,3,5,7-10,23-26] !}
+```python linenums="1" hl_lines="14-15"
+{! docs_src/nats/js/object.py [ln:1-4,6,8-13,26-29] !}
 ```
 
 !!! tip
@@ -48,7 +48,7 @@ async def handler(filename: str):
 **NATS** delivers you just a filename (and some more metainformation you can access via `message.raw_message`) because files can be any size. The framework should protect your service from memory overflow, so we can't load the whole file content right into memory. But you can do it manually the following way:
 
 ```python linenums="1" hl_lines="1 6 10-11"
-{! docs_src/nats/js/object.py [ln:6-7,12-20] !}
+{! docs_src/nats/js/object.py [ln:7-8,15-23] !}
 ```
 
 !!! note

@@ -2,7 +2,7 @@ from collections import defaultdict
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING, Any, Optional, cast, overload
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import anyio
 from nats.aio.msg import Msg
@@ -136,12 +136,29 @@ class TestNatsBroker(
         **kwargs: Any,
     ) -> None:
         if not broker.config.connection_state:
-            broker.config.connection_state.connect(AsyncMock(), AsyncMock())
+            broker.config.connection_state.connect(*_make_fake_connection())
 
     def _fake_start(self, broker: NatsBroker, *args: Any, **kwargs: Any) -> None:
         if not broker.config.connection_state:
-            broker.config.connection_state.connect(AsyncMock(), AsyncMock())
+            broker.config.connection_state.connect(*_make_fake_connection())
         return super()._fake_start(broker, *args, **kwargs)
+
+
+def _make_fake_connection() -> tuple[AsyncMock, AsyncMock]:
+    connection = AsyncMock()
+    connection._remove_sub = MagicMock()
+
+    sub = AsyncMock()
+    sub._stop_processing = MagicMock()
+    sub._conn = connection
+    sub._sub = None
+
+    connection.subscribe.return_value = sub
+
+    jetstream = AsyncMock()
+    jetstream.subscribe.return_value = sub
+
+    return connection, jetstream
 
 
 class FakeProducer(NatsFastProducer):

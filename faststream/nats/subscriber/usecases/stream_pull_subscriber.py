@@ -1,5 +1,4 @@
-import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from contextlib import suppress
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Optional, cast
@@ -17,6 +16,7 @@ from faststream._internal.endpoint.subscriber import (
 from faststream._internal.endpoint.subscriber.consume_manager import (
     ConsumeManagerProto,
     LoopBasedConsumeManager,
+    WorkerPoolConsumeManager,
 )
 from faststream._internal.endpoint.subscriber.utils import weak_method
 from faststream._internal.endpoint.utils import process_msg
@@ -41,7 +41,7 @@ class PullStreamSubscriber(StreamSubscriber):
     __slots__ = ("pull_sub",)
 
     subscription: Optional["JetStreamContext.PullSubscription"]
-    consume_manager: LoopBasedConsumeManager[list[Msg]] | LoopBasedConsumeManager[Msg]
+    consume_manager: LoopBasedConsumeManager[list[Msg]] | WorkerPoolConsumeManager[Msg]
 
     def __init__(
         self,
@@ -214,28 +214,27 @@ class PullStreamSubscriber(StreamSubscriber):
 
 
 class ConcurrentPullStreamSubscriber(PullStreamSubscriber):
-    __slots__ = ("fetch_lock", "max_workers")
+    __slots__ = ("max_workers",)
 
     def __init__(self, config: "NatsSubscriberConfig", *args: Any, **kwargs: Any) -> None:
         self.max_workers = config.max_workers
-        self.fetch_lock = asyncio.Lock()
         config.max_workers = 1
         super().__init__(config, *args, **kwargs)
 
     @override
     def _make_consume_manager(self) -> ConsumeManagerProto:
-        return LoopBasedConsumeManager(
-            fetch_funcs=(weak_method(self._fetch_one_for_consume),) * self.max_workers,
+        return WorkerPoolConsumeManager(
+            fetch_func=weak_method(self._fetch_one_for_consume),
             consume_func=self.consume_dispatcher.dispatch,
             tasks_supervisor=self.tasks_supervisor,
+            worker_count=self.max_workers,
         )
 
-    async def _fetch_one_for_consume(self) -> Sequence[Msg]:
+    async def _fetch_one_for_consume(self) -> Msg | None:
         assert self.subscription
-        async with self.fetch_lock:
-            if msg := (await super()._fetch_for_consume(batch_size=1)):
-                return msg[0]
-            return ()
+        if msg := (await super()._fetch_for_consume(batch_size=1)):
+            return msg[0][0]
+        return None
 
 
 class BatchPullStreamSubscriber(

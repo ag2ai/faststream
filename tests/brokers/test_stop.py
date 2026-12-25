@@ -134,12 +134,19 @@ class _DummySubscriber(SubscriberUsecase[Any, Any]):
 
     @override
     def _make_consume_manager(self) -> ConsumeManagerProto:
-        async def on_drain() -> None:
-            self.events.append(f"drain:running={self.running}")
-            if self._drain_hook is not None:
-                await self._drain_hook()
+        sub = self
 
-        return ManualCleanupConsumeManager(on_drain)
+        class _RecordingConsumeManager(ManualCleanupConsumeManager):
+            @override
+            def stop(self) -> None:
+                sub.events.append(f"stop:running={sub.running}")
+
+        async def on_drain() -> None:
+            sub.events.append(f"drain:running={sub.running}")
+            if sub._drain_hook is not None:
+                await sub._drain_hook()
+
+        return _RecordingConsumeManager(on_drain)
 
     @override
     async def _stop_receiving(self) -> None:
@@ -209,6 +216,7 @@ class TestSubscriberStop:
         assert not sub.running
         assert sub.events == [
             "stop_receiving:running=True",
+            "stop:running=False",
             "close_transport",
         ]
 

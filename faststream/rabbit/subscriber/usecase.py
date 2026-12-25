@@ -4,7 +4,6 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 import anyio
-from aio_pika.exceptions import ChannelInvalidStateError
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
@@ -226,11 +225,7 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
     async def _process_message_on_shutdown(self, msg: "IncomingMessage") -> Any:
         if self.__no_ack:
             return await self.process_message(msg)
-
-        # A delivery that arrives while `stop` cancels the consumer goes back to
-        # the queue right away instead of staying unacknowledged until the channel closes.
-        with contextlib.suppress(ChannelInvalidStateError):
-            await msg.reject(requeue=True)
+        await msg.reject(requeue=True)
         return None
 
     @override
