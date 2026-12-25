@@ -15,7 +15,9 @@ class KafkaSubscriberSpecification(
 ):
     __slots__ = ()
 
-    reply_destination = ReplyDestination(header="reply_to")
+    @property
+    def reply_destination(self) -> ReplyDestination:
+        return ReplyDestination(header="reply_to")
 
     @property
     def topics(self) -> list[str]:
