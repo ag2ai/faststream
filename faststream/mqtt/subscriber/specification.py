@@ -9,6 +9,7 @@ from faststream.specification.asyncapi.utils import resolve_payloads
 from faststream.specification.schema import Message, Operation, SubscriberSpec
 from faststream.specification.schema.bindings import (
     ChannelBinding,
+    MessageBinding,
     OperationBinding,
     mqtt as mqtt_bindings,
 )
@@ -36,7 +37,18 @@ class MQTTSubscriberSpecification(
     def reply_destination(self) -> ReplyDestination | None:
         if self._outer_config.version == "3.1.1":
             return None
-        return ReplyDestination()
+
+        description = self.config.reply_address_description
+        if description is None:
+            return ReplyDestination()
+
+        return ReplyDestination(
+            request_bindings=MessageBinding(
+                mqtt=mqtt_bindings.MessageBinding(
+                    responseTopic={"type": "string", "description": description},
+                ),
+            ),
+        )
 
     @property
     def address(self) -> str:

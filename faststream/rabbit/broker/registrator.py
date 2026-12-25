@@ -71,7 +71,7 @@ class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
             no_reply (bool, optional): Whether to disable **FastStream** RPC and Reply To auto responses or not.
             title (Optional[str], optional): AsyncAPI subscriber object title.
             description (Optional[str], optional): AsyncAPI subscriber object description. Uses decorated docstring as default.
-            reply_address_description: RabbitMQ uses a native reply address, so AsyncAPI omits this description.
+            reply_address_description: Description of the reply channel in AsyncAPI 3.
             include_in_schema (bool, optional): Whether to include operation in AsyncAPI schema or not.
             persistent (bool): Whether to make the subscriber persistent or not.
 

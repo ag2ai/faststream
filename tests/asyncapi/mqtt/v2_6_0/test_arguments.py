@@ -13,6 +13,17 @@ from tests.asyncapi.base.v2_6_0.arguments import ArgumentsTestcase
 class TestArguments(SerializerArgumentsTestcase, BodyBindingTestcase, ArgumentsTestcase):
     broker_class = MQTTBroker
 
+    def test_reply_address_description_omitted(self) -> None:
+        broker = self.broker_class(version="5.0")
+
+        @broker.subscriber(
+            "requests", title="RPC", reply_address_description="Client response topic"
+        )
+        async def handler() -> str: ...
+
+        doc = self.get_spec(broker).to_jsonable()
+        assert "bindings" not in doc["components"]["messages"]["RPC:Message"]
+
     def test_subscriber_bindings(self, snapshot_json: SnapshotAssertion) -> None:
         broker = self.broker_class()
 

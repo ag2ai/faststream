@@ -144,7 +144,7 @@ When a caller supplies a reply destination, FastStream can send the handler's
 return value there automatically. Annotate the return type to document the
 response in **AsyncAPI 3**.
 
-```python linenums="1" hl_lines="17-19"
+```python linenums="1" hl_lines="21 23"
 {! docs_src/getting_started/asyncapi/rpc.py !}
 ```
 
@@ -152,6 +152,18 @@ In the generated document, the `Greet` operation receives a `GreetingRequest`.
 Its `reply` points to the `Greet:Reply` channel, whose message carries a
 `Greeting`. The channel has no fixed address because the caller chooses it.
 You can still attach publishers to the handler. Each has its own operation.
+
+Use `reply_address_description` to explain where the caller receives the
+reply. The default is `None`, which omits the description.
+
+- RabbitMQ, NATS Core, and MQTT 5.0 use native reply addresses. FastStream
+  adds the description to the reply channel (`channels["Greet:Reply"].description`
+  in the example) and omits `reply.address`.
+- For [MQTT 5.0](../../mqtt/rpc.md){.internal-link}, the request message
+  also carries the description in `bindings.mqtt.responseTopic.description`.
+- Kafka (AIOKafka and Confluent), Redis, and NATS JetStream read the address
+  from the `reply_to` header. FastStream sets `reply.address.description`
+  alongside `reply.address.location`.
 
 Set `no_reply=True` on the subscriber to disable automatic replies and omit
 `reply` from the document. Transports without automatic reply support and

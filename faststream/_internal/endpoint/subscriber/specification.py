@@ -22,6 +22,7 @@ if TYPE_CHECKING:
         CallsCollection,
     )
     from faststream.specification.schema import SubscriberSpec
+    from faststream.specification.schema.bindings import MessageBinding
 
 
 T_SpecificationConfig = TypeVar313(
@@ -34,9 +35,10 @@ T_BrokerConfig = TypeVar313("T_BrokerConfig", bound=BrokerConfig, default=Broker
 
 @dataclass(frozen=True, slots=True)
 class ReplyDestination:
-    """Where the parser finds the reply address, if exposed as a header."""
+    """How the request message carries the reply address."""
 
     header: str | None = None
+    request_bindings: "MessageBinding | None" = None
 
 
 class SubscriberSpecification(

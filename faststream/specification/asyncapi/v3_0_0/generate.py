@@ -26,6 +26,7 @@ from faststream.specification.asyncapi.v3_0_0.schema import (
     Tag,
 )
 from faststream.specification.asyncapi.v3_0_0.schema.bindings import (
+    MessageBinding,
     OperationBinding,
     http as http_bindings,
 )
@@ -233,18 +234,22 @@ def get_broker_channels(
     for sub in filter(lambda s: s.specification.include_in_schema, broker.subscribers):
         sub_schema = sub.schema()
         destination = sub.specification.reply_destination
-        reply_payloads, reply_content_type = (
-            sub.specification.get_reply_payloads()
-            if replies is not None and not sub.no_reply and destination is not None
-            else ([], None)
-        )
+        request_bindings = None
+        if replies is not None and not sub.no_reply and destination is not None:
+            reply_payloads, reply_content_type = sub.specification.get_reply_payloads()
+            if reply_payloads:
+                request_bindings = MessageBinding.from_sub(destination.request_bindings)
+        else:
+            reply_payloads, reply_content_type = [], None
 
         # A title cannot name the operations of several channels: written once
         # per channel it leaves one operation and the rest unreferenced.
         sub_title = sub.specification.config.title_ if len(sub_schema) == 1 else None
 
         for sub_key, sub_channel in sub_schema.items():
-            channel_obj = Channel.from_sub(sub_channel, servers=channel_servers)
+            channel_obj = Channel.from_sub(
+                sub_channel, servers=channel_servers, request_bindings=request_bindings
+            )
 
             channel_key = clear_key(sub_key)
             if channel_key in channels:

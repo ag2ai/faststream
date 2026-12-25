@@ -201,7 +201,7 @@ class RabbitRoute(SubscriberRoute):
                 AsyncAPI subscriber object description.
                 Uses decorated docstring as default.
             reply_address_description:
-                RabbitMQ uses a native reply address, so AsyncAPI omits this description.
+                Description of the reply channel in AsyncAPI 3.
             include_in_schema:
                 Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the subscriber persistent or not.

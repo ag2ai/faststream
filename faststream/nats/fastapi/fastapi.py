@@ -860,7 +860,7 @@ class NatsRouter(StreamRouter["Msg"]):
             no_reply: Whether to disable **FastStream** RPC and Reply To auto responses or not.
             title: AsyncAPI subscriber object title.
             description: AsyncAPI subscriber object description. Uses decorated docstring as default.
-            reply_address_description: AsyncAPI 3 description of the JetStream reply address.
+            reply_address_description: AsyncAPI 3 description of the Core reply channel or JetStream reply address.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
             response_model: The type to use for the response.
                 It could be any valid Pydantic *field* type. So, it doesn't have to

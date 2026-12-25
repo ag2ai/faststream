@@ -25,6 +25,7 @@ async def test_rpc_reply() -> None:
     assert document["operations"]["Greet"]["reply"]["channel"] == {
         "$ref": "#/channels/Greet:Reply",
     }
+    assert document["channels"]["Greet:Reply"]["description"] == "Client callback queue"
     assert document["components"]["messages"]["Greet:Reply:Message"]["payload"] == {
         "$ref": "#/components/schemas/Greeting",
     }

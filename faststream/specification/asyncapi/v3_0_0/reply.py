@@ -45,6 +45,7 @@ class Reply:
             payload=payloads[0] if len(payloads) == 1 else {"anyOf": payloads},
         )
         channels[name] = Channel(
+            description=None if self.header else self.address_description,
             servers=channels[self.channel_key].servers,
             messages={"Message": Reference(**ref("components", "messages", title))},
         )

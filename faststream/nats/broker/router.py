@@ -191,7 +191,7 @@ class NatsRoute(SubscriberRoute):
                 AsyncAPI subscriber object description.
                 "Uses decorated docstring as default.
             reply_address_description:
-                AsyncAPI 3 description of the JetStream reply address.
+                AsyncAPI 3 description of the Core reply channel or JetStream reply address.
             include_in_schema:
                 Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the subscriber persistent or not.

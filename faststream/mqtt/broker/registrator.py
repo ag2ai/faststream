@@ -67,7 +67,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
             persistent: Whether to retain the subscriber across broker restarts.
             title: AsyncAPI subscriber object title.
             description: AsyncAPI subscriber object description.
-            reply_address_description: MQTT uses a native reply address, so AsyncAPI omits this description.
+            reply_address_description: Description of the MQTT 5.0 response topic and reply channel in AsyncAPI 3.
             include_in_schema: Whether to include operation in AsyncAPI schema.
         """
         subscriber = create_subscriber(

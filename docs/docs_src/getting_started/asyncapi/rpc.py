@@ -15,6 +15,10 @@ class Greeting(BaseModel):
     text: str
 
 
-@broker.subscriber("greetings", title="Greet")
+@broker.subscriber(
+    "greetings",
+    title="Greet",
+    reply_address_description="Client callback queue",
+)
 async def greet(request: GreetingRequest) -> Greeting:
     return Greeting(text=f"Hello, {request.name}!")

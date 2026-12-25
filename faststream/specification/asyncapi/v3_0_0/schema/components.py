@@ -3,7 +3,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from faststream._internal._compat import PYDANTIC_V2
-from faststream.specification.asyncapi.v2_6_0.schema.message import Message
+from faststream.specification.asyncapi.v3_0_0.schema.message import Message
 
 
 class Components(BaseModel):

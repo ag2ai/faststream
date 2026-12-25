@@ -7,11 +7,18 @@ from faststream.mqtt import TestMQTTBroker
 @pytest.mark.mqtt()
 @pytest.mark.asyncio()
 async def test_mqtt5_rpc_example() -> None:
-    from docs.docs_src.mqtt.rpc.mqtt5 import broker, demo, echo
+    from docs.docs_src.mqtt.rpc.mqtt5 import app, broker, demo, echo
 
     async with TestMQTTBroker(broker):
         await demo()
         echo.mock.assert_called_once_with("hello")
+
+    doc = app.schema.to_specification().to_jsonable()
+    request = doc["components"]["messages"]["rpc.echo:Echo:SubscribeMessage"]
+    assert request["bindings"]["mqtt"]["responseTopic"] == {
+        "type": "string",
+        "description": "Private topic for the caller's echo reply",
+    }
 
 
 @pytest.mark.mqtt()
