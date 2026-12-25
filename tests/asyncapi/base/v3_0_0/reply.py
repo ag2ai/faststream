@@ -34,19 +34,24 @@ class Out(pydantic.BaseModel):
 SerializedInt = Annotated[int, pydantic.PlainSerializer(str, return_type=str)]
 
 
+def _failing_schema_hook(annotation: type) -> dict[str, Any]:
+    msg = "schema_hook failed"
+    raise TypeError(msg)
+
+
 class ReplyTestcase(AsyncAPI300Factory):
     broker_class: Any
     reply_header = False
 
     @pytest.mark.parametrize(
-        "annotation",
+        ("annotation", "name"),
         (
-            pytest.param(Item, id="struct"),
-            pytest.param(list[Item], id="collection"),
-            pytest.param(Tree, id="recursive"),
+            pytest.param(Item, Item.__name__, id="struct"),
+            pytest.param(list[Item], Item.__name__, id="collection"),
+            pytest.param(Tree, Tree.__name__, id="recursive"),
         ),
     )
-    def test_msgspec_reply(self, annotation: Any) -> None:
+    def test_msgspec_reply(self, annotation: Any, name: str) -> None:
         broker = self.broker_class(serializer=MsgSpecSerializer())
 
         @broker.subscriber("requests", title="RPC")
@@ -54,7 +59,6 @@ class ReplyTestcase(AsyncAPI300Factory):
 
         doc = self.get_spec(broker).to_jsonable()
         assert_msgspec_payload(doc, annotation)
-        name = "Tree" if annotation is Tree else "Item"
         payload = doc["components"]["messages"]["RPC:Reply:Message"]["payload"]
         if annotation == list[Item]:
             assert payload == {"$ref": "#/components/schemas/RPC:Reply:Message:Payload"}
@@ -91,14 +95,10 @@ class ReplyTestcase(AsyncAPI300Factory):
             "result": {"title": "Result", "type": "string"},
         }
 
-    @pytest.mark.parametrize(
-        "disabled",
-        (pytest.param(False, id="automatic"), pytest.param(True, id="no-reply")),
-    )
-    def test_reply_independent_of_publishers(self, disabled: bool) -> None:
+    def test_reply_independent_of_publishers(self) -> None:
         broker = self.broker_class()
 
-        @broker.subscriber("requests", title="RPC", no_reply=disabled)
+        @broker.subscriber("requests", title="RPC")
         @broker.publisher("events", title="Events")
         @broker.publisher("audit", title="Audit")
         async def handler(request: In) -> Out: ...
@@ -107,18 +107,26 @@ class ReplyTestcase(AsyncAPI300Factory):
         operations = doc["operations"]
         assert set(operations) == {"RPC", "Events", "Audit"}
         assert all("reply" not in operations[name] for name in ("Events", "Audit"))
-        if disabled:
-            assert "reply" not in operations["RPC"]
-            assert set(doc["channels"]) == set(operations)
-            assert set(doc["components"]["messages"]) == {
-                "RPC:SubscribeMessage",
-                "Events:Message",
-                "Audit:Message",
-            }
-        else:
-            assert operations["RPC"]["reply"]["channel"] == {
-                "$ref": "#/channels/RPC:Reply"
-            }
+        assert operations["RPC"]["reply"]["channel"] == {"$ref": "#/channels/RPC:Reply"}
+
+    def test_no_reply_with_publishers(self) -> None:
+        broker = self.broker_class()
+
+        @broker.subscriber("requests", title="RPC", no_reply=True)
+        @broker.publisher("events", title="Events")
+        @broker.publisher("audit", title="Audit")
+        async def handler(request: In) -> Out: ...
+
+        doc = self.get_spec(broker).to_jsonable()
+        operations = doc["operations"]
+        assert set(operations) == {"RPC", "Events", "Audit"}
+        assert all("reply" not in operation for operation in operations.values())
+        assert set(doc["channels"]) == set(operations)
+        assert set(doc["components"]["messages"]) == {
+            "RPC:SubscribeMessage",
+            "Events:Message",
+            "Audit:Message",
+        }
 
     def test_empty_and_unknown_reply(self) -> None:
         broker = self.broker_class()
@@ -254,28 +262,30 @@ class ReplyTestcase(AsyncAPI300Factory):
             {"type": "null"},
         ]
 
-    @pytest.mark.parametrize(
-        "disabled",
-        (pytest.param(False, id="automatic"), pytest.param(True, id="no-reply")),
-    )
-    def test_msgspec_reply_schema_hook_error(self, disabled: bool) -> None:
-        def hook(annotation: type) -> dict[str, Any]:
-            msg = "schema_hook failed"
-            raise TypeError(msg)
+    def test_msgspec_reply_schema_hook_error(self) -> None:
+        broker = self.broker_class(
+            serializer=MsgSpecSerializer(schema_hook=_failing_schema_hook)
+        )
 
-        broker = self.broker_class(serializer=MsgSpecSerializer(schema_hook=hook))
-
-        @broker.subscriber("requests", title="RPC", no_reply=disabled)
+        @broker.subscriber("requests", title="RPC")
         async def handler() -> Opaque: ...
 
         # Even an unsupported response must leave the 2.6 export untouched.
         AsyncAPI(broker, schema_version="2.6.0").to_specification()
-        if disabled:
-            doc = self.get_spec(broker).to_jsonable()
-            assert "reply" not in doc["operations"]["RPC"]
-        else:
-            with pytest.raises(TypeError, match="schema_hook failed"):
-                self.get_spec(broker)
+        with pytest.raises(TypeError, match="schema_hook failed"):
+            self.get_spec(broker)
+
+    def test_msgspec_no_reply_skips_schema_hook(self) -> None:
+        broker = self.broker_class(
+            serializer=MsgSpecSerializer(schema_hook=_failing_schema_hook)
+        )
+
+        @broker.subscriber("requests", title="RPC", no_reply=True)
+        async def handler() -> Opaque: ...
+
+        AsyncAPI(broker, schema_version="2.6.0").to_specification()
+        doc = self.get_spec(broker).to_jsonable()
+        assert "reply" not in doc["operations"]["RPC"]
 
     @pytest.mark.parametrize(
         ("annotation", "apply_types"),
@@ -375,7 +385,9 @@ class ReplyTestcase(AsyncAPI300Factory):
         async def handler(body: Node) -> Node: ...
 
         schemas = self.get_spec(broker).to_jsonable()["components"]["schemas"]
-        for key in ("Node", "Node:Reply"):
-            assert schemas[key]["properties"]["children"]["items"] == {
-                "$ref": f"#/components/schemas/{key}",
-            }
+        assert schemas["Node"]["properties"]["children"]["items"] == {
+            "$ref": "#/components/schemas/Node",
+        }
+        assert schemas["Node:Reply"]["properties"]["children"]["items"] == {
+            "$ref": "#/components/schemas/Node:Reply",
+        }

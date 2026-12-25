@@ -18,12 +18,28 @@ class Action(str, Enum):
     RECEIVE = "receive"
 
 
-class OperationReplyAddress(BaseModel, extra="allow"):
+class OperationReplyAddress(BaseModel):
+    if PYDANTIC_V2:
+        model_config = {"extra": "allow"}
+
+    else:
+
+        class Config:
+            extra = "allow"
+
     location: str
     description: str | None = None
 
 
-class OperationReply(BaseModel, extra="allow"):
+class OperationReply(BaseModel):
+    if PYDANTIC_V2:
+        model_config = {"extra": "allow"}
+
+    else:
+
+        class Config:
+            extra = "allow"
+
     channel: Reference | None = None
     messages: list[Reference] | None = None
     address: Reference | OperationReplyAddress | None = None
