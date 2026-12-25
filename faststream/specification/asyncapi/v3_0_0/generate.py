@@ -220,7 +220,6 @@ def get_broker_server(
 def get_broker_channels(
     broker: "BrokerUsecase[MsgType, ConnectionType, Any]",
     servers: list[str] | None = None,
-    *,
     replies: dict[str, Reply] | None = None,
 ) -> tuple[dict[str, Channel], dict[str, Operation]]:
     """Get the broker channels for an application."""

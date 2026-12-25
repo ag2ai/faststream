@@ -50,7 +50,6 @@ class Channel(BaseModel):
         cls,
         subscriber: SubscriberSpec,
         servers: list[dict[str, str]] | None = None,
-        *,
         request_bindings: MessageBinding | None = None,
     ) -> Self:
         message = subscriber.operation.message

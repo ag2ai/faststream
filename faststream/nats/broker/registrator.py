@@ -85,7 +85,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "CoreSubscriber": ...
 
@@ -126,7 +125,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "PushStreamSubscriber": ...
 
@@ -167,7 +165,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "PullStreamSubscriber": ...
 
@@ -208,7 +205,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "ConcurrentPullStreamSubscriber": ...
 
@@ -249,7 +245,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "BatchPullStreamSubscriber": ...
 
@@ -290,7 +285,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> Union["PullStreamSubscriber", "BatchPullStreamSubscriber"]: ...
 
@@ -331,7 +325,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "KeyValueWatchSubscriber": ...
 
@@ -372,7 +365,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "ObjStoreWatchSubscriber": ...
 
@@ -413,7 +405,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "LogicSubscriber[Any]": ...
 
@@ -454,7 +445,6 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
-        *,
         reply_address_description: str | None = None,
     ) -> "LogicSubscriber[Any]":
         """Creates NATS subscriber object.

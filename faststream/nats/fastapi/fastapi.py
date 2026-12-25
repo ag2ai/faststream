@@ -397,7 +397,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "CoreSubscriber": ...
 
@@ -444,7 +443,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "PushStreamSubscriber": ...
 
@@ -491,7 +489,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "PullStreamSubscriber": ...
 
@@ -538,7 +535,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "ConcurrentPullStreamSubscriber": ...
 
@@ -585,7 +581,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "BatchPullStreamSubscriber": ...
 
@@ -632,7 +627,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> Union["PullStreamSubscriber", "BatchPullStreamSubscriber"]: ...
 
@@ -679,7 +673,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "KeyValueWatchSubscriber": ...
 
@@ -726,7 +719,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "ObjStoreWatchSubscriber": ...
 
@@ -773,7 +765,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "LogicSubscriber[Any]": ...
 
@@ -820,7 +811,6 @@ class NatsRouter(StreamRouter["Msg"]):
         response_model_exclude_unset: bool = False,
         response_model_exclude_defaults: bool = False,
         response_model_exclude_none: bool = False,
-        *,
         reply_address_description: str | None = None,
     ) -> "LogicSubscriber[Any]":
         """Creates NATS subscriber object.

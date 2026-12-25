@@ -129,7 +129,6 @@ class NatsRoute(SubscriberRoute):
         include_in_schema: bool = True,
         persistent: bool = True,
         codec: Optional["CodecProto"] = None,
-        *,
         reply_address_description: str | None = None,
     ) -> None:
         """Initialized NatsRoute.
