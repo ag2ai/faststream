@@ -32,7 +32,18 @@ if TYPE_CHECKING:
 
 _DEFINITIONS = ("$defs", "definitions")
 _UNION_TYPES = frozenset({Union, UnionType})
-_CONTAINERS = frozenset({list, tuple, set, frozenset, dict, Mapping, Sequence}) | _UNION_TYPES
+_CONTAINERS = (
+    frozenset({list, tuple, set, frozenset, dict, Mapping, Sequence}) | _UNION_TYPES
+)
+_ANNOTATIONS = frozenset({
+    "title",
+    "description",
+    "default",
+    "examples",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+})
 
 
 def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
@@ -215,16 +226,7 @@ def prepare_payload(schema: dict[str, Any], *, prefix: str) -> dict[str, Any]:
             and "$id" not in target
         ):
             siblings = {k: v for k, v in body.items() if k != "$ref"}
-            annotations = {
-                "title",
-                "description",
-                "default",
-                "examples",
-                "deprecated",
-                "readOnly",
-                "writeOnly",
-            }
-            if siblings.keys() - annotations:
+            if siblings.keys() - _ANNOTATIONS:
                 body = {
                     **siblings,
                     "allOf": [deepcopy(target), *siblings.get("allOf", [])],
@@ -281,7 +283,13 @@ def _field_title(parameter: "OptionItem") -> str | None:
     metadata: Sequence[Any] = (
         get_args(annotation)[1:] if get_origin(annotation) is Annotated else ()
     )
-    for value in reversed((*metadata, parameter.default_value)):
+    values = (*metadata, parameter.default_value)
+    # Pydantic applies schema extras after merging field titles.
+    for value in reversed(values):
+        extra = getattr(value, "json_schema_extra", None)
+        if isinstance(extra, dict) and isinstance(title := extra.get("title"), str):
+            return title
+    for value in reversed(values):
         extra = getattr(value, "extra_json_schema", None)
         if isinstance(extra, dict) and isinstance(title := extra.get("title"), str):
             return title

@@ -7,9 +7,8 @@ from urllib.parse import urlparse
 from faststream._internal.constants import ContentTypes
 from faststream.specification.asyncapi.utils import (
     clear_key,
-    move_schema_refs,
-    pop_schema_definitions,
     ref,
+    register_message_payload,
 )
 from faststream.specification.asyncapi.v3_0_0.reply import Reply
 from faststream.specification.asyncapi.v3_0_0.schema import (
@@ -358,47 +357,13 @@ def _resolve_msg_payloads(
 ) -> Reference:
     assert isinstance(m.payload, dict)
 
-    m.payload = move_schema_refs(
-        m.payload, root_name=f"{channel_name}:{message_name}:Payload", components=payloads
+    namespace = f"{channel_name}:{message_name}:Payload"
+    m.payload = register_message_payload(
+        m.payload, namespace=namespace, default_name=namespace, components=payloads
     )
 
     message_name = clear_key(message_name)
     channel_name = clear_key(channel_name)
-
-    payloads.update(pop_schema_definitions(m.payload))
-
-    one_of = m.payload.get("oneOf", None)
-    if isinstance(one_of, dict):
-        one_of_list = []
-        processed_payloads: dict[str, dict[str, Any]] = {}
-        for name, payload in one_of.items():
-            # Promote nested Pydantic $defs from each payload into components/schemas
-            # so that referenced nested models are available globally.
-            if isinstance(payload, dict):
-                payloads.update(pop_schema_definitions(payload))
-            processed_payloads[clear_key(name)] = payload
-            one_of_list.append(Reference(**ref("components", "schemas", name)))
-
-        payloads.update(processed_payloads)
-        m.payload["oneOf"] = one_of_list
-        assert m.title
-        messages[clear_key(m.title)] = m
-        return Reference(
-            **ref("components", "messages", f"{channel_name}:{message_name}"),
-        )
-
-    payload_name = m.payload.get("title", f"{channel_name}:{message_name}:Payload")
-    payload_name = clear_key(payload_name)
-
-    if payload_name in payloads and payloads[payload_name] != m.payload:
-        warnings.warn(
-            f"Overwriting the message schema, data types have the same name: `{payload_name}`",
-            RuntimeWarning,
-            stacklevel=1,
-        )
-
-    payloads[payload_name] = m.payload
-    m.payload = ref("components", "schemas", payload_name)
     assert m.title
     messages[clear_key(m.title)] = m
     return Reference(

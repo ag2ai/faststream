@@ -10,11 +10,11 @@ from faststream._internal.endpoint.subscriber import SubscriberUsecase
 from faststream.message import StreamMessage
 
 
-class _RecordingSubscriber(SubscriberUsecase[Any]):
+class _RecordingSubscriber(SubscriberUsecase[Any, Any]):
     def __init__(self, events: list[str]) -> None:
         self.events = events
 
-    async def stop(self) -> None:
+    async def stop(self, blocking: bool = True) -> None:
         self.events.append("enter")
         # a shutdown that awaits one subscriber at a time has nothing else to run here
         await anyio.lowlevel.checkpoint()
@@ -31,12 +31,12 @@ class _RecordingSubscriber(SubscriberUsecase[Any]):
 
 
 class _StoppingBroker(BrokerUsecase[Any, Any, Any]):
-    def __init__(self, subscribers: list[SubscriberUsecase[Any]]) -> None:
+    def __init__(self, subscribers: list[SubscriberUsecase[Any, Any]]) -> None:
         self._stopping = subscribers
         self.running = True
 
     @property
-    def subscribers(self) -> list[SubscriberUsecase[Any]]:
+    def subscribers(self) -> list[SubscriberUsecase[Any, Any]]:
         return self._stopping
 
     async def _connect(self) -> Any:
@@ -70,7 +70,7 @@ async def test_subscribers_stop_together() -> None:
 
 
 class _FailingSubscriber(_RecordingSubscriber):
-    async def stop(self) -> None:
+    async def stop(self, blocking: bool = True) -> None:
         self.events.append("fail")
         msg = "stop failed"
         raise RuntimeError(msg)

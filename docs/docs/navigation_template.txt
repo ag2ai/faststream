@@ -117,6 +117,8 @@ search:
         - [Key-Value Storage](nats/jetstream/key-value.md)
         - [Object Storage](nats/jetstream/object.md)
         - [Acknowledgement](nats/jetstream/ack.md)
+        - [Atomic Batch Publishing](nats/jetstream/atomic-batch.md)
+        - [Distributed Counters](nats/jetstream/counter.md)
     - [Publishing](nats/publishing/index.md)
     - [RPC](nats/rpc.md)
     - [Message Information](nats/message.md)
@@ -155,5 +157,6 @@ search:
 - [Used By](who-uses.md)
 - Contributing
     - [Development](getting-started/contributing/CONTRIBUTING.md)
+    - [AI Policy](getting-started/contributing/ai-policy.md)
     - [Documentation](getting-started/contributing/docs.md)
 - [Release Notes](release.md)

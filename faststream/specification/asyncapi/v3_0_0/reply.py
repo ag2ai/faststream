@@ -2,12 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from faststream.specification.asyncapi.message import prepare_payload
-from faststream.specification.asyncapi.utils import (
-    clear_key,
-    move_schema_refs,
-    pop_schema_definitions,
-    ref,
-)
+from faststream.specification.asyncapi.utils import ref, register_payload
 
 from .schema import (
     Channel,
@@ -70,17 +65,10 @@ def _register_payload(
         return payload
 
     prepared = prepare_payload(payload, prefix=prefix)
-    base = clear_key(prepared["title"])
-    name = base
-    index = 0
-    while True:
-        body = move_schema_refs(
-            prepared, root_name=prefix, components=schemas, component_name=name
-        )
-        definitions = pop_schema_definitions(body)
-        if name not in schemas or schemas[name] == body:
-            schemas.update(definitions)
-            schemas[name] = body
-            return ref("components", "schemas", name)
-        index += 1
-        name = f"{base}:Reply" if index == 1 else f"{base}:Reply:{index}"
+    return register_payload(
+        prepared,
+        name=prepared["title"],
+        namespace=prefix,
+        components=schemas,
+        fallback_name=f"{prepared['title']}:Reply",
+    )
