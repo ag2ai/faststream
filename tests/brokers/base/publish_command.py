@@ -406,3 +406,26 @@ class BatchKeysTestcase(BaseTestcaseConfig[Any]):
             await publisher.publish(None)
 
         mock.assert_called_once_with((None,))
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize("default_key", (b"default", None))
+    async def test_unkeyed_publish_message_wrapper_unwraps_body_in_batch(
+        self,
+        queue: str,
+        mock: MagicMock,
+        default_key: bytes | None,
+    ) -> None:
+        broker = self.get_broker()
+        publisher = broker.publisher(queue, batch=True, key=default_key)
+
+        @broker.subscriber(queue, batch=True)
+        async def handle(msg: list[str]) -> None:
+            mock(msg)
+
+        async with self.patch_broker(broker):
+            await publisher.publish(
+                self.publish_message_cls("hello"),
+                self.publish_message_cls("world"),
+            )
+
+        mock.assert_called_once_with(["hello", "world"])
