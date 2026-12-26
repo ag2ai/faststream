@@ -3,9 +3,14 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 import anyio
-from nats.errors import ConnectionClosedError, TimeoutError
+from nats.errors import TimeoutError
 from typing_extensions import override
 
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    LoopBasedConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import weak_method
 from faststream._internal.endpoint.utils import process_msg
 from faststream.nats.parser import KvParser
 from faststream.nats.subscriber.adapters import UnsubscribeAdapter
@@ -31,6 +36,7 @@ class KeyValueWatchSubscriber(
 
     subscription: Optional["UnsubscribeAdapter[KeyValue.KeyWatcher]"]
     _fetch_sub: UnsubscribeAdapter["KeyValue.KeyWatcher"] | None
+    consume_manager: "LoopBasedConsumeManager[KeyValue.Entry]"
 
     def __init__(
         self,
@@ -169,22 +175,28 @@ class KeyValueWatchSubscriber(
             ),
         )
 
-        self.tasks_supervisor.add_task(self.__consume_watch)
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume),),
+            consume_func=self.consume_dispatcher.dispatch,
+            tasks_supervisor=self.tasks_supervisor,
+        )
 
-    async def __consume_watch(self) -> None:
-        assert self.subscription, "You should call `create_subscription` at first."
-
-        key_watcher = self.subscription.obj
-
-        while self.running:
-            with suppress(ConnectionClosedError, TimeoutError):
-                message = cast(
+    async def _fetch_for_consume(self) -> tuple["KeyValue.Entry", ...]:
+        assert self.subscription
+        with (
+            suppress(TimeoutError),
+            self.consume_manager.shutdown_cancel_scope(),
+        ):
+            if (
+                msg := cast(
                     "KeyValue.Entry | None",
-                    await key_watcher.updates(self.kv_watch.timeout),  # type: ignore[no-untyped-call]
+                    await self.subscription.obj.updates(self.kv_watch.timeout),  # type: ignore[no-untyped-call]
                 )
-
-                if message:
-                    await self.consume_dispatcher.dispatch(message)
+            ) is not None:
+                return (msg,)
+        return ()
 
     @override
     def _make_response_publisher(

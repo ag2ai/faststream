@@ -263,6 +263,9 @@ class ClusterPubSubProxy:
     async def unsubscribe(self) -> None:
         await run_in_executor(self._pool, self._psub.unsubscribe)
 
+    async def punsubscribe(self, *patterns: str) -> None:
+        await run_in_executor(self._pool, self._psub.punsubscribe, *patterns)
+
     async def get_message(
         self,
         ignore_subscribe_messages: bool = False,

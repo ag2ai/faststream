@@ -30,6 +30,21 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
         raise NotImplementedError
 
     @pytest.mark.asyncio()
+    async def test_subscriber_has_no_reference_cycles(self, queue: str) -> None:
+        broker = self.get_broker()
+        args, kwargs = self.get_subscriber_params(queue, persistent=False)
+
+        gc.disable()
+        try:
+            sub = broker.subscriber(*args, **kwargs)
+            sub.consume_manager = sub._make_consume_manager()
+            sub_ref = ref(sub)
+            del sub
+            assert sub_ref() is None
+        finally:
+            gc.enable()
+
+    @pytest.mark.asyncio()
     async def test_broker_keeps_only_persistent_endpoints(self, queue: str) -> None:
         broker = self.get_broker()
         args, kwargs = self.get_subscriber_params(queue)

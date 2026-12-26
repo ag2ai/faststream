@@ -207,16 +207,26 @@ class TestRedisBroker(
 
         pub_sub = AsyncMock()
 
-        async def get_msg(*args: Any, timeout: float, **kwargs: Any) -> None:
+        async def get_msg(
+            *args: Any,
+            ignore_subscribe_messages: bool = False,
+            timeout: float,
+            **kwargs: Any,
+        ) -> dict[str, Any] | None:
+            if not ignore_subscribe_messages:
+                return {"type": "subscribe"}
             await anyio.sleep(timeout)
+            return None
 
         pub_sub.get_message = get_msg
 
         connection.pubsub.side_effect = lambda: pub_sub
         connection.aclose = AsyncMock()
 
+        connection.ping = AsyncMock(return_value=True)
         connection.xack = AsyncMock()
         connection.xdel = AsyncMock()
+        connection.xrevrange = AsyncMock(return_value=[])
 
         connection_state = cast("MagicMock", broker.config.broker_config.connection)
         connection_state.client = connection

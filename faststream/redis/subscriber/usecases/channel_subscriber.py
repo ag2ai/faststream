@@ -74,13 +74,16 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
             await psub.psubscribe(self.channel.name)
         else:
             await psub.subscribe(self.channel.name)
-
-        await super().start(psub)
+        await self._wait_subscribe_ack()
+        await super().start()
 
     @override
     async def _stop_receiving(self) -> None:
         if self.subscription is not None:
-            await self.subscription.unsubscribe()
+            if self.channel.pattern:
+                await self.subscription.punsubscribe(self.channel.name)
+            else:
+                await self.subscription.unsubscribe()
 
     @override
     async def _close_transport(self) -> None:
@@ -104,9 +107,8 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
         raw_message: PubSubMessage | None = None
 
         with anyio.move_on_after(timeout):
-            while (raw_message := await self._get_message(self.subscription)) is None:  # ruff: ignore[async-busy-wait]
+            while (raw_message := await self._get_message()) is None:  # ruff: ignore[async-busy-wait]
                 await anyio.sleep(sleep_interval)
-
         context = self._outer_config.context
         async_parser, async_decoder = self._get_parser_and_decoder()
 
@@ -138,7 +140,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
         while True:
             with anyio.move_on_after(timeout):
                 while (  # ruff: ignore[async-busy-wait]
-                    raw_message := await self._get_message(self.subscription)
+                    raw_message := await self._get_message()
                 ) is None:
                     await anyio.sleep(sleep_interval)
 
@@ -155,10 +157,20 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
             )
             yield msg
 
-    async def _get_message(
-        self, psub: "RPubSub | ClusterPubSubProxy"
-    ) -> PubSubMessage | None:
-        raw_msg = await psub.get_message(
+    async def _wait_subscribe_ack(self, timeout: float = 3.0) -> None:
+        """Drain the initial subscribe/psubscribe ack before start() returns."""
+        assert self.subscription
+        ack = await self.subscription.get_message(
+            ignore_subscribe_messages=False,
+            timeout=timeout,
+        )
+        if ack is None:
+            msg = f"Timed out waiting for subscribe ack on `{self.channel.name}`"
+            raise TimeoutError(msg)
+
+    async def _get_message(self) -> PubSubMessage | None:
+        assert self.subscription
+        raw_msg = await self.subscription.get_message(
             ignore_subscribe_messages=True,
             timeout=self.channel.polling_interval,
         )
@@ -173,6 +185,6 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
 
         return None
 
-    async def _get_msgs(self, psub: "RPubSub | ClusterPubSubProxy") -> None:
-        if msg := await self._get_message(psub):
-            await self.consume_dispatcher.dispatch(msg)
+    async def _get_msgs(self) -> tuple[PubSubMessage, ...]:
+        msg = await self._get_message()
+        return (msg,) if msg is not None else ()
