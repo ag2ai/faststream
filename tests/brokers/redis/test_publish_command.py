@@ -6,6 +6,7 @@ from tests.brokers.base.publish_command import BatchPublishCommandTestcase
 
 
 @pytest.mark.redis()
+@pytest.mark.redis_cluster()
 class TestPublishCommand(BatchPublishCommandTestcase):
     publish_command_cls = RedisPublishCommand
 
