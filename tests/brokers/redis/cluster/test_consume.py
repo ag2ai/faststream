@@ -193,13 +193,13 @@ class TestConsume(RedisClusterTestcaseConfig, BrokerRealConsumeTestcase):
                     await broker.publish(0, queue)
                     await broker.publish(1, queue)
                     await busy.wait()
-                await broker.publish(2, queue)
-                await broker.publish(3, queue)
-                await broker.publish(4, queue)
                 await sub.stop(blocking=False)
                 with anyio.fail_after(self.timeout):
                     while sub.running:  # ruff: ignore[async-busy-wait]
                         await anyio.sleep(0.01)
+                await broker.publish(2, queue)
+                await broker.publish(3, queue)
+                await broker.publish(4, queue)
             finally:
                 release.set()
             await sub.stop()

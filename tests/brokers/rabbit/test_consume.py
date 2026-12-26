@@ -11,7 +11,6 @@ from faststream._internal.endpoint.subscriber.utils import MultiLock
 from faststream.exceptions import AckMessage, NackMessage, RejectMessage, SkipMessage
 from faststream.rabbit import RabbitExchange, RabbitQueue
 from faststream.rabbit.annotations import RabbitMessage
-from faststream.rabbit.subscriber.usecase import RabbitSubscriber
 from tests.brokers.base.consume import BrokerRealConsumeTestcase
 from tests.tools import spy_decorator
 
@@ -471,7 +470,7 @@ class TestConsume(RabbitTestcaseConfig, BrokerRealConsumeTestcase):
         mock.assert_not_called()
 
     @pytest.mark.asyncio()
-    async def test_consume_after_stop_skips_no_ack_message(
+    async def test_consume_after_stop_processes_no_ack_message(
         self, queue: str, mock: MagicMock, event: asyncio.Event
     ) -> None:
         consume_broker = self.get_broker()
@@ -481,27 +480,21 @@ class TestConsume(RabbitTestcaseConfig, BrokerRealConsumeTestcase):
         @subscriber
         async def handler(msg: Any) -> None:
             mock(msg)
+            event.set()
 
-        with patch.object(
-            RabbitSubscriber,
-            "consume",
-            spy_decorator(RabbitSubscriber.consume),
-        ) as consume:
-            consume.mock.side_effect = lambda *_, **__: event.set()
+        async with self.patch_broker(consume_broker) as br:
+            await br.start()
+            # a delivery that arrives while `stop` cancels the consumer
+            subscriber.running = False
 
-            async with self.patch_broker(consume_broker) as br:
-                await br.start()
-                # a delivery that arrives while `stop` cancels the consumer
-                subscriber.running = False
+            with patch.object(
+                IncomingMessage,
+                "reject",
+                spy_decorator(IncomingMessage.reject),
+            ) as reject:
+                await br.publish("hello", queue)
+                await asyncio.wait_for(event.wait(), timeout=self.timeout)
 
-                with patch.object(
-                    IncomingMessage,
-                    "reject",
-                    spy_decorator(IncomingMessage.reject),
-                ) as reject:
-                    await br.publish("hello", queue)
-                    await asyncio.wait_for(event.wait(), timeout=self.timeout)
+                reject.mock.assert_not_called()
 
-                    reject.mock.assert_not_called()
-
-        mock.assert_not_called()
+        mock.assert_called_once_with("hello")

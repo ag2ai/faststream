@@ -8,7 +8,11 @@ import zmqtt
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
-from faststream._internal.endpoint.subscriber.utils import default_filter
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    LoopBasedConsumeManager,
+)
+from faststream._internal.endpoint.subscriber.utils import default_filter, weak_method
 from faststream._internal.endpoint.utils import process_msg
 from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 from faststream.middlewares import AckPolicy
@@ -44,6 +48,7 @@ class MQTTSubscriber(
     )
 
     _call_wrapper_class = MqttHandlerCallWrapper
+    consume_manager: LoopBasedConsumeManager[zmqtt.Message]
 
     def __init__(
         self,
@@ -188,9 +193,17 @@ class MQTTSubscriber(
 
         if self.calls:
             await self._create_subscription()
-            self.tasks_supervisor.add_task(self._consume_loop, restart_on_failure=False)
 
         self._post_start()
+
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return LoopBasedConsumeManager(
+            fetch_funcs=(weak_method(self._fetch_for_consume),),
+            consume_func=self.consume_dispatcher.dispatch,
+            tasks_supervisor=self.tasks_supervisor,
+            restart_on_failure=False,
+        )
 
     @override
     async def _stop_receiving(self) -> None:
@@ -198,7 +211,10 @@ class MQTTSubscriber(
             self.last_unsubscribe_result = None
             with suppress(Exception):
                 self.last_unsubscribe_result = await self._subscription.stop()
-            self._subscription = None
+
+    @override
+    async def _close_transport(self) -> None:
+        self._subscription = None
 
     async def _create_subscription(self) -> None:
         auto_ack = self.ack_policy is AckPolicy.ACK_FIRST
@@ -264,7 +280,8 @@ class MQTTSubscriber(
                 ),
             )
 
-    async def _consume_loop(self) -> None:
+    async def _fetch_for_consume(self) -> tuple[zmqtt.Message, ...]:
         assert self._subscription is not None
-        async for msg in self._subscription:
-            await self.consume_dispatcher.dispatch(msg)
+        with self.consume_manager.shutdown_cancel_scope():
+            return (await anext(self._subscription),)
+        return ()

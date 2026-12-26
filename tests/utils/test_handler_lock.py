@@ -51,7 +51,7 @@ async def test_wait_correct() -> None:
 
 
 @pytest.mark.asyncio()
-async def test_nowait_correct() -> None:
+async def test_wait_without_timeout_correct() -> None:
     lock = MultiLock()
 
     async def func() -> None:
@@ -66,8 +66,8 @@ async def test_nowait_correct() -> None:
 
         await lock.wait_release()
 
-        assert not lock.empty
-        assert lock.qsize == 1
+        assert lock.empty
+        assert lock.qsize == 0
 
     async with anyio.create_task_group() as tg:
         _ = tg.start_soon(func)

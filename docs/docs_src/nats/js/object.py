@@ -1,3 +1,4 @@
+import uuid
 from io import BytesIO
 
 from faststream import FastStream
@@ -8,8 +9,10 @@ from faststream.nats.annotations import ObjectStorage
 broker = NatsBroker()
 app = FastStream(broker)
 
+BUCKET_NAME = f"example-bucket-{uuid.uuid4()}"
 
-@broker.subscriber("example-bucket", obj_watch=True)
+
+@broker.subscriber(BUCKET_NAME, obj_watch=True)
 async def handler(
     filename: str,
     storage: ObjectStorage,
@@ -22,5 +25,5 @@ async def handler(
 
 @app.after_startup
 async def test_send():
-    object_storage = await broker.object_storage("example-bucket")
+    object_storage = await broker.object_storage(BUCKET_NAME)
     await object_storage.put("file.txt", BytesIO(b"File mock"))
