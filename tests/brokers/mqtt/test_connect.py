@@ -1,37 +1,20 @@
-from typing import Any, Literal
-
 import pytest
 from dirty_equals import IsPartialDataclass
 from zmqtt import MQTTDisconnectedError
 
 from faststream.middlewares import AckPolicy
 from faststream.mqtt import QoS
-from faststream.mqtt.broker.broker import MQTTBroker
 from tests.brokers.base.connection import BrokerConnectionTestcase
 
-from .settings import Settings
+from .basic import MQTTTestcaseConfig
 
 
 @pytest.mark.connected()
 @pytest.mark.mqtt()
-class TestConnection(BrokerConnectionTestcase):
-    broker = MQTTBroker
-    version: Literal["5.0", "3.1.1"] = "3.1.1"
-
-    @pytest.fixture(autouse=True)
-    def setup_version(self, mqtt_version: Literal["5.0", "3.1.1"]) -> None:
-        self.version = mqtt_version
-
-    def get_broker_args(self, settings: Settings) -> dict[str, Any]:
-        return {
-            "host": settings.host,
-            "port": settings.port,
-            "version": self.version,
-        }
-
+class TestConnection(MQTTTestcaseConfig, BrokerConnectionTestcase):
     @pytest.mark.asyncio()
-    async def test_connection_info(self, settings: Settings, queue: str) -> None:
-        broker = self.broker(client_id=queue, **self.get_broker_args(settings))
+    async def test_connection_info(self, queue: str) -> None:
+        broker = self.get_broker(client_id=queue)
 
         with pytest.raises(MQTTDisconnectedError):
             _ = broker.connection_info
@@ -55,14 +38,12 @@ class TestConnection(BrokerConnectionTestcase):
 @pytest.mark.connected()
 @pytest.mark.mqtt()
 @pytest.mark.asyncio()
-class TestConnectProperties:
-    async def test_broker_connect_properties(
-        self, settings: Settings, queue: str
-    ) -> None:
-        broker = MQTTBroker(
-            host=settings.host,
-            port=settings.port,
-            version="5.0",
+class TestConnectProperties(MQTTTestcaseConfig):
+    async def test_broker_connect_properties(self, queue: str) -> None:
+        if self.version == "3.1.1":
+            pytest.skip("not supported in MQTT 3.1.1")
+
+        broker = self.get_broker(
             receive_maximum=10,
             maximum_packet_size=4096,
             user_properties=(("role", "worker"), ("role", "reader")),
@@ -81,13 +62,12 @@ class TestConnectProperties:
         assert await message.decode() == "accepted"
 
     @pytest.mark.slow()
-    async def test_receive_maximum_waits_for_ack(
-        self, settings: Settings, queue: str
-    ) -> None:
-        broker = MQTTBroker(
-            host=settings.host, port=settings.port, version="5.0", receive_maximum=1
-        )
-        publisher = MQTTBroker(host=settings.host, port=settings.port, version="5.0")
+    async def test_receive_maximum_waits_for_ack(self, queue: str) -> None:
+        if self.version == "3.1.1":
+            pytest.skip("not supported in MQTT 3.1.1")
+
+        broker = self.get_broker(receive_maximum=1)
+        publisher = self.get_broker()
         subscriber = broker.subscriber(
             queue, qos=QoS.AT_LEAST_ONCE, ack_policy=AckPolicy.MANUAL
         )
@@ -108,13 +88,12 @@ class TestConnectProperties:
             await second.ack()
             assert (await first.decode(), await second.decode()) == ("first", "second")
 
-    async def test_maximum_packet_size_limits_incoming_messages(
-        self, settings: Settings, queue: str
-    ) -> None:
-        broker = MQTTBroker(
-            host=settings.host, port=settings.port, version="5.0", maximum_packet_size=512
-        )
-        publisher = MQTTBroker(host=settings.host, port=settings.port, version="5.0")
+    async def test_maximum_packet_size_limits_incoming_messages(self, queue: str) -> None:
+        if self.version == "3.1.1":
+            pytest.skip("not supported in MQTT 3.1.1")
+
+        broker = self.get_broker(maximum_packet_size=512)
+        publisher = self.get_broker()
         subscriber = broker.subscriber(queue, qos=QoS.AT_LEAST_ONCE)
 
         async with broker, publisher:

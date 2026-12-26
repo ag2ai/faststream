@@ -2,27 +2,21 @@ from typing import Any
 
 import pytest
 
-from faststream.rabbit import RabbitBroker
 from faststream.security import SASLPlaintext
 from tests.brokers.base.connection import BrokerConnectionTestcase
+
+from .basic import RabbitTestcaseConfig
 
 
 @pytest.mark.connected()
 @pytest.mark.rabbit()
-class TestConnection(BrokerConnectionTestcase):
-    broker: type[RabbitBroker] = RabbitBroker
-
-    def get_broker_args(self, settings: Any) -> Any:
-        return {"url": settings.url}
-
+class TestConnection(RabbitTestcaseConfig, BrokerConnectionTestcase):
     @pytest.mark.asyncio()
     async def test_connect_handover_config_to_init(
         self,
         settings: Any,
     ) -> None:
-        broker = self.broker(
-            host=settings.host,
-            port=settings.port,
+        broker = self.get_broker(
             security=SASLPlaintext(
                 username=settings.login,
                 password=settings.password,

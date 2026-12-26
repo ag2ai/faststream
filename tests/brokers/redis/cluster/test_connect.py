@@ -1,35 +1,30 @@
-from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from faststream.exceptions import IncorrectState
-from faststream.redis import RedisClusterBroker
 from faststream.redis.configs.state import RedisClusterConnectionState
 from tests.brokers.base.connection import BrokerConnectionTestcase
 
+from .basic import RedisClusterTestcaseConfig
 from .settings import SettingsCluster
 
 
 @pytest.mark.connected()
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
-class TestConnection(BrokerConnectionTestcase):
-    broker = RedisClusterBroker
-
-    def get_broker_args(self, settings: SettingsCluster) -> dict[str, Any]:
-        return {"url": settings.url, "startup_nodes": settings.startup_nodes}
-
+class TestConnection(RedisClusterTestcaseConfig, BrokerConnectionTestcase):
     async def test_init_connect_by_raw_data(self, settings: SettingsCluster) -> None:
-        async with RedisClusterBroker(
-            "redis://127.0.0.1:63791", host=settings.host, port=settings.port
+        async with self.get_broker(
+            url="redis://127.0.0.1:63791",
+            port=settings.port,
         ) as broker:
             assert await self.ping(broker)
 
     async def test_restart_reopens_pubsub(
         self, settings: SettingsCluster, queue: str
     ) -> None:
-        broker = RedisClusterBroker(settings.url)
+        broker = self.get_broker(startup_nodes=settings.startup_nodes)
         subscriber = broker.subscriber(queue)
         async with broker:
             await broker.start()
@@ -52,7 +47,7 @@ class TestConnection(BrokerConnectionTestcase):
 
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
-class TestConnectionState:
+class TestConnectionState(RedisClusterTestcaseConfig):
     async def test_disconnect_before_connect(self) -> None:
         state = RedisClusterConnectionState()
         await state.disconnect()
@@ -61,7 +56,7 @@ class TestConnectionState:
             _ = state.client
 
     async def test_stop_releases_pubsub_resources(self) -> None:
-        broker = RedisClusterBroker()
+        broker = self.get_broker()
         state = broker.config.broker_config.connection
         assert isinstance(state, RedisClusterConnectionState)
         with patch("faststream.redis.configs.state.SyncRC") as sync_client:
