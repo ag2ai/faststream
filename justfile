@@ -71,6 +71,79 @@ test-coverage-all +param="tests/":
   -docker compose exec faststream uv run sh -c "pytest {{param}} -m 'all' -n auto --cov --cov-report=term:skip-covered"
 
 
+# CI runs pytest on the runner, using the Python version selected by the job.
+[doc("Install test dependencies into the CI runner's system Python")]
+[group("ci")]
+ci-install:
+  uv pip install --system --group optionals --group testing .
+
+_ci-coverage marks:
+  pytest --cov --cov-report= -vv -m "{{marks}}"
+
+_ci-smoke broker:
+  pytest -n auto -vv -m "{{broker}} and not connected"
+
+[doc("Run all tests without broker connections and collect coverage")]
+[group("ci")]
+ci-test: (_ci-coverage "not connected")
+
+[doc("Run Kafka tests without a broker")]
+[group("ci")]
+ci-test-kafka: (_ci-smoke "kafka")
+
+[doc("Run all Kafka tests with coverage")]
+[group("ci")]
+ci-test-kafka-all: (_ci-coverage "kafka")
+
+[doc("Run Confluent Kafka tests without a broker")]
+[group("ci")]
+ci-test-confluent: (_ci-smoke "confluent")
+
+[doc("Run all Confluent Kafka tests with coverage")]
+[group("ci")]
+ci-test-confluent-all: (_ci-coverage "confluent")
+
+[doc("Run RabbitMQ tests without a broker")]
+[group("ci")]
+ci-test-rabbit: (_ci-smoke "rabbit")
+
+[doc("Run all RabbitMQ tests with coverage")]
+[group("ci")]
+ci-test-rabbit-all: (_ci-coverage "rabbit")
+
+[doc("Run NATS tests without a broker")]
+[group("ci")]
+ci-test-nats: (_ci-smoke "nats")
+
+[doc("Run all NATS tests with coverage")]
+[group("ci")]
+ci-test-nats-all: (_ci-coverage "nats")
+
+[doc("Run MQTT tests without a broker")]
+[group("ci")]
+ci-test-mqtt: (_ci-smoke "mqtt")
+
+[doc("Run all MQTT tests with coverage")]
+[group("ci")]
+ci-test-mqtt-all: (_ci-coverage "mqtt")
+
+[doc("Run Redis tests without a broker")]
+[group("ci")]
+ci-test-redis: (_ci-smoke "redis")
+
+[doc("Run all Redis tests with coverage")]
+[group("ci")]
+ci-test-redis-all: (_ci-coverage "redis")
+
+[doc("Run Redis Cluster tests without a broker")]
+[group("ci")]
+ci-test-redis-cluster: (_ci-smoke "redis_cluster")
+
+[doc("Run all Redis Cluster tests with coverage")]
+[group("ci")]
+ci-test-redis-cluster-all: (_ci-coverage "redis_cluster")
+
+
 # Docs
 _docs *params:
   cd docs && uv run --frozen python docs.py {{params}}
@@ -207,8 +280,8 @@ pre-commit:
 
 [doc("Pre-commit all files")]
 [group("pre-commit")]
-pre-commit-all:
-  just _pre_commit run --all-files
+pre-commit-all *args:
+  just _pre_commit run --all-files {{args}}
 
 
 # Kafka
@@ -314,7 +387,7 @@ test-redis-all +param="tests/":
 [doc("Run redis-cluster container")]
 [group("redis-cluster")]
 redis-cluster-up:
-  docker compose up -d redis-cluster
+  docker compose up -d --wait --wait-timeout 30 redis-cluster
 
 [doc("Stop redis-cluster container")]
 [group("redis-cluster")]
@@ -370,4 +443,9 @@ test-nats-all +param="tests/":
 [doc("Run benchmarks")]
 [group("benchmarks")]
 bench:
-  cd benchmarks && uv run --active --frozen python bench.py
+  uv run --frozen python benchmarks/bench.py
+
+[doc("Run the CodSpeed benchmarks")]
+[group("benchmarks")]
+bench-codspeed:
+  uv run --frozen pytest benchmarks/ --codspeed

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-# Run as `pytest --collect-only -q -m "" -p tests.misplaced_marks`: marks decide which
-# CI job runs a test, so a wrong one drops it from a job without failing anything.
+# Run `just misplaced-marks` to catch marks that silently exclude a test
+# from its CI job.
 TESTS_ROOT = Path(__file__).parent
 
 BROKERS = ("kafka", "confluent", "rabbit", "nats", "redis", "mqtt")
