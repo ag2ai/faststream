@@ -41,20 +41,19 @@ CONSUME_ERROR_BACKOFF_SECONDS = 5
 
 
 class LogicSubscriber(
-    SubscriberUsecase[BaseRedisMsgType, StreamMsgType],
+    SubscriberUsecase[BaseRedisMsgType, StreamMsgType, "RedisBrokerConfig"],
     Generic[BaseRedisMsgType, StreamMsgType],
 ):
     """A class to represent a Redis handler."""
 
     __slots__ = ("config",)
 
-    _outer_config: "RedisBrokerConfig"
     _call_wrapper_class = RedisHandlerCallWrapper
 
     def __init__(
         self,
         config: "RedisSubscriberConfig[BaseRedisMsgType, StreamMsgType]",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[RedisBrokerConfig, Any]",
         calls: "CallsCollection[BaseRedisMsgType, StreamMsgType]",
     ) -> None:
         super().__init__(config, specification, calls)

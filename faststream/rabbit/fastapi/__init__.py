@@ -19,7 +19,7 @@ warnings.warn(
 
 RabbitMessage = Annotated[RM, Context("message")]
 RabbitBroker = Annotated[RB, Context("broker")]
-RabbitProducer = Annotated[AioPikaFastProducer, Context("broker._producer")]
+RabbitProducer = Annotated[AioPikaFastProducer, Context("broker.config.producer")]
 
 __all__ = (
     "Context",

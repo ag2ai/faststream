@@ -16,9 +16,7 @@ class RedisPublisherSpecificationConfig(PublisherSpecificationConfig):
 
 
 @dataclass(kw_only=True)
-class RedisPublisherConfig(PublisherUsecaseConfig):
-    _outer_config: RedisBrokerConfig
-
+class RedisPublisherConfig(PublisherUsecaseConfig[RedisBrokerConfig]):
     reply_to: str
     headers: dict[str, Any] | None
 

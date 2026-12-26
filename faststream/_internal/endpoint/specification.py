@@ -2,7 +2,7 @@ from typing import Generic
 
 from typing_extensions import TypeVar as TypeVar313
 
-from faststream._internal.configs import BrokerConfig
+from faststream._internal.configs import BrokerConfigType_co
 from faststream._internal.configs.specification import SpecificationConfig
 
 T_SpecificationConfig = TypeVar313(
@@ -10,10 +10,9 @@ T_SpecificationConfig = TypeVar313(
     bound=SpecificationConfig,
     default=SpecificationConfig,
 )
-T_BrokerConfig = TypeVar313("T_BrokerConfig", bound=BrokerConfig, default=BrokerConfig)
 
 
-class EndpointSpecification(Generic[T_BrokerConfig, T_SpecificationConfig]):
+class EndpointSpecification(Generic[BrokerConfigType_co, T_SpecificationConfig]):
     """What a Subscriber's and a Publisher's Specification have in common.
 
     Both document an endpoint from the same two configs: the composition the
@@ -28,7 +27,7 @@ class EndpointSpecification(Generic[T_BrokerConfig, T_SpecificationConfig]):
 
     def __init__(
         self,
-        _outer_config: "T_BrokerConfig",
+        _outer_config: "BrokerConfigType_co",
         specification_config: "T_SpecificationConfig",
     ) -> None:
         self.config = specification_config

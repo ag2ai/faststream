@@ -16,6 +16,7 @@ from faststream import AckPolicy
 from faststream.exceptions import AckMessage
 from faststream.kafka import KafkaBroker, KafkaMessage, TopicPartition
 from faststream.kafka.helpers.rebalance_listener import _LoggingListener
+from faststream.kafka.publisher.producer import AioKafkaFastProducerImpl
 from tests.brokers.base.consume import (
     BrokerRealConsumeTestcase,
     KafkaTombstoneConsumeTestcase,
@@ -365,12 +366,9 @@ class TestConsume(KafkaTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(consume_broker) as br:
             await br.start()
 
-            producer: Any = br._producer
             await asyncio.wait(
                 (
-                    asyncio.create_task(
-                        producer._producer.producer.send(queue, key=b""),
-                    ),
+                    asyncio.create_task(_get_native_producer(br).send(queue, key=b"")),
                     asyncio.create_task(event.wait()),
                 ),
                 timeout=3,
@@ -397,12 +395,9 @@ class TestConsume(KafkaTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(consume_broker) as br:
             await br.start()
 
-            producer: Any = br._producer
             await asyncio.wait(
                 (
-                    asyncio.create_task(
-                        producer._producer.producer.send(queue, key=b""),
-                    ),
+                    asyncio.create_task(_get_native_producer(br).send(queue, key=b"")),
                     asyncio.create_task(event.wait()),
                 ),
                 timeout=3,
@@ -688,8 +683,7 @@ class TestTombstoneConsume(KafkaTestcaseConfig, KafkaTombstoneConsumeTestcase):
         topic: str,
         records: tuple[tuple[bytes, bytes | None, str], ...],
     ) -> None:
-        producer: Any = broker.config.producer
-        native_producer: AIOKafkaProducer = producer._producer.producer
+        native_producer = _get_native_producer(broker)
         for key, value, content_type in records:
             await native_producer.send_and_wait(
                 topic,
@@ -703,3 +697,9 @@ class TestTombstoneConsume(KafkaTestcaseConfig, KafkaTombstoneConsumeTestcase):
         self, record: ConsumerRecord[bytes, bytes | None]
     ) -> tuple[bytes, bytes | None, int]:
         return record.key, record.value, record.partition
+
+
+def _get_native_producer(broker: KafkaBroker) -> AIOKafkaProducer:
+    producer = broker.config.producer
+    assert isinstance(producer, AioKafkaFastProducerImpl)
+    return producer._producer.producer
