@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from faststream.mqtt.subscriber.usecase import MQTTSubscriber
 
 
-class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
+class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig, "MQTTRegistrator"]):
     """Includable to MQTTBroker router."""
 
     @override
@@ -135,7 +135,7 @@ class MQTTRegistrator(Registrator["zmqtt.Message", MQTTBrokerConfig]):
     @override
     def include_router(
         self,
-        router: "MQTTRegistrator",  # type: ignore[override]
+        router: "MQTTRegistrator",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),

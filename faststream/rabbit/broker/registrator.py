@@ -31,7 +31,9 @@ if TYPE_CHECKING:
     from faststream.rabbit.subscriber import RabbitSubscriber
 
 
-class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
+class RabbitRegistrator(
+    Registrator[IncomingMessage, RabbitBrokerConfig, "RabbitRegistrator"],
+):
     """Includable to RabbitBroker router."""
 
     @override
@@ -199,7 +201,7 @@ class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
     @override
     def include_router(
         self,
-        router: "RabbitRegistrator",  # type: ignore[override]
+        router: "RabbitRegistrator",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),
