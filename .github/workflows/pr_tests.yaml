@@ -36,20 +36,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.github/actions/setup
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and not connected) or not connected"
+        run: just ci-test
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.${{ runner.os }}-py${{ matrix.python-version }}
       - name: Store coverage files
@@ -68,20 +61,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and not connected) or not connected"
+        run: just ci-test
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.macos-latest
       - name: Store coverage files
@@ -100,20 +84,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and not connected) or not connected"
+        run: just ci-test
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.windows-latest
       - name: Store coverage files
@@ -132,20 +107,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest -n auto
-          -vv -m "kafka and not connected"
+        run: just ci-test-kafka
 
   test-kafka-real:
     if: github.event.pull_request.draft == false
@@ -175,20 +141,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and kafka and connected) or (kafka and connected)"
+        run: just ci-test-kafka-all
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.kafka-py
       - name: Store coverage files
@@ -207,20 +164,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest -n auto
-          -vv -m "confluent and not connected"
+        run: just ci-test-confluent
 
   test-confluent-real:
     if: github.event.pull_request.draft == false
@@ -250,20 +198,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and confluent and connected) or (confluent and connected)"
+        run: just ci-test-confluent-all
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.confluent-py
       - name: Store coverage files
@@ -282,20 +221,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest -n auto
-          -vv -m "rabbit and not connected"
+        run: just ci-test-rabbit
 
   test-rabbit-real:
     if: github.event.pull_request.draft == false
@@ -313,20 +243,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and rabbit and connected) or (rabbit and connected)"
+        run: just ci-test-rabbit-all
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.rabbit-py
       - name: Store coverage files
@@ -345,20 +266,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest -n auto
-          -vv -m "nats and not connected"
+        run: just ci-test-nats
 
   test-nats-real:
     if: github.event.pull_request.draft == false
@@ -368,34 +280,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Start NATS with JetStream
-        run: |
-          docker run -d \
-            --name nats \
-            -p 4222:4222 \
-            nats:2.12.1 -js
-
-          # Wait for NATS to be ready
-          timeout 30 bash -c 'until docker logs nats 2>&1 | grep -q "Server is ready"; do sleep 0.5; done'
-          echo "NATS is ready!"
-          docker logs nats
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
+      - uses: ./.github/actions/setup
+      - name: Start NATS with JetStream
         run: |
-          uv pip install --system --group optionals --group testing .
+          just nats-up
+          timeout 30 bash -c 'until docker compose logs nats | grep -q "Server is ready"; do sleep 0.5; done' || {
+            docker compose logs nats
+            exit 1
+          }
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and nats and connected) or (nats and connected)"
+        run: just ci-test-nats-all
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.nats-py
       - name: Store coverage files
@@ -414,20 +313,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest -n auto
-          -vv -m "mqtt and not connected"
+        run: just ci-test-mqtt
 
   test-mqtt-real:
     if: github.event.pull_request.draft == false
@@ -447,20 +337,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and mqtt and connected) or (mqtt and connected)"
+        run: just ci-test-mqtt-all
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.mqtt-py
       - name: Store coverage files
@@ -479,20 +360,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest -n auto
-          -vv -m "redis and not connected"
+        run: just ci-test-redis
 
   test-redis-real:
     if: github.event.pull_request.draft == false
@@ -510,20 +382,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and redis and connected) or (redis and connected)"
+        run: just ci-test-redis-all
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.redis-py
       - name: Store coverage files
@@ -542,20 +405,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest -n auto
-          -vv -m "redis_cluster and not connected"
+        run: just ci-test-redis-cluster
 
   test-redis-cluster-real:
     if: github.event.pull_request.draft == false
@@ -565,45 +419,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Start Redis Cluster
-        run: |
-          docker run -d --name redis-cluster --network host redis:8-alpine \
-            sh -c "
-              # The test nodes share loopback, so their cluster bus can run without TLS.
-              for node in 1 2 3; do
-                redis-server --port 700\$node --bind 127.0.0.1 --cluster-enabled yes \
-                  --cluster-bus-port-protected-mode no --cluster-config-file n\$node.conf \
-                  --cluster-node-timeout 5000 --appendonly no --save '' --cluster-bus-port-protected-mode no &
-              done
-              for p in 7001 7002 7003; do
-                until redis-cli -p \$p ping 2>/dev/null; do sleep 0.5; done
-              done &&
-              echo yes | redis-cli --cluster create 127.0.0.1:7001 127.0.0.1:7002 127.0.0.1:7003 --cluster-replicas 0 &&
-              echo 'Redis Cluster ready' &&
-              tail -f /dev/null
-            "
-          timeout 30 bash -c 'until docker logs redis-cluster 2>&1 | grep -q "Redis Cluster ready"; do sleep 1; done' || {
-            docker logs redis-cluster
-            exit 1
-          }
-          echo "Redis Cluster is ready!"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
+      - uses: ./.github/actions/setup
+      - name: Start Redis Cluster
+        run: just redis-cluster-up
+      - name: Install dependencies
+        run: just ci-install
       - name: Test
-        run: >
-          pytest --cov --cov-report=
-          -vv -m "(slow and redis_cluster and connected) or (redis_cluster and connected)"
+        run: just ci-test-redis-cluster-all
       - name: Rename coverage file
         run: mkdir coverage && mv .coverage coverage/.coverage.redis-cluster-py
       - name: Store coverage files
@@ -691,20 +516,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.github/actions/setup
         with:
           python-version: "3.12"
-      - name: Install Dependencies
-        run: |
-          uv pip install --system --group optionals --group testing .
       # collection covers connected tests too, so no broker is needed
       - name: Fail on fixtures no test requests
-        run: python -m pytest --collect-only -q -m "" -p tests.unused_fixtures
+        run: just unused-fixtures
       - name: Fail on marks that drop a test from the job meant to run it
-        run: python -m pytest --collect-only -q -m "" -p tests.misplaced_marks
+        run: just misplaced-marks
 
   # https://github.com/marketplace/actions/alls-green#why
   docs:
@@ -718,18 +537,11 @@ jobs:
           persist-credentials: false
           # git-revision-date-localized reads every page's history under CI
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.github/actions/setup
         with:
           python-version: "3.12"
-      - name: Install Dependencies
-        run: uv pip install --system --group optionals --group docs .
       - name: Build the guides strictly and check the built site
-        working-directory: docs
-        run: python docs.py check
+        run: just docs-check
 
       # `docs` is a part of the `check` gate, and a third-party site going down
       # is no reason to hold a merge: only a PR that edits the pages pays for

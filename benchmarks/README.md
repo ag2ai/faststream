@@ -1,8 +1,23 @@
+## Run locally
 
-##  How to run
-- Make sure that the broker is running and available.
+Run the RabbitMQ benchmark from the repository root. It takes ten minutes and
+appends the result to `benchmarks/benches.csv`.
 
-- Run the command from the benchmarks dir.
+```bash
+just rabbit-up
+just bench
+```
+
+To run the CodSpeed suite, start Kafka, RabbitMQ, NATS and Redis first.
+
+```bash
+just kafka-up rabbit-up nats-up redis-up
+just bench-codspeed
+```
+
+## Run with Docker resource limits
+
+With RabbitMQ running, run this command from the `benchmarks` directory.
 
 ```docker
 docker run --rm \

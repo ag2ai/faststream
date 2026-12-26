@@ -87,41 +87,61 @@ just test-coverage
 # or
 just test-coverage-all
 ```
-If you need test only specific folder or broker:
+
+To run tests in a specific directory, pass its path to the recipe.
 
 ```bash
 just test tests/brokers/kafka
 # or
 just test-all tests/brokers/kafka
 # or
-just coverage-test tests/brokers/kafka
+just test-coverage tests/brokers/kafka
 ```
 
-If you need some pytest arguments:
+You can add pytest flags such as `-vv` and `-s`.
 
 ```bash
 just test -vv
 # or
 just test tests/brokers/kafka -vv
 # or
-just test "-vv -s"
+just test -vv -s
 ```
+
+### Running the CI tests locally
+
+The `ci-test` recipes run pytest in the current Python environment. After `just init`,
+activate `.venv` so that `pytest` is on your path. CI uses `just ci-install` to install
+dependencies into the runner's system Python.
+
+| Command | Tests |
+| --- | --- |
+| `just ci-test` | All tests without broker connections, with coverage |
+| `just ci-test-kafka` | Kafka tests without broker connections, in parallel |
+| `just ci-test-kafka-all` | All Kafka tests, including connected tests, with coverage |
+
+These commands include slow tests. Start Kafka with `just kafka-up` before running
+`just ci-test-kafka-all`. For other brokers, replace `kafka` in the test command with
+`confluent`, `rabbit`, `nats`, `mqtt`, `redis` or `redis-cluster`.
 
 ## Pytest Marks Usage Rules
 
 ### Broker-specific marks
 
-Use these marks for tests that interact with specific message brokers.
+Use the mark that matches the broker or client under test.
 
-- **kafka**: Apply to tests that interact with a Kafka broker using aiokafka.
-- **confluent**: Apply to tests using Confluent Kafka client (confluent-kafka package).
-- **rabbit**: For tests with RabbitMQ broker (aio-pika).
-- **redis**: For Redis broker tests (redis package).
-- **nats**: For NATS broker tests (nats-py).
+| Broker or client | Pytest mark |
+| --- | --- |
+| Kafka with aiokafka | `kafka` |
+| Kafka with confluent-kafka | `confluent` |
+| RabbitMQ | `rabbit` |
+| NATS | `nats` |
+| MQTT | `mqtt` |
+| Standalone Redis | `redis` |
+| Redis Cluster | `redis_cluster` |
 
-To mark tests that require a real broker connection, use the **connected** mark. These tests are excluded by default to allow fast testing without external dependencies.
-
-So, the tests that require a real RabbitMQ connection should be look like this:
+Add `connected` when a test requires a real broker connection.
+For example, this test requires RabbitMQ.
 
 ```python
 @pytest.mark.asyncio()
@@ -133,8 +153,8 @@ async def test_rabbit_connection():
 
 ### Other marks
 
-- **slow**: Mark slow-running tests, such as performance benchmarks or complex integration tests. Excluded in default `just test` to keep CI fast.
-- **all**: Automatically added to all test items. Used internally for running comprehensive test suites.
+- Mark slow-running tests with `slow`. `just test` skips them. The CI recipes include them.
+- The test suite automatically adds `all` to every test for `just test-all`.
 
 ### Skip marks
 
@@ -152,16 +172,13 @@ Import from `tests/marks.py` and apply to individual tests or classes to skip un
 
 When writing new tests, always mark them appropriately with broker-specific marks if they require external services, and use skip marks for conditional execution.
 
-By default, `just test` will execute `not slow and not connected` tests.
-`just test-all` will execute `all` tests.
-You can specify marks to include or exclude tests:
+By default, `just test` excludes tests marked `slow` or `connected`. Use `just test-all` to run all tests.
+
+For a custom marker expression, run pytest directly.
+This example runs fast tests and skips those marked `kafka` or `rabbit`.
 
 ```bash
-just test tests/ -vv "not kafka and not rabbit"
-# or
-just test . -vv "not kafka and not rabbit"
-# or if you no need pytest arguments
-just test . "" "not kafka and not rabbit"
+uv run pytest -m "not slow and not connected and not kafka and not rabbit" -vv
 ```
 
 ## Linter

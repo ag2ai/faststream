@@ -26,7 +26,7 @@ services:
       - no-new-privileges:true
 
   nats:
-    image: nats
+    image: nats:2.12.1
     command: -js
     ports:
       - 4222:4222
@@ -45,7 +45,7 @@ services:
     image: redis:8-alpine
     network_mode: host
     healthcheck:
-      test: redis-cli -p 7001 ping || exit 1
+      test: redis-cli -p 7001 cluster info | grep -q '^cluster_state:ok'
       interval: 2s
       timeout: 3s
       retries: 40

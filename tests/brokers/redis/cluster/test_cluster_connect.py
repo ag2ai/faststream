@@ -1,8 +1,7 @@
 """Integration tests for RedisClusterBroker.
 
-Requires a running Redis Cluster (ports 7001-7003).
-Start with: ``just redis-cluster-up``
-Run with: ``just test-redis-cluster tests/brokers/redis/test_cluster_connect.py``
+Run ``just up`` to start the dev container and Redis Cluster (ports 7001-7003).
+Then run ``just test-redis-cluster-all tests/brokers/redis/cluster/test_cluster_connect.py``.
 """
 
 import asyncio
