@@ -1,30 +1,18 @@
-from typing import Any
-
 import pytest
 
-from faststream.redis import RedisBroker
 from tests.brokers.base.connection import BrokerConnectionTestcase
 
+from .basic import RedisTestcaseConfig
 from .settings import Settings
 
 
 @pytest.mark.connected()
 @pytest.mark.redis()
-class TestConnection(BrokerConnectionTestcase):
-    broker = RedisBroker
-
-    def get_broker_args(self, settings: Settings) -> dict[str, Any]:
-        return {
-            "url": settings.url,
-            "host": settings.host,
-            "port": settings.port,
-        }
-
+class TestConnection(RedisTestcaseConfig, BrokerConnectionTestcase):
     @pytest.mark.asyncio()
     async def test_init_connect_by_raw_data(self, settings: Settings) -> None:
-        async with RedisBroker(
-            "redis://localhost:63781",  # will be overridden by port and host options
-            host=settings.host,
+        async with self.get_broker(
+            url="redis://localhost:63781",  # The explicit port overrides the URL port.
             port=settings.port,
         ) as broker:
             assert await self.ping(broker)
