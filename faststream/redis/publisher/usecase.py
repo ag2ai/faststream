@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from faststream._internal.basic_types import SendableMessage
     from faststream._internal.types import PublisherMiddleware
+    from faststream.redis.configs import RedisBrokerConfig
     from faststream.redis.message import RedisChannelMessage
     from faststream.redis.schemas import ListSub, PubSub, StreamSub
     from faststream.response import PublishCommand
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
     from .config import RedisPublisherConfig
 
 
-class LogicPublisher(RedisCallAssertions, PublisherUsecase):
+class LogicPublisher(RedisCallAssertions, PublisherUsecase["RedisBrokerConfig"]):
     """A class to represent a Redis publisher."""
 
     __slots__ = (
@@ -40,7 +41,7 @@ class LogicPublisher(RedisCallAssertions, PublisherUsecase):
     def __init__(
         self,
         config: "RedisPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[RedisBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
 
@@ -85,7 +86,7 @@ class ChannelPublisher(LogicPublisher):
     def __init__(
         self,
         config: "RedisPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[RedisBrokerConfig, Any]",
         *,
         channel: "PubSub",
     ) -> None:
@@ -187,7 +188,7 @@ class _ListPublisherMixin(LogicPublisher):
     def __init__(
         self,
         config: "RedisPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[RedisBrokerConfig, Any]",
         *,
         list: "ListSub",
     ) -> None:
@@ -356,7 +357,7 @@ class StreamPublisher(LogicPublisher):
     def __init__(
         self,
         config: "RedisPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[RedisBrokerConfig, Any]",
         *,
         stream: "StreamSub",
     ) -> None:

@@ -21,4 +21,4 @@ __all__ = (
 Consumer = Annotated[AsyncConfluentConsumer, Context("handler_.consumer")]
 KafkaMessage = Annotated[KM, Context("message")]
 KafkaBroker = Annotated[KB, Context("broker")]
-KafkaProducer = Annotated[AsyncConfluentFastProducer, Context("broker._producer")]
+KafkaProducer = Annotated[AsyncConfluentFastProducer, Context("broker.config.producer")]

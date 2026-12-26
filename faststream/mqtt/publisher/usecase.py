@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from .config import MQTTPublisherConfig
 
 
-class MQTTPublisher(MqttCallAssertions, PublisherUsecase):
+class MQTTPublisher(MqttCallAssertions, PublisherUsecase["MQTTBrokerConfig"]):
     """Publisher for MQTT topics."""
 
     __slots__ = (
@@ -30,13 +30,12 @@ class MQTTPublisher(MqttCallAssertions, PublisherUsecase):
         "retain",
     )
 
-    _outer_config: "MQTTBrokerConfig"
     _call_wrapper_class = MqttHandlerCallWrapper
 
     def __init__(
         self,
         config: "MQTTPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[MQTTBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
 

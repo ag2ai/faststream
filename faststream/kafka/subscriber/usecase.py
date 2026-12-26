@@ -44,7 +44,10 @@ KAFKA_ADDRESS_SYNTAX = AddressSyntax(
 )
 
 
-class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
+class LogicSubscriber(
+    SubscriberUsecase[Any, "StreamMessage[Any]", "KafkaBrokerConfig"],
+    Generic[MsgType],
+):
     """A class to handle logic for consuming messages from Kafka."""
 
     __slots__ = (
@@ -62,13 +65,12 @@ class LogicSubscriber(SubscriberUsecase[Any], Generic[MsgType]):
     batch: bool
     parser: AioKafkaParser
 
-    _outer_config: "KafkaBrokerConfig"
     _call_wrapper_class = KafkaHandlerCallWrapper
 
     def __init__(
         self,
         config: "KafkaSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[KafkaBrokerConfig, Any]",
         calls: "CallsCollection[MsgType]",
     ) -> None:
         super().__init__(config, specification, calls)
@@ -407,7 +409,7 @@ class DefaultSubscriber(LogicSubscriber["ConsumerRecord"]):
     def __init__(
         self,
         config: "KafkaSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[KafkaBrokerConfig, Any]",
         calls: "CallsCollection[ConsumerRecord]",
     ) -> None:
         reg = (
@@ -455,7 +457,7 @@ class BatchSubscriber(LogicSubscriber[tuple["ConsumerRecord", ...]]):
     def __init__(
         self,
         config: "KafkaSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[KafkaBrokerConfig, Any]",
         calls: "CallsCollection[tuple[ConsumerRecord, ...]]",
         batch_timeout_ms: int,
         max_records: int | None,
@@ -521,7 +523,7 @@ class ConcurrentBetweenPartitionsSubscriber(DefaultSubscriber):
     def __init__(
         self,
         config: "KafkaSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[KafkaBrokerConfig, Any]",
         calls: "CallsCollection[ConsumerRecord]",
         max_workers: int,
     ) -> None:

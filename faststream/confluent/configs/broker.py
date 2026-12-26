@@ -86,7 +86,7 @@ class ConsumerBuilder:
 
 
 @dataclass(kw_only=True)
-class KafkaBrokerConfig(BrokerConfig):
+class KafkaBrokerConfig(BrokerConfig[AsyncConfluentFastProducer]):
     connection_config: "ConfluentFastConfig" = field(
         default_factory=ConfluentFastConfig,
     )
