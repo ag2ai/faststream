@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from faststream._internal.configs import BrokerConfig
+from faststream._internal.configs import RouterConfig
 from faststream._internal.endpoint.subscriber.consume_manager import (
     FetchFunc,
     LoopBasedConsumeManager,
@@ -34,7 +34,7 @@ class _BaseConsumeManagerTestcase(ABC):
     ) -> _LoopManager: ...
 
     async def test_drain_cancels_in_flight_fetch(self) -> None:
-        supervisor = TasksSupervisor(BrokerConfig())
+        supervisor = TasksSupervisor(RouterConfig())
         fetch_started = asyncio.Event()
         consume = AsyncMock()
 
@@ -56,7 +56,7 @@ class _BaseConsumeManagerTestcase(ABC):
         consume.assert_not_awaited()
 
     async def test_drain_waits_for_in_flight_consume(self) -> None:
-        supervisor = TasksSupervisor(BrokerConfig())
+        supervisor = TasksSupervisor(RouterConfig())
         all_started = asyncio.Event()
         release_consume = asyncio.Event()
         started_count = 0
@@ -92,7 +92,7 @@ class _BaseConsumeManagerTestcase(ABC):
         assert fetch_count == self.worker_count
 
     async def test_retry_after_error_does_not_block_drain(self) -> None:
-        supervisor = TasksSupervisor(BrokerConfig())
+        supervisor = TasksSupervisor(RouterConfig())
         failed_once = asyncio.Event()
 
         async def fetch() -> int | None:
@@ -119,7 +119,7 @@ class _BaseConsumeManagerTestcase(ABC):
         self,
         exc_type: type[Exception],
     ) -> None:
-        supervisor = TasksSupervisor(BrokerConfig())
+        supervisor = TasksSupervisor(RouterConfig())
         fetch_calls = 0
 
         async def fetch() -> int | None:
@@ -158,7 +158,7 @@ class TestLoopBasedConsumeManager(_BaseConsumeManagerTestcase):
         )
 
     async def test_fetches_and_consumes_batch_in_order(self) -> None:
-        supervisor = TasksSupervisor(BrokerConfig())
+        supervisor = TasksSupervisor(RouterConfig())
         received: list[int] = []
         done = asyncio.Event()
         calls = 0
@@ -190,7 +190,7 @@ class TestLoopBasedConsumeManager(_BaseConsumeManagerTestcase):
         assert received == [1, 2, 3]
 
     async def test_runs_multiple_fetch_funcs_and_drains_all(self) -> None:
-        supervisor = TasksSupervisor(BrokerConfig())
+        supervisor = TasksSupervisor(RouterConfig())
         started = [asyncio.Event(), asyncio.Event()]
 
         def make_fetch(idx: int) -> FetchFunc[int]:
@@ -238,7 +238,7 @@ class TestWorkerPoolConsumeManager(_BaseConsumeManagerTestcase):
 
     async def test_respects_worker_capacity(self) -> None:
         """Fixes https://github.com/ag2ai/faststream/issues/2563."""
-        supervisor = TasksSupervisor(BrokerConfig())
+        supervisor = TasksSupervisor(RouterConfig())
         fetch_calls = 0
         next_fetch_started = asyncio.Event()
         all_started = asyncio.Event()
@@ -289,7 +289,7 @@ class TestWorkerPoolConsumeManager(_BaseConsumeManagerTestcase):
         self,
         outcome: Exception | None,
     ) -> None:
-        supervisor = TasksSupervisor(BrokerConfig())
+        supervisor = TasksSupervisor(RouterConfig())
         fetch_calls = 0
         delivered = asyncio.Event()
         received: list[int] = []

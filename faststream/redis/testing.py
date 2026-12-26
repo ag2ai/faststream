@@ -1,9 +1,7 @@
 import uuid
-from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, asynccontextmanager, contextmanager
+from collections.abc import Generator, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from functools import partial
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -13,8 +11,7 @@ from typing import (
     cast,
     overload,
 )
-from unittest import mock
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import anyio
 from typing_extensions import TypedDict, override
@@ -28,7 +25,7 @@ from faststream._internal.testing.broker import (
 )
 from faststream.exceptions import SetupError, SubscriberNotFound
 from faststream.redis.broker.broker import RedisBroker
-from faststream.redis.configs.state import ConnectionState, RedisClusterConnectionState
+from faststream.redis.configs.state import ConnectionState
 from faststream.redis.message import (
     BatchListMessage,
     BatchStreamMessage,
@@ -132,24 +129,24 @@ class TestRedisBroker(
             connect_only=connect_only,
         )
 
-    @asynccontextmanager
-    async def _create_ctx(self) -> AsyncGenerator[list[RedisBroker], None]:
-        with ExitStack() as cluster_stack:
-            for broker in self.brokers:
-                is_cluster = isinstance(
-                    broker.config.broker_config.connection,
-                    RedisClusterConnectionState,
-                )
-                if self.with_real and is_cluster:
-                    with mock.patch.object(
-                        broker,
-                        "_connect",
-                        wraps=partial(self._fake_connect, broker),
-                    ):
-                        _ = await broker.connect()
-                    cluster_stack.enter_context(self._patch_producer(broker))
-            async with super()._create_ctx() as brokers:
-                yield brokers
+    @override
+    @contextmanager
+    def _patch_broker(self, broker: RedisBroker) -> Generator[None, None, None]:
+        config = broker.config.broker_config
+        # A later with_real context must not reuse the in-memory client.
+        with (
+            patch.object(
+                config,
+                "connection",
+                MagicMock(
+                    spec=ConnectionState,
+                    encoding=config.connection.encoding,
+                    encoding_errors=config.connection.encoding_errors,
+                ),
+            ),
+            super()._patch_broker(broker),
+        ):
+            yield
 
     @contextmanager
     def _patch_producer(self, broker: RedisBroker) -> Generator[None, None, None]:
@@ -231,11 +228,9 @@ class TestRedisBroker(
         connection.xdel = AsyncMock()
         connection.xrevrange = AsyncMock(return_value=[])
 
-        connection_state = broker.config.broker_config.connection
-        connection_state._client = connection
-        connection_state._sync_cluster = MagicMock()
-        connection_state._thread_pool = ThreadPoolExecutor(max_workers=1)
-        connection_state._connected = True
+        connection_state = cast("MagicMock", broker.config.broker_config.connection)
+        connection_state.client = connection
+        connection_state.pubsub = connection.pubsub
         return connection
 
 

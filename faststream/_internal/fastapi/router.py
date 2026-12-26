@@ -252,8 +252,8 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         """A function decorator for subscribing to a message queue."""
         dependencies = (*self.dependencies, *dependencies)
 
-        sub = self.broker.subscriber(  # type: ignore[call-arg]
-            *extra,  # type: ignore[arg-type]
+        sub = self.broker.subscriber(
+            *extra,
             dependencies=dependencies,
             **broker_kwargs,
         )

@@ -31,11 +31,13 @@ if TYPE_CHECKING:
     from faststream.rabbit.subscriber import RabbitSubscriber
 
 
-class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
+class RabbitRegistrator(
+    Registrator[IncomingMessage, RabbitBrokerConfig, "RabbitRegistrator"],
+):
     """Includable to RabbitBroker router."""
 
     @override
-    def subscriber(  # type: ignore[override]
+    def subscriber(
         self,
         queue: Union[str, "RabbitQueue"],
         exchange: Union[str, "RabbitExchange", None] = None,
@@ -92,7 +94,7 @@ class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
             include_in_schema=include_in_schema,
         )
 
-        super().subscriber(subscriber, persistent=persistent)
+        self._register_subscriber(subscriber, persistent=persistent)
 
         return subscriber.add_call(
             parser_=parser,
@@ -102,7 +104,7 @@ class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
         )
 
     @override
-    def publisher(  # type: ignore[override]
+    def publisher(
         self,
         queue: Union["RabbitQueue", str] = "",
         exchange: Union["RabbitExchange", str, None] = None,
@@ -192,14 +194,14 @@ class RabbitRegistrator(Registrator[IncomingMessage, RabbitBrokerConfig]):
             include_in_schema=include_in_schema,
         )
 
-        super().publisher(publisher, persistent=persistent)
+        self._register_publisher(publisher, persistent=persistent)
 
         return publisher
 
     @override
     def include_router(
         self,
-        router: "RabbitRegistrator",  # type: ignore[override]
+        router: "RabbitRegistrator",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),

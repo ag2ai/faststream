@@ -10,7 +10,7 @@ from typing_extensions import override
 
 from faststream._internal._compat import ExceptionGroup
 from faststream._internal.broker.broker import BrokerUsecase
-from faststream._internal.configs import BrokerConfig
+from faststream._internal.configs import RouterConfig
 from faststream._internal.configs.endpoint import SubscriberUsecaseConfig
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
 from faststream._internal.endpoint.subscriber.call_item import CallsCollection
@@ -123,7 +123,7 @@ class _DummySubscriber(SubscriberUsecase[Any, Any]):
         drain_hook: AsyncMock | None = None,
     ) -> None:
         config = _DummySubscriberConfig(
-            _outer_config=BrokerConfig(graceful_timeout=graceful_timeout)
+            _outer_config=RouterConfig(graceful_timeout=graceful_timeout)
         )
         config.parser = AsyncMock()
         config.decoder = AsyncMock()

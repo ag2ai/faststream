@@ -44,7 +44,9 @@ if TYPE_CHECKING:
     from .config import RabbitSubscriberConfig
 
 
-class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
+class RabbitSubscriber(
+    SubscriberUsecase["IncomingMessage", "StreamMessage[Any]", "RabbitBrokerConfig"],
+):
     """A class to handle logic for RabbitMQ message consumption."""
 
     __slots__ = (
@@ -57,13 +59,12 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         "consume_args",
     )
 
-    _outer_config: "RabbitBrokerConfig"
     _call_wrapper_class = RabbitHandlerCallWrapper
 
     def __init__(
         self,
         config: "RabbitSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[RabbitBrokerConfig, Any]",
         calls: "CallsCollection[IncomingMessage]",
     ) -> None:
         # Path parameters are captured by the declared key; `^.*?` absorbs any prefix.

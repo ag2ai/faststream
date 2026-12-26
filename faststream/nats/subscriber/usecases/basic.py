@@ -4,6 +4,7 @@ from contextlib import suppress
 from typing import (
     TYPE_CHECKING,
     Any,
+    Generic,
     Optional,
     Union,
     cast,
@@ -38,20 +39,22 @@ if TYPE_CHECKING:
     from faststream.nats.subscriber.config import NatsSubscriberConfig
 
 
-class LogicSubscriber(SubscriberUsecase[MsgType]):
+class LogicSubscriber(
+    SubscriberUsecase[MsgType, "StreamMessage[Any]", "NatsBrokerConfig"],
+    Generic[MsgType],
+):
     """Basic class for all NATS Subscriber types (KeyValue, ObjectStorage, Core & JetStream)."""
 
     __slots__ = ("_fetch_sub", "_subject", "config", "extra_options", "subscription")
 
     subscription: Unsubscriptable | None
     _fetch_sub: Unsubscriptable | None
-    _outer_config: "NatsBrokerConfig"
     _call_wrapper_class = NatsHandlerCallWrapper
 
     def __init__(
         self,
         config: "NatsSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[NatsBrokerConfig, Any]",
         calls: "CallsCollection[MsgType]",
     ) -> None:
         super().__init__(config, specification, calls)

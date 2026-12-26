@@ -186,12 +186,7 @@ class ZmqttProducerV5(ZmqttBaseProducer):
 
     @override
     async def request(self, cmd: "MQTTPublishCommand") -> "zmqtt.Message":
-        """Request/reply for MQTT 5.0 via zmqtt's native client.request().
-
-        zmqtt auto-generates a unique reply topic.  We pass our correlation
-        ID explicitly so the responder echoes it back and the caller can
-        verify it on the response StreamMessage.
-        """
+        """Use zmqtt's private reply topic unless the caller supplies one."""
         payload, content_type = await self.codec.encode(cmd.body, self.serializer)
         correlation_id = cmd.correlation_id or self.id_generator()
 
@@ -199,10 +194,9 @@ class ZmqttProducerV5(ZmqttBaseProducer):
             (k, str(v)) for k, v in (cmd.headers or {}).items()
         ]
 
-        # Pass correlation_data explicitly so the responder echoes it back.
-        # Do NOT set response_topic — let zmqtt generate it.
         properties = PublishProperties(
             content_type=content_type or None,
+            response_topic=cmd.reply_to or None,
             correlation_data=correlation_id.encode(),
             user_properties=tuple(user_props),
             message_expiry_interval=cmd.message_expiry_interval,

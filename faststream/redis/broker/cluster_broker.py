@@ -1,7 +1,6 @@
 import warnings
-import weakref
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from redis.asyncio.cluster import ClusterNode
 from redis.asyncio.connection import SSLConnection
@@ -19,7 +18,6 @@ from faststream.redis.publisher.producer import (
 from faststream.redis.schemas.types import (
     CLUSTER_INCOMPATIBLE_PARAMS,
 )
-from faststream.redis.subscriber.usecases.basic import LogicSubscriber
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -27,9 +25,7 @@ if TYPE_CHECKING:
     from redis.asyncio.client import Pipeline
 
     from faststream._internal.basic_types import SendableMessage
-    from faststream.redis.schemas import ListSub, PubSub, StreamSub
     from faststream.redis.schemas.types import RedisClusterParams
-    from faststream.redis.subscriber.usecases import ChannelSubscriber
     from faststream.security import BaseSecurity
 
 
@@ -69,52 +65,6 @@ class RedisClusterBroker(RedisBroker):
     @property
     def _cluster_state(self) -> RedisClusterConnectionState:
         return cast("RedisClusterConnectionState", self.config.broker_config.connection)
-
-    def subscriber(  # type: ignore[override]
-        self,
-        channel: Union["PubSub", str, None] = None,
-        *,
-        list: Union["ListSub", str, None] = None,
-        stream: Union["StreamSub", str, None] = None,
-        **kwargs: Any,
-    ) -> "LogicSubscriber[Any, Any]":
-        if channel is not None:
-            return self._make_channel_subscriber(channel, **kwargs)
-        return super().subscriber(
-            channel=None,
-            list=list,
-            stream=stream,
-            **kwargs,
-        )
-
-    def _make_channel_subscriber(
-        self,
-        channel: Union["PubSub", str],
-        **kwargs: Any,
-    ) -> "ChannelSubscriber":
-        state = self._cluster_state
-
-        sub = cast(
-            "ChannelSubscriber",
-            super().subscriber(channel=channel, list=None, stream=None, **kwargs),
-        )
-
-        sub_ref = weakref.ref(sub)
-
-        async def _patched_start() -> None:
-            if (target := sub_ref()) is None or target.subscription:
-                return
-            psub = state.pubsub()
-            target.subscription = psub  # type: ignore[assignment]
-            if target.channel.pattern:
-                await psub.psubscribe(target.channel.name)
-            else:
-                await psub.subscribe(target.channel.name)
-            await target._wait_subscribe_ack()
-            await LogicSubscriber.start(target)
-
-        sub.start = _patched_start  # type: ignore[method-assign]
-        return sub
 
     async def publish(  # type: ignore[override]
         self,

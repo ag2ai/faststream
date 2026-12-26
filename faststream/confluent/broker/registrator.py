@@ -40,11 +40,11 @@ if TYPE_CHECKING:
 
 
 class KafkaRegistrator(
-    Registrator[Message | tuple[Message, ...], KafkaBrokerConfig],
+    Registrator[Message | tuple[Message, ...], KafkaBrokerConfig, "KafkaRegistrator"],
 ):
     """Includable to KafkaBroker router."""
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         *topics: Union[str, "Topic"],
@@ -388,12 +388,7 @@ class KafkaRegistrator(
             include_in_schema=include_in_schema,
         )
 
-        if batch:
-            subscriber = cast("BatchSubscriber", subscriber)
-        else:
-            subscriber = cast("DefaultSubscriber", subscriber)
-
-        subscriber = super().subscriber(subscriber, persistent=persistent)  # type: ignore[assignment]
+        self._register_subscriber(subscriber, persistent=persistent)
 
         return subscriber.add_call(
             parser_=parser or self._parser,
@@ -402,7 +397,7 @@ class KafkaRegistrator(
             dependencies_=dependencies,
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def publisher(
         self,
         topic: Union[str, "Topic"],
@@ -540,16 +535,13 @@ class KafkaRegistrator(
             autoflush=autoflush,
         )
 
-        super().publisher(publisher, persistent=persistent)
-
-        if batch:
-            return cast("BatchPublisher", publisher)
-        return cast("DefaultPublisher", publisher)
+        self._register_publisher(publisher, persistent=persistent)
+        return publisher
 
     @override
     def include_router(
         self,
-        router: "KafkaRegistrator",  # type: ignore[override]
+        router: "KafkaRegistrator",
         *,
         prefix: str = "",
         dependencies: Sequence["Dependant"] = (),

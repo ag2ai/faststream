@@ -64,7 +64,7 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 
 
 @dataclass(kw_only=True)
-class KafkaBrokerConfig(BrokerConfig):
+class KafkaBrokerConfig(BrokerConfig[AioKafkaFastProducer]):
     producer: "AioKafkaFastProducer" = field(default_factory=FakeAioKafkaFastProducer)
     builder: Callable[..., aiokafka.AIOKafkaConsumer] = lambda: None
 

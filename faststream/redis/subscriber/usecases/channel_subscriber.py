@@ -16,15 +16,14 @@ from faststream.redis.parser import (
 from .basic import LogicSubscriber
 
 if TYPE_CHECKING:
-    from redis.asyncio.client import (
-        PubSub as RPubSub,
-    )
+    from redis.asyncio.client import PubSub as RPubSub
 
     from faststream._internal.endpoint.subscriber import SubscriberSpecification
     from faststream._internal.endpoint.subscriber.call_item import (
         CallsCollection,
     )
     from faststream.message import StreamMessage as BrokerStreamMessage
+    from faststream.redis.configs.state import ClusterPubSubProxy
     from faststream.redis.schemas import PubSub
     from faststream.redis.subscriber.config import RedisSubscriberConfig
 
@@ -49,7 +48,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
         super().__init__(config, specification, calls)
 
         self._channel = config.channel_sub
-        self.subscription: RPubSub | None = None
+        self.subscription: RPubSub | ClusterPubSubProxy | None = None
 
     @property
     def channel(self) -> "PubSub":
@@ -69,7 +68,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
         if self.subscription:
             return
 
-        self.subscription = psub = self._client.pubsub()
+        self.subscription = psub = self._outer_config.connection.pubsub()
 
         if self.channel.pattern:
             await psub.psubscribe(self.channel.name)
@@ -89,7 +88,7 @@ class ChannelSubscriber(LogicSubscriber[PubSubMessage, RedisChannelMessage]):
     @override
     async def _close_transport(self) -> None:
         if self.subscription is not None:
-            await self.subscription.aclose()  # type: ignore[attr-defined]
+            await self.subscription.aclose()  # type: ignore[union-attr]
             self.subscription = None
 
     @override

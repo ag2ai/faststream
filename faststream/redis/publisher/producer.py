@@ -16,13 +16,14 @@ from faststream.redis.response import DestinationType, RedisPublishCommand
 
 if TYPE_CHECKING:
     from fast_depends.library.serializer import SerializerProto
-    from redis.asyncio.client import Redis
+    from redis.asyncio.client import PubSub, Redis
     from redis.asyncio.cluster import RedisCluster
 
     from faststream._internal.basic_types import DecodedMessage
     from faststream._internal.parser import CodecProto
     from faststream._internal.types import Decoder, Parser
     from faststream.redis.configs import ConnectionState
+    from faststream.redis.configs.state import ClusterPubSubProxy
     from faststream.redis.message import PubSubMessage, RedisChannelMessage
     from faststream.redis.parser import MessageFormat
 
@@ -102,11 +103,11 @@ class RedisFastProducer(BaseRedisFastProducer):
 
     __slots__ = ()
 
-    _connection: "ConnectionState[Redis[bytes]]"
+    _connection: "ConnectionState[Redis[bytes], PubSub]"
 
     def __init__(
         self,
-        connection: "ConnectionState[Redis[bytes]]",
+        connection: "ConnectionState[Redis[bytes], PubSub]",
         parser: Optional["Parser[PubSubMessage, RedisChannelMessage]"],
         decoder: Optional["Decoder[RedisChannelMessage]"],
         message_format: type["MessageFormat"],
@@ -163,7 +164,7 @@ class RedisFastProducer(BaseRedisFastProducer):
     async def request(self, cmd: "RedisPublishCommand") -> "Any":
         nuid = NUID()
         reply_to = str(nuid.next(), "utf-8")
-        psub = self._connection.client.pubsub()
+        psub = self._connection.pubsub()
 
         try:
             await psub.subscribe(reply_to)
@@ -205,7 +206,7 @@ class RedisClusterFastProducer(BaseRedisFastProducer):
 
     def __init__(
         self,
-        connection: "ConnectionState[RedisCluster[bytes]]",
+        connection: "ConnectionState[RedisCluster[bytes], ClusterPubSubProxy]",
         cluster_state: RedisClusterConnectionState,
         **kwargs: Any,
     ) -> None:
