@@ -1,4 +1,6 @@
 from collections import deque
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -12,7 +14,6 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 from typing_extensions import TypedDict
 
-from faststream.specification import AsyncAPI
 from tests.asyncapi.base.serialization import resolve_local_ref
 
 if TYPE_CHECKING:
@@ -59,19 +60,34 @@ class FastAPITestCase:
     router_class: Any
     broker_wrapper: Any
 
-    def test_reply_address_description(self) -> None:
-        router = self.router_class()
+    @pytest.fixture()
+    def router(self) -> Any:
+        return self.router_class(schema_url="/asyncapi_schema")
 
+    @asynccontextmanager
+    async def _serve_schema(self, router: Any) -> AsyncGenerator[dict[str, Any], None]:
+        app = FastAPI()
+        app.include_router(router)
+
+        async with self.broker_wrapper(router.broker, connect_only=True):
+            with TestClient(app) as client:
+                response = client.get("/asyncapi_schema.json")
+                response.raise_for_status()
+                yield response.json()
+
+    @pytest.mark.asyncio()
+    async def test_reply_address_description(self, router: Any) -> None:
         @router.subscriber(
             "requests", title="RPC", reply_address_description="Caller inbox"
         )
         async def handler(msg: str) -> str: ...
 
-        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
-        reply = doc["operations"]["RPC"]["reply"]
-        address = reply.get("address", doc["channels"]["RPC:Reply"])
-        assert address["description"] == "Caller inbox"
+        async with self._serve_schema(router) as schema:
+            reply = schema["operations"]["RPC"]["reply"]
+            address = reply.get("address", schema["channels"]["RPC:Reply"])
+            assert address["description"] == "Caller inbox"
 
+    @pytest.mark.asyncio()
     @pytest.mark.parametrize(
         ("by_alias", "key"),
         (
@@ -79,9 +95,9 @@ class FastAPITestCase:
             pytest.param(False, "value", id="field"),
         ),
     )
-    def test_reply_response_model(self, by_alias: bool, key: str) -> None:
-        router = self.router_class()
-
+    async def test_reply_response_model(
+        self, router: Any, by_alias: bool, key: str
+    ) -> None:
         @router.subscriber(
             "requests",
             title="RPC",
@@ -90,29 +106,27 @@ class FastAPITestCase:
         )
         async def handler(msg: str) -> dict[str, str]: ...
 
-        document = AsyncAPI(router.broker).to_specification().to_jsonable()
-        components = document["components"]
-        assert components["messages"]["RPC:Reply:Message"]["payload"] == {
-            "$ref": "#/components/schemas/PublicResult",
-        }
-        assert set(components["schemas"]["PublicResult"]["properties"]) == {key}
+        async with self._serve_schema(router) as schema:
+            components = schema["components"]
+            assert components["messages"]["RPC:Reply:Message"]["payload"] == {
+                "$ref": "#/components/schemas/PublicResult",
+            }
+            assert set(components["schemas"]["PublicResult"]["properties"]) == {key}
 
-    def test_reply_response_model_collection(self) -> None:
-        router = self.router_class()
-
+    @pytest.mark.asyncio()
+    async def test_reply_response_model_collection(self, router: Any) -> None:
         @router.subscriber("requests", title="RPC", response_model=list[PublicResult])
         async def handler(msg: str) -> Any: ...
 
-        document = AsyncAPI(router.broker).to_specification().to_jsonable()
-        schemas = document["components"]["schemas"]
-        assert schemas["RPC:Reply:Message:Payload"]["items"] == {
-            "$ref": "#/components/schemas/PublicResult",
-        }
-        assert "PublicResult" in schemas
+        async with self._serve_schema(router) as schema:
+            schemas = schema["components"]["schemas"]
+            assert schemas["RPC:Reply:Message:Payload"]["items"] == {
+                "$ref": "#/components/schemas/PublicResult",
+            }
+            assert "PublicResult" in schemas
 
-    def test_reply_serialized_timestamps(self) -> None:
-        router = self.router_class()
-
+    @pytest.mark.asyncio()
+    async def test_reply_serialized_timestamps(self, router: Any) -> None:
         @router.subscriber("inferred", title="Inferred")
         async def inferred(msg: str) -> EventTime: ...
 
@@ -124,16 +138,18 @@ class FastAPITestCase:
         )
         async def explicit(msg: str) -> EventTime: ...
 
-        document = AsyncAPI(router.broker).to_specification().to_jsonable()
-        messages = document["components"]["messages"]
-        for operation, field in (("Inferred", "eventTime"), ("Explicit", "timestamp")):
-            payload = messages[f"{operation}:Reply:Message"]["payload"]
-            schema = resolve_local_ref(document, payload["$ref"])
-            assert schema["properties"][field]["type"] == "number"
+        async with self._serve_schema(router) as schema:
+            messages = schema["components"]["messages"]
+            for operation, field in (
+                ("Inferred", "eventTime"),
+                ("Explicit", "timestamp"),
+            ):
+                payload = messages[f"{operation}:Reply:Message"]["payload"]
+                schema = resolve_local_ref(schema, payload["$ref"])
+                assert schema["properties"][field]["type"] == "number"
 
-    def test_reply_inferred_and_disabled_response_model(self) -> None:
-        router = self.router_class()
-
+    @pytest.mark.asyncio()
+    async def test_reply_inferred_and_disabled_response_model(self, router: Any) -> None:
         @router.subscriber("inferred", title="Inferred", response_model_by_alias=False)
         async def inferred(msg: str) -> PublicResult: ...
 
@@ -143,20 +159,19 @@ class FastAPITestCase:
         @router.subscriber("empty", title="Empty")
         async def empty(msg: str) -> None: ...
 
-        document = AsyncAPI(router.broker).to_specification().to_jsonable()
-        messages = document["components"]["messages"]
-        assert messages["Unknown:Reply:Message"]["payload"] == {}
-        assert messages["Inferred:Reply:Message"]["payload"] == {
-            "$ref": "#/components/schemas/PublicResult",
-        }
-        assert messages["Empty:Reply:Message"]["payload"] == {"type": "null"}
-        assert set(document["components"]["schemas"]["PublicResult"]["properties"]) == {
-            "publicValue"
-        }
+        async with self._serve_schema(router) as schema:
+            messages = schema["components"]["messages"]
+            assert messages["Unknown:Reply:Message"]["payload"] == {}
+            assert messages["Inferred:Reply:Message"]["payload"] == {
+                "$ref": "#/components/schemas/PublicResult",
+            }
+            assert messages["Empty:Reply:Message"]["payload"] == {"type": "null"}
+            assert set(schema["components"]["schemas"]["PublicResult"]["properties"]) == {
+                "publicValue"
+            }
 
-    def test_inferred_reply_uses_generic_encoder(self) -> None:
-        router = self.router_class()
-
+    @pytest.mark.asyncio()
+    async def test_inferred_reply_uses_generic_encoder(self, router: Any) -> None:
         @router.subscriber("requests", title="RPC")
         async def handler(msg: str) -> SerializedInt:
             return 42
@@ -164,13 +179,12 @@ class FastAPITestCase:
         @router.subscriber("amount", title="Amount")
         async def amount(msg: str) -> Annotated[Decimal, Field(description="Price")]: ...
 
-        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
-        assert (
-            doc["components"]["schemas"]["RPC:Reply:Message:Payload"]["type"] == "integer"
-        )
-        schema = doc["components"]["schemas"]["Amount:Reply:Message:Payload"]
-        assert schema["type"] == "number"
-        assert schema["description"] == "Price"
+        async with self._serve_schema(router) as schema:
+            schemas = schema["components"]["schemas"]
+            assert schemas["RPC:Reply:Message:Payload"]["type"] == "integer"
+            schema = schemas["Amount:Reply:Message:Payload"]
+            assert schema["type"] == "number"
+            assert schema["description"] == "Price"
 
     @pytest.mark.asyncio()
     @pytest.mark.parametrize(
@@ -191,10 +205,14 @@ class FastAPITestCase:
         ),
     )
     async def test_reply_collection_encoding(
-        self, annotation: Any, value: Any, inferred: Any, explicit: str, item_type: str
+        self,
+        router: Any,
+        annotation: Any,
+        value: Any,
+        inferred: Any,
+        explicit: str,
+        item_type: str,
     ) -> None:
-        router = self.router_class()
-
         @router.subscriber("inferred", title="Inferred")
         async def infer(msg: str) -> annotation:
             return [value]
@@ -203,20 +221,17 @@ class FastAPITestCase:
         async def model(msg: str) -> annotation:
             return [value]
 
-        async with self.broker_wrapper(router.broker) as broker:
+        async with self._serve_schema(router) as schema:
             for name, expected in (("inferred", inferred), ("explicit", explicit)):
-                response = await broker.request("hello", name)
+                response = await router.broker.request("hello", name)
                 assert await response.decode() == [expected]
 
-        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
-        schemas = doc["components"]["schemas"]
-        assert schemas["Inferred:Reply:Message:Payload"]["items"]["type"] == item_type
-        assert schemas["Explicit:Reply:Message:Payload"]["items"]["type"] == "string"
+            schemas = schema["components"]["schemas"]
+            assert schemas["Inferred:Reply:Message:Payload"]["items"]["type"] == item_type
+            assert schemas["Explicit:Reply:Message:Payload"]["items"]["type"] == "string"
 
     @pytest.mark.asyncio()
-    async def test_inferred_reply_nested_encoding(self) -> None:
-        router = self.router_class()
-
+    async def test_inferred_reply_nested_encoding(self, router: Any) -> None:
         @router.subscriber("requests", title="RPC")
         async def handler(msg: str) -> tuple[Invoice, Payment, deque[Decimal], Price]:
             amount = Decimal("2.25")
@@ -227,8 +242,8 @@ class FastAPITestCase:
                 Price(amount=amount),
             )
 
-        async with self.broker_wrapper(router.broker) as broker:
-            response = await broker.request("hello", "requests")
+        async with self._serve_schema(router) as schema:
+            response = await router.broker.request("hello", "requests")
             assert await response.decode() == [
                 {"amount": 2.25, "duration": 12.0},
                 {"total": 2.25},
@@ -236,19 +251,16 @@ class FastAPITestCase:
                 {"amount": "2.25"},
             ]
 
-        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
-        schemas = doc["components"]["schemas"]
-        assert schemas["Invoice"]["properties"]["amount"]["type"] == "number"
-        assert schemas["Invoice"]["properties"]["duration"]["type"] == "number"
-        assert schemas["Payment"]["properties"]["total"]["type"] == "number"
-        items = schemas["RPC:Reply:Message:Payload"]["prefixItems"]
-        assert items[2]["items"]["type"] == "number"
-        assert schemas["Price"]["properties"]["amount"]["type"] == "string"
+            schemas = schema["components"]["schemas"]
+            assert schemas["Invoice"]["properties"]["amount"]["type"] == "number"
+            assert schemas["Invoice"]["properties"]["duration"]["type"] == "number"
+            assert schemas["Payment"]["properties"]["total"]["type"] == "number"
+            items = schemas["RPC:Reply:Message:Payload"]["prefixItems"]
+            assert items[2]["items"]["type"] == "number"
+            assert schemas["Price"]["properties"]["amount"]["type"] == "string"
 
     @pytest.mark.asyncio()
-    async def test_reply_content_type(self) -> None:
-        router = self.router_class()
-
+    async def test_reply_content_type(self, router: Any) -> None:
         @router.subscriber("inferred", title="Inferred")
         async def inferred(msg: str) -> timedelta:
             return timedelta(seconds=12)
@@ -265,13 +277,12 @@ class FastAPITestCase:
         async def status(msg: str) -> Success:
             return "ok"
 
-        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
-        async with self.broker_wrapper(router.broker) as broker:
+        async with self._serve_schema(router) as schema:
             for name in ("Inferred", "Explicit", "Optional", "Status"):
-                response = await broker.request("hello", name.lower())
-                message = doc["components"]["messages"][f"{name}:Reply:Message"]
+                response = await router.broker.request("hello", name.lower())
+                message = schema["components"]["messages"][f"{name}:Reply:Message"]
                 assert (
-                    message.get("contentType", doc["defaultContentType"])
+                    message.get("contentType", schema["defaultContentType"])
                     == response.content_type
                 )
 
@@ -292,52 +303,46 @@ class FastAPITestCase:
         ),
     )
     async def test_direct_broker_reply_encoding(
-        self, annotation: Any, value: Any, expected: Any
+        self, router: Any, annotation: Any, value: Any, expected: Any
     ) -> None:
-        router = self.router_class()
-
         @router.broker.subscriber("requests", title="RPC")
         async def handler(msg: str) -> annotation:
             return value
 
-        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
-        message = doc["components"]["messages"]["RPC:Reply:Message"]
-        async with self.broker_wrapper(router.broker) as broker:
-            response = await broker.request("hello", "requests")
+        async with self._serve_schema(router) as schema:
+            message = schema["components"]["messages"]["RPC:Reply:Message"]
+            response = await router.broker.request("hello", "requests")
             assert await response.decode() == expected
             assert (
-                message.get("contentType", doc["defaultContentType"])
+                message.get("contentType", schema["defaultContentType"])
                 == response.content_type
             )
 
-        schema = resolve_local_ref(doc, message["payload"]["$ref"])
-        if annotation == list[Decimal]:
-            schema = schema["items"]
-        assert schema["type"] == "string"
+            schema = resolve_local_ref(schema, message["payload"]["$ref"])
+            if annotation == list[Decimal]:
+                schema = schema["items"]
+            assert schema["type"] == "string"
 
-    def test_reply_on_router_broker(self) -> None:
-        router = self.router_class()
-
+    @pytest.mark.asyncio()
+    async def test_reply_on_router_broker(self, router: Any) -> None:
         @router.broker.subscriber("requests", title="RPC")
         async def handler(msg: str) -> PublicResult: ...
 
-        document = AsyncAPI(router.broker).to_specification().to_jsonable()
-        assert document["components"]["messages"]["RPC:Reply:Message"]["payload"] == {
-            "$ref": "#/components/schemas/PublicResult",
-        }
+        async with self._serve_schema(router) as schema:
+            assert schema["components"]["messages"]["RPC:Reply:Message"]["payload"] == {
+                "$ref": "#/components/schemas/PublicResult",
+            }
 
-    def test_reply_unresolved_annotation(self) -> None:
-        router = self.router_class()
-
+    @pytest.mark.asyncio()
+    async def test_reply_unresolved_annotation(self, router: Any) -> None:
         @router.subscriber("requests", title="RPC")
         async def handler(msg: str) -> "Unavailable": ...
 
-        document = AsyncAPI(router.broker).to_specification().to_jsonable()
-        assert document["components"]["messages"]["RPC:Reply:Message"]["payload"] == {}
+        async with self._serve_schema(router) as schema:
+            assert schema["components"]["messages"]["RPC:Reply:Message"]["payload"] == {}
 
-    def test_reply_preserves_annotation_metadata(self) -> None:
-        router = self.router_class()
-
+    @pytest.mark.asyncio()
+    async def test_reply_preserves_annotation_metadata(self, router: Any) -> None:
         @router.subscriber("requests", title="RPC")
         async def handler(
             msg: Annotated[str, "customer name"],
@@ -347,13 +352,12 @@ class FastAPITestCase:
         @router.subscriber("forward", title="Forward")
         async def forward(msg: str) -> "PublicResult": ...
 
-        doc = AsyncAPI(router.broker).to_specification().to_jsonable()
-        assert (
-            doc["components"]["schemas"]["RPC:Reply:Message:Payload"]["type"] == "integer"
-        )
-        assert doc["components"]["messages"]["Forward:Reply:Message"]["payload"] == {
-            "$ref": "#/components/schemas/PublicResult"
-        }
+        async with self._serve_schema(router) as schema:
+            components = schema["components"]
+            assert components["schemas"]["RPC:Reply:Message:Payload"]["type"] == "integer"
+            assert components["messages"]["Forward:Reply:Message"]["payload"] == {
+                "$ref": "#/components/schemas/PublicResult"
+            }
 
     @pytest.mark.asyncio()
     async def test_fastapi_full_information(self) -> None:
@@ -374,37 +378,34 @@ class FastAPITestCase:
         )
         app.include_router(broker)
 
-        async with self.broker_wrapper(broker.broker):
-            with TestClient(app) as client:
-                response_json = client.get("/asyncapi_schema.json").json()
-
-                assert response_json == {
-                    "asyncapi": "3.0.0",
-                    "channels": {},
-                    "components": {"messages": {}, "schemas": {}},
-                    "defaultContentType": "application/json",
-                    "info": {
-                        "contact": {
-                            "name": "support",
-                            "url": IsStr(regex=r"https\:\/\/support\.com\/?"),
-                        },
-                        "description": "Test description",
-                        "license": {
-                            "name": "some",
-                            "url": IsStr(regex=r"https\:\/\/some\.com\/?"),
-                        },
-                        "title": "CustomApp",
-                        "version": "1.1.1",
+        async with self._serve_schema(router) as schema:
+            assert schema == {
+                "asyncapi": "3.0.0",
+                "channels": {},
+                "components": {"messages": {}, "schemas": {}},
+                "defaultContentType": "application/json",
+                "info": {
+                    "contact": {
+                        "name": "support",
+                        "url": IsStr(regex=r"https\:\/\/support\.com\/?"),
                     },
-                    "operations": {},
-                    "servers": {
-                        "development": {
-                            "description": "Test broker description",
-                            "host": IsStr(),
-                            "pathname": IsStr(),
-                            "protocol": "custom",
-                            "protocolVersion": "1.1.1",
-                            "tags": [{"name": "test"}],
-                        },
+                    "description": "Test description",
+                    "license": {
+                        "name": "some",
+                        "url": IsStr(regex=r"https\:\/\/some\.com\/?"),
                     },
-                }
+                    "title": "CustomApp",
+                    "version": "1.1.1",
+                },
+                "operations": {},
+                "servers": {
+                    "development": {
+                        "description": "Test broker description",
+                        "host": IsStr(),
+                        "pathname": IsStr(),
+                        "protocol": "custom",
+                        "protocolVersion": "1.1.1",
+                        "tags": [{"name": "test"}],
+                    },
+                },
+            }
