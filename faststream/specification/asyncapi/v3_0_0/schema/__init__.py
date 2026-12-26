@@ -5,7 +5,7 @@ from .docs import ExternalDocs
 from .info import ApplicationInfo
 from .license import License
 from .message import CorrelationId, Message
-from .operations import Operation
+from .operations import Operation, OperationReply, OperationReplyAddress
 from .schema import ApplicationSchema
 from .servers import Server, ServerVariable
 from .tag import Tag
@@ -22,6 +22,8 @@ __all__ = (
     "License",
     "Message",
     "Operation",
+    "OperationReply",
+    "OperationReplyAddress",
     "Parameter",
     "Reference",
     "Server",

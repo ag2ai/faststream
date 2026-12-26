@@ -138,6 +138,53 @@ you should see the payload schema described in your documentation:
 
 Your **AsyncAPI** documentation now showcases well-structured payload information.
 
+## Document an RPC reply
+
+When a caller supplies a reply destination, FastStream can send the handler's
+return value there automatically. Annotate the return type to document the
+response in **AsyncAPI 3**.
+
+```python linenums="1" hl_lines="21 23"
+{! docs_src/getting_started/asyncapi/rpc.py !}
+```
+
+In the generated document, the `Greet` operation receives a `GreetingRequest`.
+Its `reply` points to the `Greet:Reply` channel, whose message carries a
+`Greeting`. The channel has no fixed address because the caller chooses it.
+You can still attach publishers to the handler. Each has its own operation.
+
+Use `reply_address_description` to explain where the caller receives the
+reply. The default is `None`, which omits the description.
+
+- RabbitMQ, NATS Core, and MQTT 5.0 use native reply addresses. FastStream
+  adds the description to the reply channel (`channels["Greet:Reply"].description`
+  in the example) and omits `reply.address`.
+- For [MQTT 5.0](../../mqtt/rpc.md){.internal-link}, the request message
+  also carries the description in `bindings.mqtt.responseTopic.description`.
+- Kafka (AIOKafka and Confluent), Redis, and NATS JetStream read the address
+  from the `reply_to` header. FastStream sets `reply.address.description`
+  alongside `reply.address.location`.
+
+Set `no_reply=True` on the subscriber to disable automatic replies and omit
+`reply` from the document. Transports without automatic reply support and
+AsyncAPI 2.6 documents also omit it.
+
+For a FastAPI router, an explicit `response_model` takes precedence over the
+return annotation. Set `response_model=None` to leave the reply schema
+unconstrained. Without a model override, `-> None` describes an empty reply,
+while `Any` or a missing annotation leaves the payload unconstrained.
+For example, FastAPI encodes a return value annotated with `list[Decimal]`
+as JSON numbers. With `response_model=list[Decimal]`, it encodes the values
+as strings. A handler registered directly with `@router.broker.subscriber`
+uses the broker's encoder, which also serializes these decimals as strings
+with the default Pydantic serializer.
+
+With the default codec, FastStream describes `str` and `str | None` replies
+as `text/plain` and raw `bytes` as `application/octet-stream`.
+If filtered handlers return both text and JSON, the reply channel lists
+a separate message for each format. When several return types share a
+format, their message lists the possible schemas under `anyOf`.
+
 ## Generate Schema.json, customize and serve it
 
 To take customization to the next level, you can manually modify the schema.json file. Follow these steps:

@@ -1,26 +1,96 @@
 import inspect
 from collections.abc import Callable, Iterable
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Annotated, Any, cast, get_args, get_origin
 
 from fast_depends.library.serializer import OptionItem
 from fast_depends.pydantic import PydanticSerializer
 from fast_depends.utils import get_typed_annotation
 from fastapi import params
+from fastapi.datastructures import DefaultPlaceholder
 from fastapi.dependencies.models import Dependant
 from fastapi.dependencies.utils import (
     get_dependant,
     get_parameterless_sub_dependant,
+    get_typed_annotation as resolve_annotation,
     get_typed_signature,
 )
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 from pydantic.fields import FieldInfo
+from pydantic.json_schema import GenerateJsonSchema
+from typing_extensions import override
 
 from faststream._internal._compat import PYDANTIC_V2, PydanticUndefined
+from faststream._internal.constants import ContentTypes
+from faststream.specification.asyncapi.message import (
+    generic_response_type,
+    response_content_type,
+)
 
 if TYPE_CHECKING:
     from fastapi.dependencies import models
     from pydantic.fields import ModelField  # type: ignore[attr-defined]
+    from pydantic.json_schema import JsonSchemaValue
+    from pydantic_core import core_schema
+
+
+class _ResponseSchema(GenerateJsonSchema):
+    """Include numeric timestamps in serialization schemas on Pydantic 2.12."""
+
+    @override
+    def generate_inner(self, schema: Any) -> "JsonSchemaValue":
+        result = super().generate_inner(schema)
+        if (
+            schema["type"] in {"date", "datetime", "time", "timedelta"}
+            and self._config.ser_json_temporal in {"seconds", "milliseconds"}
+            and result.get("format") in {"date", "date-time", "time", "duration"}
+        ):
+            result["type"] = "number"
+            del result["format"]
+        return result
+
+
+class _JsonableResponseSchema(_ResponseSchema):
+    """FastAPI encodes decimals and durations as numbers outside Pydantic models."""
+
+    _in_model = False
+
+    @override
+    def model_schema(self, schema: "core_schema.ModelSchema") -> "JsonSchemaValue":
+        # jsonable_encoder delegates the entire model to model_dump(mode="json").
+        previous = self._in_model
+        self._in_model = True
+        try:
+            return super().model_schema(schema)
+        finally:
+            self._in_model = previous
+
+    @override
+    def decimal_schema(self, schema: "core_schema.DecimalSchema") -> "JsonSchemaValue":
+        if self._in_model:
+            return super().decimal_schema(schema)
+        return {"type": "number"}
+
+    @override
+    def timedelta_schema(
+        self, schema: "core_schema.TimedeltaSchema"
+    ) -> "JsonSchemaValue":
+        if self._in_model:
+            return super().timedelta_schema(schema)
+        return {"type": "number"}
+
+
+def _is_text_schema(schema: dict[str, Any]) -> bool:
+    if "anyOf" in schema and all(isinstance(item, dict) for item in schema["anyOf"]):
+        variants = [item for item in schema["anyOf"] if item.get("type") != "null"]
+        return bool(variants) and all(_is_text_schema(item) for item in variants)
+    return schema.get("type") == "string"
+
+
+@dataclass(frozen=True, slots=True)
+class _ResponseModel:
+    model: Any
+    by_alias: bool
 
 
 class _FastStreamDependant(Dependant):
@@ -31,6 +101,41 @@ class _FastStreamDependant(Dependant):
     serializer_cls: PydanticSerializer
     custom_fields: dict[str, Any]
     flat_params: list[OptionItem]
+
+    def get_reply_payload(self) -> tuple[dict[str, Any], str | None]:
+        """Resolve the response only when the AsyncAPI 3 operation can reply."""
+        if self.call is None:
+            return {}, None
+        response = getattr(self.call, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER, None)
+        if not isinstance(response, _ResponseModel):
+            response = None
+        generator = _ResponseSchema
+        if response is not None and not isinstance(response.model, DefaultPlaceholder):
+            if response.model is None:
+                return {}, None
+            annotation = response.model
+            by_alias = response.by_alias
+        else:
+            try:
+                annotation = inspect.signature(self.call).return_annotation
+                if annotation is inspect.Signature.empty:
+                    return {}, None
+                globalns = getattr(inspect.unwrap(self.call), "__globals__", {})
+                annotation = resolve_annotation(annotation, globalns)
+            except NameError:
+                return {}, None
+            annotation = generic_response_type(annotation)
+            by_alias = True
+            if response is not None:
+                generator = _JsonableResponseSchema
+
+        schema = TypeAdapter(annotation).json_schema(
+            mode="serialization", by_alias=by_alias, schema_generator=generator
+        )
+        # Direct registrations on router.broker bypass FastAPI's serialize_response.
+        if response is None:
+            return schema, response_content_type(annotation)
+        return schema, ContentTypes.TEXT.value if _is_text_schema(schema) else None
 
 
 def _extend_fastapi_dependant(dependant: Dependant) -> _FastStreamDependant:
@@ -202,8 +307,14 @@ FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER = "__faststream_consumer__"
 
 
 def is_faststream_decorated(func: object) -> bool:
-    return getattr(func, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER, False)
+    return bool(getattr(func, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER, False))
 
 
-def mark_faststream_decorated(func: object) -> None:
-    setattr(func, FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER, True)
+def mark_faststream_decorated(
+    func: object, *, response_model: Any, by_alias: bool
+) -> None:
+    setattr(
+        func,
+        FASTSTREAM_FASTAPI_PLUGIN_DECORATOR_MARKER,
+        _ResponseModel(response_model, by_alias),
+    )

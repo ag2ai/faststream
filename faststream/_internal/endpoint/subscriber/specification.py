@@ -1,4 +1,5 @@
 from abc import abstractmethod
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from typing_extensions import (
@@ -8,14 +9,19 @@ from typing_extensions import (
 from faststream._internal.configs import BrokerConfig, SubscriberSpecificationConfig
 from faststream._internal.endpoint.specification import EndpointSpecification
 from faststream.exceptions import SetupError
-from faststream.specification.asyncapi.message import parse_handler_params
-from faststream.specification.asyncapi.utils import to_camelcase
+from faststream.specification.asyncapi.message import (
+    parse_handler_params,
+    parse_handler_response,
+)
+from faststream.specification.asyncapi.utils import schemas_equal, to_camelcase
 
 if TYPE_CHECKING:
     from faststream._internal.endpoint.subscriber.call_item import (
         CallsCollection,
     )
+    from faststream.specification.asyncapi.message import ReplyPayloads
     from faststream.specification.schema import SubscriberSpec
+    from faststream.specification.schema.bindings import MessageBinding
 
 
 T_SpecificationConfig = TypeVar313(
@@ -24,6 +30,14 @@ T_SpecificationConfig = TypeVar313(
     default=SubscriberSpecificationConfig,
 )
 T_BrokerConfig = TypeVar313("T_BrokerConfig", bound=BrokerConfig, default=BrokerConfig)
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyDestination:
+    """How the request message carries the reply address."""
+
+    header: str | None = None
+    request_bindings: "MessageBinding | None" = None
 
 
 class SubscriberSpecification(
@@ -47,6 +61,11 @@ class SubscriberSpecification(
     @property
     def call_name(self) -> str:
         return self.calls.name or "Subscriber"
+
+    @property
+    def reply_destination(self) -> ReplyDestination | None:
+        """A native reply address by default, or None for unsupported transports."""
+        return ReplyDestination()
 
     def _channel_key(self, address: str, *, split: bool) -> str:
         """The key one address's channel goes under.
@@ -86,6 +105,23 @@ class SubscriberSpecification(
             )
 
         return payloads
+
+    def get_reply_payloads(self) -> "ReplyPayloads":
+        """Group distinct reply schemas by the media type of each handler."""
+        groups: ReplyPayloads = {}
+        for item in self.calls:
+            call = item.dependant
+            if call is None:
+                msg = "You should setup `Handler` at first."
+                raise SetupError(msg)
+
+            payload, content_type = parse_handler_response(call)
+            if self._outer_config.broker_codec is not None:
+                content_type = None
+            payloads = groups.setdefault(content_type, [])
+            if not any(schemas_equal(payload, existing) for existing in payloads):
+                payloads.append(payload)
+        return groups
 
     @property
     @abstractmethod

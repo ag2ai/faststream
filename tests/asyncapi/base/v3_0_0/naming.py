@@ -73,6 +73,14 @@ class MultibrokersSchema(BaseNaming):
                 IsStr(regex=r"test[\w:]*:HandleBrokerSecond"),
                 IsPartialDict({"servers": [{"$ref": "#/servers/development"}]}),
             ),
+            (
+                IsStr(regex=r"test[\w:]*:HandleBrokerFirst:Reply"),
+                IsPartialDict({"servers": [{"$ref": "#/servers/development"}]}),
+            ),
+            (
+                IsStr(regex=r"test[\w:]*:HandleBrokerSecond:Reply"),
+                IsPartialDict({"servers": [{"$ref": "#/servers/development"}]}),
+            ),
         ]
 
     def test_multi_subscribers_same_channel_different_servers(
@@ -102,6 +110,14 @@ class MultibrokersSchema(BaseNaming):
                 IsStr(regex=r"test[\w:]*:HandleBrokerSecond"),
                 IsPartialDict({"servers": [{"$ref": "#/servers/Server2"}]}),
             ),
+            (
+                IsStr(regex=r"test[\w:]*:HandleBrokerFirst:Reply"),
+                IsPartialDict({"servers": [{"$ref": "#/servers/Server1"}]}),
+            ),
+            (
+                IsStr(regex=r"test[\w:]*:HandleBrokerSecond:Reply"),
+                IsPartialDict({"servers": [{"$ref": "#/servers/Server2"}]}),
+            ),
         ]
 
     def test_multi_shared_pydantic_subscriber_payload(
@@ -125,6 +141,8 @@ class MultibrokersSchema(BaseNaming):
         assert list(schema["components"]["messages"].keys()) == [
             IsStr(regex=r"test[\w:]*:HandleBrokerFirst:SubscribeMessage"),
             IsStr(regex=r"test2[\w:]*:HandleBrokerSecond:SubscribeMessage"),
+            IsStr(regex=r"test[\w:]*:HandleBrokerFirst:Reply:Message"),
+            IsStr(regex=r"test2[\w:]*:HandleBrokerSecond:Reply:Message"),
         ], schema["components"]["messages"].keys()
 
         assert schema == IsPartialDict({
@@ -150,7 +168,8 @@ class MultibrokersSchema(BaseNaming):
             schema = self.get_spec(broker_first, broker_second).to_jsonable()
 
         assert list(schema["channels"].keys()) == [
-            IsStr(regex=r"test[\w:]*:HandleBroker")
+            IsStr(regex=r"test[\w:]*:HandleBroker"),
+            IsStr(regex=r"test[\w:]*:HandleBroker:Reply"),
         ]
 
 
@@ -165,10 +184,12 @@ class SubscriberNaming(BaseNaming):
 
         assert list(schema["channels"].keys()) == [
             IsStr(regex=r"test[\w:]*:HandleUserCreated"),
+            IsStr(regex=r"test[\w:]*:HandleUserCreated:Reply"),
         ]
 
         assert list(schema["components"]["messages"].keys()) == [
             IsStr(regex=r"test[\w:]*:HandleUserCreated:SubscribeMessage"),
+            IsStr(regex=r"test[\w:]*:HandleUserCreated:Reply:Message"),
         ]
 
         assert list(schema["components"]["schemas"].keys()) == [
@@ -185,10 +206,12 @@ class SubscriberNaming(BaseNaming):
 
         assert list(schema["channels"].keys()) == [
             IsStr(regex=r"test[\w:]*:HandleUserCreated"),
+            IsStr(regex=r"test[\w:]*:HandleUserCreated:Reply"),
         ]
 
         assert list(schema["components"]["messages"].keys()) == [
             IsStr(regex=r"test[\w:]*:HandleUserCreated:SubscribeMessage"),
+            IsStr(regex=r"test[\w:]*:HandleUserCreated:Reply:Message"),
         ]
 
         assert list(schema["components"]["schemas"].keys()) == ["SimpleModel"]
@@ -205,12 +228,16 @@ class SubscriberNaming(BaseNaming):
         assert list(schema["channels"].keys()) == Contains(
             IsStr(regex=r"test[\w:]*:HandleUserCreated"),
             IsStr(regex=r"test2[\w:]*:HandleUserCreated"),
-        ) & HasLen(2)
+            IsStr(regex=r"test[\w:]*:HandleUserCreated:Reply"),
+            IsStr(regex=r"test2[\w:]*:HandleUserCreated:Reply"),
+        ) & HasLen(4)
 
         assert list(schema["components"]["messages"].keys()) == Contains(
             IsStr(regex=r"test[\w:]*:HandleUserCreated:SubscribeMessage"),
             IsStr(regex=r"test2[\w:]*:HandleUserCreated:SubscribeMessage"),
-        ) & HasLen(2)
+            IsStr(regex=r"test[\w:]*:HandleUserCreated:Reply:Message"),
+            IsStr(regex=r"test2[\w:]*:HandleUserCreated:Reply:Message"),
+        ) & HasLen(4)
 
         assert list(schema["components"]["schemas"].keys()) == [
             "HandleUserCreated:Message:Payload",
@@ -224,10 +251,11 @@ class SubscriberNaming(BaseNaming):
 
         schema = self.get_spec(broker).to_jsonable()
 
-        assert list(schema["channels"].keys()) == ["custom"]
+        assert list(schema["channels"].keys()) == ["custom", "custom:Reply"]
 
         assert list(schema["components"]["messages"].keys()) == [
             "custom:SubscribeMessage",
+            "custom:Reply:Message",
         ]
 
         assert list(schema["components"]["schemas"].keys()) == [
@@ -313,13 +341,15 @@ class SubscriberNaming(BaseNaming):
             IsStr(regex=r"test[\w:]*:HandleUserCreated"),
             IsStr(regex=r"test2[\w:]*:Subscriber"),
             IsStr(regex=r"test3[\w:]*:Subscriber"),
-        ) & HasLen(3)
+            IsStr(regex=r"test[\w:]*:HandleUserCreated:Reply"),
+        ) & HasLen(4)
 
         assert list(schema["components"]["messages"].keys()) == Contains(
             IsStr(regex=r"test[\w:]*:HandleUserCreated:SubscribeMessage"),
             IsStr(regex=r"test2[\w:]*:Subscriber:SubscribeMessage"),
             IsStr(regex=r"test3[\w:]*:Subscriber:SubscribeMessage"),
-        ) & HasLen(3)
+            IsStr(regex=r"test[\w:]*:HandleUserCreated:Reply:Message"),
+        ) & HasLen(4)
 
         assert list(schema["components"]["schemas"].keys()) == Contains(
             "HandleUserCreated:Message:Payload",
@@ -347,11 +377,15 @@ class FilterNaming(BaseNaming):
 
         assert list(schema["channels"].keys()) == [
             IsStr(regex=r"test[\w:]*:\[HandleUserCreated,HandleUserId\]"),
+            IsStr(regex=r"test[\w:]*:\[HandleUserCreated,HandleUserId\]:Reply"),
         ]
 
         assert list(schema["components"]["messages"].keys()) == [
             IsStr(
                 regex=r"test[\w:]*:\[HandleUserCreated,HandleUserId\]:SubscribeMessage",
+            ),
+            IsStr(
+                regex=r"test[\w:]*:\[HandleUserCreated,HandleUserId\]:Reply:Message",
             ),
         ]
 
@@ -375,11 +409,15 @@ class FilterNaming(BaseNaming):
 
         assert list(schema["channels"].keys()) == [
             IsStr(regex=r"test[\w:]*:\[HandleUserCreated,HandleUserId\]"),
+            IsStr(regex=r"test[\w:]*:\[HandleUserCreated,HandleUserId\]:Reply"),
         ]
 
         assert list(schema["components"]["messages"].keys()) == [
             IsStr(
                 regex=r"test[\w:]*:\[HandleUserCreated,HandleUserId\]:SubscribeMessage",
+            ),
+            IsStr(
+                regex=r"test[\w:]*:\[HandleUserCreated,HandleUserId\]:Reply:Message",
             ),
         ]
 
@@ -401,10 +439,11 @@ class FilterNaming(BaseNaming):
 
         schema = self.get_spec(broker).to_jsonable()
 
-        assert list(schema["channels"].keys()) == ["custom"]
+        assert list(schema["channels"].keys()) == ["custom", "custom:Reply"]
 
         assert list(schema["components"]["messages"].keys()) == [
             "custom:SubscribeMessage",
+            "custom:Reply:Message",
         ]
 
         assert list(schema["components"]["schemas"].keys()) == [

@@ -7,11 +7,15 @@ from faststream.redis import RedisBroker, StreamSub
 from tests.asyncapi.base.arguments import SerializerArgumentsTestcase
 from tests.asyncapi.base.body_binding import BodyBindingTestcase
 from tests.asyncapi.base.v3_0_0.arguments import ArgumentsTestcase
+from tests.asyncapi.base.v3_0_0.reply import ReplyTestcase
 
 
 @pytest.mark.redis()
-class TestArguments(SerializerArgumentsTestcase, BodyBindingTestcase, ArgumentsTestcase):
+class TestArguments(
+    SerializerArgumentsTestcase, BodyBindingTestcase, ArgumentsTestcase, ReplyTestcase
+):
     broker_class = RedisBroker
+    reply_header = True
 
     def test_channel_subscriber(self, snapshot_json: SnapshotAssertion) -> None:
         broker = self.broker_class()

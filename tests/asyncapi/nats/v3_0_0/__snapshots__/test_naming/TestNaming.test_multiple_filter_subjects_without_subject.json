@@ -20,6 +20,18 @@
         }
       ]
     },
+    "logs.error:Handle:Reply": {
+      "messages": {
+        "Message": {
+          "$ref": "#/components/messages/logs.error:Handle:Reply:Message"
+        }
+      },
+      "servers": [
+        {
+          "$ref": "#/servers/development"
+        }
+      ]
+    },
     "logs.info:Handle": {
       "address": "logs.info",
       "bindings": {
@@ -38,10 +50,28 @@
           "$ref": "#/servers/development"
         }
       ]
+    },
+    "logs.info:Handle:Reply": {
+      "messages": {
+        "Message": {
+          "$ref": "#/components/messages/logs.info:Handle:Reply:Message"
+        }
+      },
+      "servers": [
+        {
+          "$ref": "#/servers/development"
+        }
+      ]
     }
   },
   "components": {
     "messages": {
+      "logs.error:Handle:Reply:Message": {
+        "payload": {
+          "type": "null"
+        },
+        "title": "logs.error:Handle:Reply:Message"
+      },
       "logs.error:Handle:SubscribeMessage": {
         "correlationId": {
           "location": "$message.header#/correlation_id"
@@ -50,6 +80,12 @@
           "$ref": "#/components/schemas/EmptyPayload"
         },
         "title": "logs.error:Handle:SubscribeMessage"
+      },
+      "logs.info:Handle:Reply:Message": {
+        "payload": {
+          "type": "null"
+        },
+        "title": "logs.info:Handle:Reply:Message"
       },
       "logs.info:Handle:SubscribeMessage": {
         "correlationId": {
@@ -83,7 +119,20 @@
         {
           "$ref": "#/channels/logs.error:Handle/messages/SubscribeMessage"
         }
-      ]
+      ],
+      "reply": {
+        "address": {
+          "location": "$message.header#/reply_to"
+        },
+        "channel": {
+          "$ref": "#/channels/logs.error:Handle:Reply"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/logs.error:Handle:Reply/messages/Message"
+          }
+        ]
+      }
     },
     "logs.info:HandleSubscribe": {
       "action": "receive",
@@ -94,7 +143,20 @@
         {
           "$ref": "#/channels/logs.info:Handle/messages/SubscribeMessage"
         }
-      ]
+      ],
+      "reply": {
+        "address": {
+          "location": "$message.header#/reply_to"
+        },
+        "channel": {
+          "$ref": "#/channels/logs.info:Handle:Reply"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/logs.info:Handle:Reply/messages/Message"
+          }
+        ]
+      }
     }
   },
   "servers": {

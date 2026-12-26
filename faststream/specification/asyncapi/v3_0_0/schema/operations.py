@@ -18,6 +18,33 @@ class Action(str, Enum):
     RECEIVE = "receive"
 
 
+class OperationReplyAddress(BaseModel):
+    if PYDANTIC_V2:
+        model_config = {"extra": "allow"}
+
+    else:
+
+        class Config:
+            extra = "allow"
+
+    location: str
+    description: str | None = None
+
+
+class OperationReply(BaseModel):
+    if PYDANTIC_V2:
+        model_config = {"extra": "allow"}
+
+    else:
+
+        class Config:
+            extra = "allow"
+
+    channel: Reference | None = None
+    messages: list[Reference] | None = None
+    address: Reference | OperationReplyAddress | None = None
+
+
 class Operation(BaseModel):
     """A class to represent an operation.
 
@@ -40,6 +67,7 @@ class Operation(BaseModel):
     bindings: OperationBinding | None = None
 
     messages: list[Reference] = Field(default_factory=list)
+    reply: Reference | OperationReply | None = None
 
     security: dict[str, list[str]] | None = None
 

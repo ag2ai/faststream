@@ -57,7 +57,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "fast-depends[pydantic]>=4.0.0a0,<5.0.0",
+    "fast-depends[pydantic]>=4.0.0a1,<5.0.0",
     "typing-extensions>=4.12.0",
     "anyio>=4.14.2,<5",
 ]
@@ -553,6 +553,8 @@ exclude-classes = '''
 '''
 
 [tool.typos.default.extend-identifiers]
+# Pydantic's JSON serialization setting for dates and times.
+ser_json_temporal = "ser_json_temporal"
 # Contributor handles in the generated release notes. Names, not misspellings.
 WellFREEzZ = "WellFREEzZ"
 RinZ27 = "RinZ27"

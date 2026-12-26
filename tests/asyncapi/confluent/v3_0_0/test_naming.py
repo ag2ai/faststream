@@ -12,7 +12,7 @@ class TestNaming(NamingTestCase):
     def test_base(self, snapshot_json: SnapshotAssertion) -> None:
         broker = self.broker_class()
 
-        @broker.subscriber("test")
+        @broker.subscriber("test", no_reply=True)
         async def handle() -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()

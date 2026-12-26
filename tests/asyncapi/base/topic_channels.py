@@ -15,7 +15,7 @@ class TopicChannelsTestcase(SpecificationFactory):
     def test_channels_follow_declaration_order(self) -> None:
         broker = self.broker_class()
 
-        @broker.subscriber("gamma", "alpha", "beta")
+        @broker.subscriber("gamma", "alpha", "beta", no_reply=True)
         async def handle() -> None: ...
 
         # a document that shuffles its own channels cannot be diffed in CI
@@ -28,7 +28,7 @@ class TopicChannelsTestcase(SpecificationFactory):
     def test_a_title_prefixes_several_channels(self) -> None:
         broker = self.broker_class()
 
-        @broker.subscriber("first", "second", title="Titled")
+        @broker.subscriber("first", "second", title="Titled", no_reply=True)
         async def handle() -> None: ...
 
         # keys are unique, so a title written once per topic kept only the last

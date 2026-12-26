@@ -432,6 +432,7 @@ class KafkaRouter(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -488,6 +489,7 @@ class KafkaRouter(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -544,6 +546,7 @@ class KafkaRouter(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -600,6 +603,7 @@ class KafkaRouter(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -660,6 +664,7 @@ class KafkaRouter(
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -867,6 +872,7 @@ class KafkaRouter(
             no_reply: Whether to disable **FastStream** RPC and Reply To auto responses or not.
             title: Specification subscriber object title.
             description: Specification subscriber object description. " "Uses decorated docstring as default.
+            reply_address_description: Description of the reply address in AsyncAPI 3.
             include_in_schema: Whetever to include operation in Specification schema or not.
             response_model: The type to use for the response.
                 It could be any valid Pydantic *field* type. So, it doesn't have to
@@ -967,6 +973,7 @@ class KafkaRouter(
             no_reply=no_reply,
             title=title,
             description=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
             # FastAPI args
             response_model=response_model,

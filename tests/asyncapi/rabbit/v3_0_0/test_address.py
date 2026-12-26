@@ -15,7 +15,9 @@ EXCHANGE = RabbitExchange("logs-ex", type=ExchangeType.TOPIC)
 def test_every_address_is_named_as_declared() -> None:
     broker = RabbitBroker()
 
-    @broker.subscriber(RabbitQueue("logs-q", routing_key="logs.{level}"), EXCHANGE)
+    @broker.subscriber(
+        RabbitQueue("logs-q", routing_key="logs.{level}"), EXCHANGE, no_reply=True
+    )
     async def handle_logs(body: str) -> None: ...
 
     broker.publisher(routing_key="cache{{shard}}", exchange=EXCHANGE)

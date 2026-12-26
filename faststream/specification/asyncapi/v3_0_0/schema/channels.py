@@ -2,7 +2,10 @@ from pydantic import BaseModel
 from typing_extensions import Self
 
 from faststream._internal._compat import PYDANTIC_V2
-from faststream.specification.asyncapi.v3_0_0.schema.bindings import ChannelBinding
+from faststream.specification.asyncapi.v3_0_0.schema.bindings import (
+    ChannelBinding,
+    MessageBinding,
+)
 from faststream.specification.asyncapi.v3_0_0.schema.message import Message
 from faststream.specification.schema import PublisherSpec, SubscriberSpec
 
@@ -47,19 +50,20 @@ class Channel(BaseModel):
         cls,
         subscriber: SubscriberSpec,
         servers: list[dict[str, str]] | None = None,
+        request_bindings: MessageBinding | None = None,
     ) -> Self:
         message = subscriber.operation.message
         assert message.title
 
         *left, right = message.title.split(":")
         message.title = ":".join((*left, f"Subscribe{right}"))
+        request = Message.from_spec(message)
+        request.bindings = request_bindings
 
         return cls(
             description=subscriber.description,
             address=subscriber.address,
-            messages={
-                "SubscribeMessage": Message.from_spec(message),
-            },
+            messages={"SubscribeMessage": request},
             bindings=ChannelBinding.from_sub(subscriber.bindings),
             servers=servers,
         )

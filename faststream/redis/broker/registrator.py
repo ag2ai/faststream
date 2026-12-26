@@ -61,6 +61,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> "ChannelSubscriber": ...
@@ -84,6 +85,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> "ListSubscriber": ...
@@ -107,6 +109,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> "ListBatchSubscriber": ...
@@ -130,6 +133,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> Union["ListSubscriber", "ListBatchSubscriber"]: ...
@@ -153,6 +157,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> "StreamSubscriber": ...
@@ -176,6 +181,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> "StreamBatchSubscriber": ...
@@ -199,6 +205,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> Union["StreamSubscriber", "StreamBatchSubscriber"]: ...
@@ -224,6 +231,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> SubscriberType: ...
@@ -247,6 +255,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> SubscriberType: ...
@@ -270,6 +279,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> SubscriberType: ...
@@ -293,6 +303,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
     ) -> SubscriberType:
@@ -313,6 +324,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
             max_workers: Number of workers to process messages concurrently.
             title: AsyncAPI subscriber object title.
             description: AsyncAPI subscriber object description. Uses decorated docstring as default.
+            reply_address_description: Description of the reply address in AsyncAPI 3.
             include_in_schema: Whether to include operation in AsyncAPI schema or not.
 
         Returns:
@@ -331,6 +343,7 @@ class RedisRegistrator(Registrator[UnifyRedisDict, RedisBrokerConfig]):
             # AsyncAPI
             title_=title,
             description_=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
         )
 

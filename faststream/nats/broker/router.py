@@ -129,6 +129,7 @@ class NatsRoute(SubscriberRoute):
         include_in_schema: bool = True,
         persistent: bool = True,
         codec: Optional["CodecProto"] = None,
+        reply_address_description: str | None = None,
     ) -> None:
         """Initialized NatsRoute.
 
@@ -188,6 +189,8 @@ class NatsRoute(SubscriberRoute):
             description:
                 AsyncAPI subscriber object description.
                 "Uses decorated docstring as default.
+            reply_address_description:
+                AsyncAPI 3 description of the Core reply channel or JetStream reply address.
             include_in_schema:
                 Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the subscriber persistent or not.
@@ -221,6 +224,7 @@ class NatsRoute(SubscriberRoute):
             no_reply=no_reply,
             title=title,
             description=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
             persistent=persistent,
             codec=codec,

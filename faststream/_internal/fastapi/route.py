@@ -126,8 +126,11 @@ def wrap_callable_to_fastapi_compatible(
         context=context,
     )
 
-    mark_faststream_decorated(parsed_callable)
-    return wraps(user_callable)(parsed_callable)
+    wrapped = wraps(user_callable)(parsed_callable)
+    mark_faststream_decorated(
+        wrapped, response_model=response_model, by_alias=response_model_by_alias
+    )
+    return wrapped
 
 
 def build_faststream_to_fastapi_parser(

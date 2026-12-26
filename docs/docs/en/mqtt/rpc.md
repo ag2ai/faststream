@@ -21,9 +21,21 @@ Use `version="5.0"` (the default). The producer uses zmqtt’s **`request()`**, 
 
 The handler side receives `MQTTMessage.reply_to` and `correlation_id` populated from **Response Topic** and **Correlation Data**. When your handler returns a value (or a [`Response`](../rabbit/rpc.md){.internal-link} object), FastStream publishes the reply to that response topic with the same correlation.
 
-```python linenums="1" hl_lines="4 8 15"
+```python linenums="1" hl_lines="4 8-12 19"
 {! docs_src/mqtt/rpc/mqtt5.py !}
 ```
+
+### Document the response topic
+
+Set `reply_address_description` on the subscriber to describe the topic
+where the caller receives the reply. In AsyncAPI 3, FastStream adds this
+text to the reply channel and to `bindings.mqtt.responseTopic.description`
+on the request message. The topic has type `string` because the caller
+chooses its value at runtime.
+
+The default is `None`, which omits the description and the `responseTopic`
+binding. This option only affects documentation. It leaves topic selection
+and message delivery unchanged.
 
 ### `MQTTResponse`
 

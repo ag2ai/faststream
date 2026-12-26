@@ -101,5 +101,5 @@ class MessageBinding:
     payloadFormatIndicator: int | None = None
     correlationData: dict[str, Any] | None = None
     contentType: str | None = None
-    responseTopic: str | None = None
+    responseTopic: str | dict[str, Any] | None = None
     bindingVersion: str = "0.2.0"

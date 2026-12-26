@@ -162,6 +162,7 @@ class RabbitRoute(SubscriberRoute):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         persistent: bool = True,
         codec: Optional["CodecProto"] = None,
@@ -199,6 +200,8 @@ class RabbitRoute(SubscriberRoute):
             description:
                 AsyncAPI subscriber object description.
                 Uses decorated docstring as default.
+            reply_address_description:
+                Description of the reply channel in AsyncAPI 3.
             include_in_schema:
                 Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the subscriber persistent or not.
@@ -218,6 +221,7 @@ class RabbitRoute(SubscriberRoute):
             no_reply=no_reply,
             title=title,
             description=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
             persistent=persistent,
             codec=codec,

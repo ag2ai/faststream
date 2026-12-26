@@ -154,6 +154,7 @@ class KafkaRoute(SubscriberRoute):
         # AsyncAPI args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         max_workers: int | None = None,
         persistent: bool = True,
@@ -349,6 +350,7 @@ class KafkaRoute(SubscriberRoute):
             description:
                 AsyncAPI subscriber object description.
                 Uses decorated docstring as default.
+            reply_address_description: Description of the reply address in AsyncAPI 3.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
             max_workers: Number of workers to process messages concurrently.
             persistent: Whether to make the subscriber persistent or not.
@@ -395,6 +397,7 @@ class KafkaRoute(SubscriberRoute):
             # AsyncAPI args
             title=title,
             description=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
             persistent=persistent,
             codec=codec,

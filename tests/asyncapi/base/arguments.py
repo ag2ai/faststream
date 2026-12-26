@@ -229,10 +229,10 @@ class SerializerArgumentsTestcase(SpecificationFactory):
     def test_payload_title_does_not_replace_another_channels_definition(self) -> None:
         broker = self.broker_class(serializer=MsgSpecSerializer())
 
-        @broker.subscriber("array", title="Array")
+        @broker.subscriber("array", title="Array", no_reply=True)
         async def handle_array(value: list[Tree]) -> None: ...
 
-        @broker.subscriber("object", title="Object")
+        @broker.subscriber("object", title="Object", no_reply=True)
         async def handle_object(
             value: Annotated[
                 Tree, msgspec.Meta(title="Tree", extra_json_schema={"minProperties": 1})
@@ -259,14 +259,14 @@ class SerializerArgumentsTestcase(SpecificationFactory):
     def test_distinct_payloads_can_share_a_title(self) -> None:
         broker = self.broker_class()
 
-        @broker.subscriber("flag", title="Flag")
+        @broker.subscriber("flag", title="Flag", no_reply=True)
         async def handle_flag(
             value: Annotated[
                 Any, Field(title="Shared", json_schema_extra={"const": True})
             ],
         ) -> None: ...
 
-        @broker.subscriber("number", title="Number")
+        @broker.subscriber("number", title="Number", no_reply=True)
         async def handle_number(
             value: Annotated[Any, Field(title="Shared", json_schema_extra={"const": 1})],
         ) -> None: ...

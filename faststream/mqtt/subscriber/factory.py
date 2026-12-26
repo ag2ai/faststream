@@ -27,6 +27,7 @@ def create_subscriber(
     # AsyncAPI args
     title_: str | None = None,
     description_: str | None = None,
+    reply_address_description: str | None = None,
     include_in_schema: bool = True,
 ) -> MQTTSubscriber:
     address = build_mqtt_address(topic)
@@ -47,6 +48,7 @@ def create_subscriber(
         shared=shared,
         title_=title_,
         description_=description_,
+        reply_address_description=reply_address_description,
         include_in_schema=include_in_schema,
     )
 

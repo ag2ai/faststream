@@ -12,7 +12,10 @@ from nats.js.client import (
 )
 
 from faststream._internal.constants import EMPTY
-from faststream._internal.endpoint.subscriber import SubscriberSpecification
+from faststream._internal.endpoint.subscriber import (
+    ReplyDestination,
+    SubscriberSpecification,
+)
 from faststream._internal.endpoint.subscriber.call_item import CallsCollection
 from faststream.exceptions import SetupError
 from faststream.middlewares import AckPolicy
@@ -74,6 +77,7 @@ def create_subscriber(
     # Specification information
     title_: str | None,
     description_: str | None,
+    reply_address_description: str | None = None,
     include_in_schema: bool,
 ) -> "LogicSubscriber[Any]":
     _validate_input_for_misconfigure(
@@ -165,6 +169,7 @@ def create_subscriber(
         filter_subjects=list(config.filter_subjects or ()),
         title_=title_,
         description_=description_,
+        reply_address_description=reply_address_description,
         include_in_schema=include_in_schema,
     )
 
@@ -207,8 +212,10 @@ def create_subscriber(
             queue=queue,
         )
 
+    specification_config.reply_destination = ReplyDestination(header="reply_to")
     if pull_sub is not None:
         if pull_sub.batch and max_workers <= 1:
+            specification_config.reply_destination = None
             return BatchPullStreamSubscriber(
                 **subscriber_options,
                 pull_sub=pull_sub,

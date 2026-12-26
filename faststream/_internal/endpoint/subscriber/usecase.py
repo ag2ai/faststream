@@ -574,6 +574,10 @@ class SubscriberUsecase(Endpoint, Generic[MsgType, StreamMsgType]):
             exc_info=exc_info,
         )
 
+    @property
+    def no_reply(self) -> bool:
+        return self._no_reply
+
     def schema(self) -> dict[str, "SubscriberSpec"]:
         self._build_fastdepends_model()
         return self.specification.get_schema()

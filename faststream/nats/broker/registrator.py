@@ -85,6 +85,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "CoreSubscriber": ...
 
     @overload
@@ -124,6 +125,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "PushStreamSubscriber": ...
 
     @overload
@@ -163,6 +165,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "PullStreamSubscriber": ...
 
     @overload
@@ -202,6 +205,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "ConcurrentPullStreamSubscriber": ...
 
     @overload
@@ -241,6 +245,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "BatchPullStreamSubscriber": ...
 
     @overload
@@ -280,6 +285,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> Union["PullStreamSubscriber", "BatchPullStreamSubscriber"]: ...
 
     @overload
@@ -319,6 +325,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "KeyValueWatchSubscriber": ...
 
     @overload
@@ -358,6 +365,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "ObjStoreWatchSubscriber": ...
 
     @overload
@@ -397,6 +405,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "LogicSubscriber[Any]": ...
 
     @override
@@ -436,6 +445,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         title: str | None = None,
         description: str | None = None,
         include_in_schema: bool = True,
+        reply_address_description: str | None = None,
     ) -> "LogicSubscriber[Any]":
         """Creates NATS subscriber object.
 
@@ -477,6 +487,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
             no_reply: Whether to disable **FastStream** RPC and Reply To auto responses or not.
             title: AsyncAPI subscriber object title.
             description: AsyncAPI subscriber object description. Uses decorated docstring as default.
+            reply_address_description: AsyncAPI 3 description of the Core reply channel or JetStream reply address.
             include_in_schema: Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the subscriber persistent or not.
 
@@ -511,6 +522,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
             # AsyncAPI
             title_=title,
             description_=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
         )
 

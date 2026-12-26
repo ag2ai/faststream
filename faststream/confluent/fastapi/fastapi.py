@@ -440,6 +440,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -488,6 +489,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -538,6 +540,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -588,6 +591,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
         # Specification args
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         # FastAPI args
         response_model: Any = Default(None),
@@ -724,6 +728,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
             title: Specification subscriber object title.
             description: Specification subscriber object description.
                 Uses decorated docstring as default.
+            reply_address_description: Description of the reply address in AsyncAPI 3.
             include_in_schema: Whether to include operation in Specification schema or not.
             max_workers: Number of workers to process messages concurrently.
             response_model: The type to use for the response.
@@ -838,6 +843,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
             no_reply=no_reply,
             title=title,
             description=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
             # FastAPI args
             response_model=response_model,

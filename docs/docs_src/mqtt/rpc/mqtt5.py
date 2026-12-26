@@ -5,7 +5,11 @@ broker = MQTTBroker("localhost", version="5.0")
 app = FastStream(broker)
 
 
-@broker.subscriber("rpc/echo", qos=QoS.AT_LEAST_ONCE)
+@broker.subscriber(
+    "rpc/echo",
+    qos=QoS.AT_LEAST_ONCE,
+    reply_address_description="Private topic for the caller's echo reply",
+)
 async def echo(body: str) -> str:
     return body
 

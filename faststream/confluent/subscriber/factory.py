@@ -37,6 +37,7 @@ def create_subscriber(
     # Specification args
     title_: str | None,
     description_: str | None,
+    reply_address_description: str | None = None,
     include_in_schema: bool,
 ) -> BatchSubscriber | DefaultSubscriber:
     declared_topics = [Topic.validate(t) for t in topics]
@@ -72,6 +73,7 @@ def create_subscriber(
             partitions=partitions,
             title_=title_,
             description_=description_,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
         ),
     )

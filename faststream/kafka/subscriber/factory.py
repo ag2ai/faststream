@@ -43,6 +43,7 @@ def create_subscriber(
     # Specification args
     title_: str | None,
     description_: str | None,
+    reply_address_description: str | None = None,
     include_in_schema: bool,
 ) -> Union[
     "DefaultSubscriber",
@@ -84,6 +85,7 @@ def create_subscriber(
             pattern=pattern,
             title_=title_,
             description_=description_,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
         ),
     )

@@ -1,4 +1,7 @@
-from faststream._internal.endpoint.subscriber import SubscriberSpecification
+from faststream._internal.endpoint.subscriber import (
+    ReplyDestination,
+    SubscriberSpecification,
+)
 from faststream._internal.utils.path import Address
 from faststream.nats.configs import NatsBrokerConfig
 from faststream.nats.schemas.js_stream import NATS_ADDRESS_SYNTAX
@@ -13,6 +16,10 @@ class NatsSubscriberSpecification(
     SubscriberSpecification[NatsBrokerConfig, NatsSubscriberSpecificationConfig],
 ):
     __slots__ = ()
+
+    @property
+    def reply_destination(self) -> ReplyDestination | None:
+        return self.config.reply_destination
 
     @property
     def subject(self) -> "Address":

@@ -51,3 +51,10 @@ class OperationBinding:
     nats: nats_bindings.OperationBinding | None = None
     redis: redis_bindings.OperationBinding | None = None
     http: http_bindings.OperationBinding | None = None
+
+
+@dataclass
+class MessageBinding:
+    """Protocol-specific properties of a message."""
+
+    mqtt: mqtt_bindings.MessageBinding | None = None

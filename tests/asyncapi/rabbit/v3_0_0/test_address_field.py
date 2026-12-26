@@ -23,7 +23,9 @@ def test_the_routing_key_is_the_address_not_the_queue() -> None:
     """
     broker = RabbitBroker()
 
-    @broker.subscriber(RabbitQueue("test-q", routing_key="logs.{level}"), TOPIC)
+    @broker.subscriber(
+        RabbitQueue("test-q", routing_key="logs.{level}"), TOPIC, no_reply=True
+    )
     async def handle_logs(body: str) -> None: ...
 
     broker.publisher(RabbitQueue("test-q", routing_key="cache"), TOPIC)
@@ -44,7 +46,7 @@ def test_a_fanout_has_no_address() -> None:
     """
     broker = RabbitBroker()
 
-    @broker.subscriber(RabbitQueue("test-q"), FANOUT)
+    @broker.subscriber(RabbitQueue("test-q"), FANOUT, no_reply=True)
     async def handle(body: str) -> None: ...
 
     broker.publisher(RabbitQueue("test-q"), FANOUT)

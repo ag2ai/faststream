@@ -1,22 +1,46 @@
+from collections import deque
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from inspect import Parameter
-from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
+from types import UnionType
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Union, get_args, get_origin
 from urllib.parse import unquote
 
+from fast_depends.core import CallModel
 from fast_depends.library.schema_processing import process_schema
 from fast_depends.library.serializer import OptionItem
+from fast_depends.pydantic import PydanticSerializer
+from pydantic import PlainSerializer, WrapSerializer
+from pydantic.errors import (
+    PydanticInvalidForJsonSchema,
+    PydanticSchemaGenerationError,
+    PydanticUserError,
+)
+from pydantic_core import PydanticOmit
 
+from faststream._internal.constants import ContentTypes
 from faststream._internal.di.body import BodyBinding
 from faststream.exceptions import SetupError
+from faststream.response import Response
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from typing import Protocol
 
-    from fast_depends.core import CallModel
     from fast_depends.library.serializer import SerializerProto
 
+    class _ResponseSchema(Protocol):
+        def get_reply_payload(self) -> tuple[dict[str, Any], str | None]: ...
+
+
+BINARY_CONTENT_TYPE = "application/octet-stream"
+ReplyPayloads = dict[str | None, list[dict[str, Any]]]
 
 _DEFINITIONS = ("$defs", "definitions")
+_UNION_TYPES = frozenset({Union, UnionType})
+_CONTAINERS = (
+    frozenset({list, tuple, set, frozenset, dict, deque, Mapping, Sequence})
+    | _UNION_TYPES
+)
 _ANNOTATIONS = frozenset({
     "title",
     "description",
@@ -39,6 +63,113 @@ def parse_handler_params(call: "CallModel", prefix: str = "") -> dict[str, Any]:
         msg = "AsyncAPI requires a serializer with JSON Schema support."
         raise SetupError(msg)
     return _payload_schema(serializer, list(binding.params), prefix)
+
+
+def generic_response_type(annotation: Any) -> Any:
+    """Follow the generic encoder through containers, leaving model fields intact."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        base, *metadata = get_args(annotation)
+        result = generic_response_type(base)
+        if result is Any and base is not Any:
+            return Any
+        keep = [
+            m for m in metadata if not isinstance(m, (PlainSerializer, WrapSerializer))
+        ]
+        if result is not base or len(keep) != len(metadata):
+            return Annotated[(result, *keep)] if keep else result
+    elif origin in _CONTAINERS:
+        args = get_args(annotation)
+        if origin in _UNION_TYPES:
+            # Pydantic silently drops opaque Response members from unions.
+            if any(_is_response_type(arg) for arg in args):
+                return Any
+            origin = Union
+        normalized = tuple(generic_response_type(arg) for arg in args)
+        if any(a is not b for a, b in zip(args, normalized, strict=True)):
+            return origin[normalized]
+    return annotation
+
+
+def _is_response_type(annotation: Any) -> bool:
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    return isinstance(annotation, type) and issubclass(annotation, Response)
+
+
+def parse_handler_response(
+    call: "CallModel | _ResponseSchema",
+) -> tuple[dict[str, Any], str | None]:
+    """Describe the handler result with the configured serializer or FastAPI."""
+    try:
+        if not isinstance(call, CallModel):
+            return call.get_reply_payload()
+        serializer = call.serializer
+        if serializer is None:
+            return {}, None
+        annotation = serializer.response_option["return"].field_type
+        if isinstance(call.serializer_cls, PydanticSerializer):
+            result = generic_response_type(annotation)
+            if result is not annotation:
+                serializer = call.serializer_cls(
+                    name=serializer.name, options=[], response_type=result
+                )
+        return serializer.get_response_schema() or {}, response_content_type(annotation)
+    except (
+        NotImplementedError,
+        PydanticInvalidForJsonSchema,
+        PydanticSchemaGenerationError,
+        PydanticOmit,
+    ):
+        # A custom serializer may omit schemas, and an opaque Response has none.
+        return {}, None
+    except PydanticUserError as exc:
+        if exc.code == "class-not-fully-defined":
+            return {}, None
+        raise
+    except TypeError as exc:
+        # MsgSpec raises TypeError for unsupported types and unions. Never
+        # suppress errors from a user-provided schema hook or another backend.
+        if isinstance(call, CallModel) and _unsupported_msgspec_type(
+            call.serializer_cls, exc
+        ):
+            return {}, None
+        raise
+
+
+def _unsupported_msgspec_type(
+    serializer: "SerializerProto | None", exc: TypeError
+) -> bool:
+    try:
+        from fast_depends.msgspec import MsgSpecSerializer  # ruff: ignore[import-outside-top-level]
+    except ImportError:
+        return False
+    return isinstance(serializer, MsgSpecSerializer) and (
+        serializer.schema_hook is None
+        # A hook can decline a custom type by raising NotImplementedError.
+        or str(exc).startswith("Generating JSON schema for custom types requires")
+    )
+
+
+def response_content_type(annotation: Any) -> str | None:
+    """The default codec passes through bytes and sends strings as plain text."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return response_content_type(get_args(annotation)[0])
+    if origin is Literal:
+        types = (type(value) for value in get_args(annotation) if value is not None)
+    elif origin in _UNION_TYPES:
+        types = (arg for arg in get_args(annotation) if arg is not type(None))
+    else:
+        if isinstance(annotation, type):
+            if issubclass(annotation, str):
+                return ContentTypes.TEXT.value
+            if issubclass(annotation, bytes):
+                return BINARY_CONTENT_TYPE
+        return None
+
+    content_types = {response_content_type(arg) for arg in types}
+    return content_types.pop() if len(content_types) == 1 else None
 
 
 def payload_schema(

@@ -19,7 +19,7 @@ def _broker_with_handlers(security: BaseSecurity | None = None) -> KafkaBroker:
     broker = KafkaBroker("localhost:9092", security=security)
 
     @broker.publisher("test_2")
-    @broker.subscriber("test_1")
+    @broker.subscriber("test_1", no_reply=True)
     async def test_topic(msg: str) -> str:
         pass
 

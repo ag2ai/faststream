@@ -12,7 +12,7 @@ class TestNaming(NamingTestCase):
     def test_base(self, snapshot_json: SnapshotAssertion) -> None:
         broker = self.broker_class()
 
-        @broker.subscriber("test")
+        @broker.subscriber("test", no_reply=True)
         async def handle() -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()
@@ -22,7 +22,7 @@ class TestNaming(NamingTestCase):
     def test_pattern(self, snapshot_json: SnapshotAssertion) -> None:
         broker = self.broker_class()
 
-        @broker.subscriber(pattern="events.*")
+        @broker.subscriber(pattern="events.*", no_reply=True)
         async def handle() -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()
@@ -35,7 +35,7 @@ class TestNaming(NamingTestCase):
     ) -> None:
         broker = self.broker_class()
 
-        @broker.subscriber(pattern="events.{version}")
+        @broker.subscriber(pattern="events.{version}", no_reply=True)
         async def handle() -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()

@@ -11,6 +11,20 @@ class RouterTestcase(AsyncAPI300Factory):
     publisher_class: Any
     route_class: Any
 
+    def test_route_reply_address_description(self) -> None:
+        async def handler() -> str: ...
+
+        route = self.route_class(
+            handler, "requests", title="RPC", reply_address_description="Caller inbox"
+        )
+        router = self.router_class(handlers=(route,))
+        broker = self.broker_class(routers=(router,))
+
+        doc = self.get_spec(broker).to_jsonable()
+        reply = doc["operations"]["RPC"]["reply"]
+        address = reply.get("address", doc["channels"]["RPC:Reply"])
+        assert address["description"] == "Caller inbox"
+
     def test_delay_subscriber(self) -> None:
         broker = self.broker_class()
 
@@ -159,4 +173,4 @@ class RouterTestcase(AsyncAPI300Factory):
 
         schema = self.get_spec(broker).to_jsonable()
 
-        assert len(schema["channels"]) == 2
+        assert len(schema["channels"]) == 3

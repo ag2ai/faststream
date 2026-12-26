@@ -1,11 +1,15 @@
 from typing import TYPE_CHECKING, Any
 
-from faststream._internal.endpoint.subscriber import SubscriberSpecification
+from faststream._internal.endpoint.subscriber import (
+    ReplyDestination,
+    SubscriberSpecification,
+)
 from faststream.mqtt.broker.config import MQTTBrokerConfig
 from faststream.specification.asyncapi.utils import resolve_payloads
 from faststream.specification.schema import Message, Operation, SubscriberSpec
 from faststream.specification.schema.bindings import (
     ChannelBinding,
+    MessageBinding,
     OperationBinding,
     mqtt as mqtt_bindings,
 )
@@ -28,6 +32,23 @@ class MQTTSubscriberSpecification(
         calls: "CallsCollection[Any]",
     ) -> None:
         super().__init__(_outer_config, specification_config, calls)
+
+    @property
+    def reply_destination(self) -> ReplyDestination | None:
+        if self._outer_config.version == "3.1.1":
+            return None
+
+        description = self.config.reply_address_description
+        if description is None:
+            return ReplyDestination()
+
+        return ReplyDestination(
+            request_bindings=MessageBinding(
+                mqtt=mqtt_bindings.MessageBinding(
+                    responseTopic={"type": "string", "description": description},
+                ),
+            ),
+        )
 
     @property
     def address(self) -> str:

@@ -22,7 +22,7 @@ class TestRouter(RouterTestcase):
 
         router = self.router_class(prefix="test_")
 
-        @router.subscriber("test")
+        @router.subscriber("test", no_reply=True)
         async def handle(msg: Any) -> None: ...
 
         broker.include_router(router)

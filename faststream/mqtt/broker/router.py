@@ -79,6 +79,7 @@ class MQTTRoute(SubscriberRoute):
         # AsyncAPI information
         title: str | None = None,
         description: str | None = None,
+        reply_address_description: str | None = None,
         include_in_schema: bool = True,
         codec: Optional["CodecProto"] = None,
     ) -> None:
@@ -97,6 +98,7 @@ class MQTTRoute(SubscriberRoute):
             max_workers=max_workers,
             title=title,
             description=description,
+            reply_address_description=reply_address_description,
             include_in_schema=include_in_schema,
             codec=codec,
         )

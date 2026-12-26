@@ -664,7 +664,7 @@ class FastAPICompatible(AsyncAPI300Factory):
 
         broker = self.broker_class()
 
-        @broker.subscriber("test")
+        @broker.subscriber("test", no_reply=True)
         async def handle(user: Model) -> None: ...
 
         schema = self.get_spec(broker).to_jsonable()
