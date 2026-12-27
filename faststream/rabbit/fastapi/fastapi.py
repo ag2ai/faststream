@@ -351,7 +351,7 @@ class RabbitRouter(StreamRouter[IncomingMessage, RB]):
     ) -> "RabbitSubscriber":
         return cast(
             "RabbitSubscriber",
-            self._subscriber(
+            self._register_subscriber(
                 queue=queue,
                 exchange=exchange,
                 consume_args=consume_args,
