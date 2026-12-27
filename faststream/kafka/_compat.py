@@ -2,7 +2,9 @@ from collections.abc import Callable
 from importlib.metadata import version
 from typing import Any
 
+from faststream._internal.utils.data import filter_by_dict
 from faststream.exceptions import SetupError
+from faststream.kafka.schemas.params import ConsumerVersionParams
 
 _AIOKAFKA_VERSION = version("aiokafka")
 
@@ -27,6 +29,18 @@ def validate_client_rack(client_rack: str | None) -> None:
             f"(installed: {_AIOKAFKA_VERSION})"
         )
         raise SetupError(msg)
+
+
+def filter_versioned_params(config: dict[str, Any], *, consumer: bool) -> dict[str, Any]:
+    versioned, options = filter_by_dict(ConsumerVersionParams, config)
+    if not AIOKAFKA_V013 and (api_version := versioned.get("api_version")):
+        options["api_version"] = api_version
+
+    client_rack = versioned.get("client_rack")
+    validate_client_rack(client_rack)
+    if consumer and client_rack is not None:
+        options["client_rack"] = client_rack
+    return options
 
 
 def get_batch_key_serializer(

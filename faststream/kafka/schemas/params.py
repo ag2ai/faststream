@@ -53,20 +53,18 @@ class AdminClientConnectionParams(TypedDict, total=False):
     sasl_oauth_token_provider: AbstractTokenProvider
 
 
-class ConsumerConnectionParams(TypedDict, total=False):
-    """A class to represent the connection parameters for a consumer.
+class ConsumerCommonParams(TypedDict, total=False):
+    """Consumer connection parameters shared by all supported aiokafka versions.
 
     Attributes:
         bootstrap_servers : Required. The bootstrap servers to connect to.
         loop : Optional. The event loop to use for asynchronous operations.
         client_id : The client ID to use for the connection.
-        client_rack : Rack identifier for this client, used for rack-aware fetching from the closest replica.
         group_instance_id : Name of the group instance ID used for static membership (KIP-345).
         request_timeout_ms : The timeout for network requests in milliseconds.
         retry_backoff_ms : The backoff time in milliseconds for retrying failed requests.
         metadata_max_age_ms : The maximum age of metadata in milliseconds.
         security_protocol : The security protocol to use for the connection. Must be one of "SSL" or "PLAINTEXT".
-        api_version : The API version to use for the connection.
         connections_max_idle_ms : The maximum idle time in milliseconds before closing a connection.
         ssl_context : Pre-configured SSLContext for wrapping socket connections.
         sasl_mechanism : The SASL mechanism to use for authentication. Must be one of "PLAIN", "GSSAPI", "SCRAM-SHA-256", "SCRAM-SHA-512", or "OAUTHBEARER".
@@ -81,7 +79,6 @@ class ConsumerConnectionParams(TypedDict, total=False):
     group_instance_id: str | None
     loop: AbstractEventLoop | None
     client_id: str
-    client_rack: str
     request_timeout_ms: int
     retry_backoff_ms: int
     metadata_max_age_ms: int
@@ -89,7 +86,6 @@ class ConsumerConnectionParams(TypedDict, total=False):
         "SSL",
         "PLAINTEXT",
     ]
-    api_version: str
     connections_max_idle_ms: int
     sasl_mechanism: Literal[
         "PLAIN",
@@ -104,3 +100,14 @@ class ConsumerConnectionParams(TypedDict, total=False):
     sasl_kerberos_domain_name: str
     ssl_context: ssl.SSLContext
     sasl_oauth_token_provider: AbstractTokenProvider
+
+
+class ConsumerVersionParams(TypedDict, total=False):
+    """Consumer options gated by the installed aiokafka version."""
+
+    api_version: str
+    client_rack: str
+
+
+class ConsumerConnectionParams(ConsumerCommonParams, ConsumerVersionParams, total=False):
+    """All connection parameters accepted by a Kafka consumer."""

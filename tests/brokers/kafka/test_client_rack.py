@@ -1,5 +1,3 @@
-from typing import Any
-
 import pytest
 
 from faststream.exceptions import SetupError
@@ -20,22 +18,21 @@ class TestBrokerClientRack:
         assert KafkaBrokerConfig().client_rack is None
 
     @require_aiokafka_v014
-    def test_broker_forwards_client_rack_to_consumer(self) -> None:
+    @pytest.mark.asyncio()
+    async def test_broker_forwards_client_rack_to_consumer(self) -> None:
         broker = KafkaBroker(client_rack="us-east-1a")
+        consumer = broker.config.broker_config.builder()
 
-        broker_config = broker.config.broker_config
-        assert broker_config.client_rack == "us-east-1a"
-        # the builder is a `functools.partial`, typed as a plain callable
-        builder: Any = broker_config.builder
-        assert builder.keywords["client_rack"] == "us-east-1a"
+        assert broker.config.broker_config.client_rack == "us-east-1a"
+        assert consumer._client_rack == "us-east-1a"
 
-    def test_broker_omits_client_rack_when_not_set(self) -> None:
+    @pytest.mark.asyncio()
+    @require_aiokafka_v014
+    async def test_broker_omits_client_rack_when_not_set(self) -> None:
         broker = KafkaBroker()
+        consumer = broker.config.broker_config.builder()
 
-        # When client_rack is not provided it must not be passed to the
-        # consumer at all, so older aiokafka versions remain unaffected.
-        builder: Any = broker.config.broker_config.builder
-        assert "client_rack" not in builder.keywords
+        assert consumer._client_rack is None
 
     def test_broker_client_rack_requires_aiokafka_014(
         self,
@@ -87,21 +84,24 @@ class TestSubscriberClientRack:
             )
 
     @require_aiokafka_v014
-    def test_subscriber_client_rack_overrides_broker_default(self) -> None:
+    @pytest.mark.asyncio()
+    async def test_subscriber_client_rack_overrides_broker_default(self) -> None:
         broker = KafkaBroker(client_rack="broker-rack")
-
         sub = broker.subscriber(
             "test-topic",
             group_id="test-group",
             client_rack="sub-rack",
         )
 
-        # The broker-level default still feeds the consumer builder...
-        builder: Any = broker.config.broker_config.builder
-        assert builder.keywords["client_rack"] == "broker-rack"
-        # ...while the subscriber override is forwarded at consume time and
-        # takes precedence over the builder default.
-        assert sub._connection_args["client_rack"] == "sub-rack"
+        consumer = sub.builder(**sub._connection_args)
+        default_consumer = broker.config.broker_config.builder()
+        assert (
+            consumer._client_rack,
+            default_consumer._client_rack,
+        ) == (
+            "sub-rack",
+            "broker-rack",
+        )
 
     def test_route_accepts_client_rack(self) -> None:
         async def handler(msg: str) -> None: ...
