@@ -1,3 +1,4 @@
+from warnings import deprecated
 import logging
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Callable, Sequence
