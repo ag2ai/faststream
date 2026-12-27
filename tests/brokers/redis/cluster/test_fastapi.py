@@ -1,6 +1,4 @@
 import asyncio
-from collections.abc import Callable
-from functools import partial
 from unittest.mock import MagicMock
 
 import anyio
@@ -12,7 +10,6 @@ from tests.brokers.base.fastapi import FastAPILocalTestcase
 from tests.brokers.base.future.fastapi import FastapiTestCase
 
 from .basic import RedisClusterMemoryTestcaseConfig, RedisClusterTestcaseConfig
-from .settings import SettingsCluster
 
 
 class ClusterStreamRouter(StreamRouter):
@@ -23,9 +20,7 @@ class ClusterStreamRouter(StreamRouter):
 @pytest.mark.connected()
 @pytest.mark.redis_cluster()
 class TestRouter(RedisClusterTestcaseConfig, FastapiTestCase):
-    router_class: Callable[..., ClusterStreamRouter] = staticmethod(
-        partial(ClusterStreamRouter, url=SettingsCluster.url)
-    )
+    router_class: type[ClusterStreamRouter] = ClusterStreamRouter
     broker_router_class = RedisRouter
 
     async def test_path(self, queue: str, mock: MagicMock, event: asyncio.Event) -> None:
@@ -103,9 +98,7 @@ class TestRouter(RedisClusterTestcaseConfig, FastapiTestCase):
 
 @pytest.mark.redis_cluster()
 class TestRouterLocal(RedisClusterMemoryTestcaseConfig, FastAPILocalTestcase):
-    router_class: Callable[..., ClusterStreamRouter] = staticmethod(
-        partial(ClusterStreamRouter, url=SettingsCluster.url)
-    )
+    router_class: type[ClusterStreamRouter] = ClusterStreamRouter
     broker_router_class = RedisRouter
 
     async def test_batch_testclient(self, queue: str, mock: MagicMock) -> None:
