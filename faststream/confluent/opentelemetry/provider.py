@@ -53,7 +53,7 @@ class ConfluentTelemetrySettingsProvider(
         self,
         msg: "StreamMessage[Message]",
     ) -> dict[str, Any]:
-        attrs = {
+        attrs: dict[str, Any] = {
             SpanAttributes.MESSAGING_SYSTEM: self.messaging_system,
             SpanAttributes.MESSAGING_MESSAGE_ID: msg.message_id,
             SpanAttributes.MESSAGING_MESSAGE_CONVERSATION_ID: msg.correlation_id,
