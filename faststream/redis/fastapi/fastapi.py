@@ -613,7 +613,7 @@ class RedisRouter(StreamRouter[UnifyRedisDict, RB]):
     ) -> "SubscriberType":
         return cast(
             "SubscriberType",
-            self._subscriber(
+            self._register_subscriber(
                 channel=channel,
                 max_workers=max_workers or 1,
                 list=list,

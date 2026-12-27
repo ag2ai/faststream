@@ -805,7 +805,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...], KB]):
                 Read more about it in the
                 [FastAPI docs for Response Model - Return Type](https://fastapi.tiangolo.com/tutorial/response-model/#response_model_exclude_none).
         """
-        subscriber = self._subscriber(
+        subscriber = self._register_subscriber(
             *topics,
             polling_interval=polling_interval,
             max_workers=max_workers,

@@ -199,7 +199,7 @@ class MQTTRouter(StreamRouter[zmqtt.Message, MQTTBroker]):
     ) -> "MQTTSubscriber":
         return cast(
             "MQTTSubscriber",
-            self._subscriber(
+            self._register_subscriber(
                 topic,
                 qos=qos,
                 shared=shared,

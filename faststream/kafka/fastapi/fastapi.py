@@ -928,7 +928,7 @@ class KafkaRouter(
                 Read more about it in the
                 [FastAPI docs for Response Model - Return Type](https://fastapi.tiangolo.com/tutorial/response-model/#response_model_exclude_none).
         """
-        subscriber = self._subscriber(
+        subscriber = self._register_subscriber(
             *topics,
             group_id=group_id,
             group_instance_id=group_instance_id,
