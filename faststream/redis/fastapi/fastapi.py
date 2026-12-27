@@ -68,11 +68,10 @@ if TYPE_CHECKING:
     from faststream.specification.schema.extra import Tag, TagDict
 
 
-class RedisRouter(StreamRouter[UnifyRedisDict]):
+class RedisRouter(StreamRouter[UnifyRedisDict, RB]):
     """A class to represent a Redis router."""
 
-    broker_class = RB
-    broker: RB
+    broker_class: type[RB] = RB
 
     def __init__(
         self,
@@ -389,7 +388,7 @@ class RedisRouter(StreamRouter[UnifyRedisDict]):
             **connection_kwargs,
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         channel: str | PubSub,
@@ -614,7 +613,7 @@ class RedisRouter(StreamRouter[UnifyRedisDict]):
     ) -> "SubscriberType":
         return cast(
             "SubscriberType",
-            super().subscriber(
+            self._subscriber(
                 channel=channel,
                 max_workers=max_workers or 1,
                 list=list,
@@ -638,7 +637,7 @@ class RedisRouter(StreamRouter[UnifyRedisDict]):
             ),
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def publisher(
         self,
         channel: None = None,
@@ -753,8 +752,12 @@ class RedisSentinelRouter(RedisRouter):
     are forwarded to the underlying broker unchanged.
     """
 
-    broker_class = RSB  # type: ignore[assignment]
-    broker: RSB
+    broker_class = RSB
+
+    @property
+    @override
+    def broker(self) -> RSB:
+        return cast("RSB", super().broker)
 
     def __init__(
         self,

@@ -252,6 +252,7 @@ FastAPIRouter(
 )
 
 fastapi_router = FastAPIRouter()
+assert_type(fastapi_router.broker, KafkaBroker)
 
 fastapi_sub = fastapi_router.subscriber("test")
 

@@ -240,6 +240,7 @@ KafkaRouter(routers=[KafkaRouter()])
 KafkaRouter().include_router(KafkaRouter())
 KafkaRouter().include_routers(KafkaRouter())
 
+assert_type(FastAPIRouter().broker, KafkaBroker)
 FastAPIRouter().include_router(KafkaRouter())
 
 

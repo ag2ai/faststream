@@ -17,6 +17,7 @@ from faststream.redis import (
     RedisPublisher,
     RedisRoute as Route,
     RedisRouter,
+    RedisSentinelBroker,
     RedisStreamMessage,
     StreamSub,
     TestRedisBroker,
@@ -29,7 +30,10 @@ from faststream.redis.configs.state import (
     RedisConnectionState,
     RedisSentinelConnectionState,
 )
-from faststream.redis.fastapi import RedisRouter as FastAPIRouter
+from faststream.redis.fastapi import (
+    RedisRouter as FastAPIRouter,
+    RedisSentinelRouter,
+)
 from faststream.redis.message import RedisMessage as Msg
 from faststream.redis.opentelemetry import RedisTelemetryMiddleware
 from faststream.redis.prometheus import RedisPrometheusMiddleware
@@ -300,6 +304,11 @@ FastAPIRouter(
 )
 
 fastapi_router = FastAPIRouter()
+assert_type(fastapi_router.broker, RedisBroker)
+sentinel_router = RedisSentinelRouter(
+    sentinels=[("localhost", 26379)], sentinel_master_name="mymaster"
+)
+assert_type(sentinel_router.broker, RedisSentinelBroker)
 
 fastapi_sub = fastapi_router.subscriber("test")
 

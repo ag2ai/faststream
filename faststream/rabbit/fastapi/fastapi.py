@@ -50,11 +50,10 @@ if TYPE_CHECKING:
     from faststream.specification.schema.extra import Tag, TagDict
 
 
-class RabbitRouter(StreamRouter[IncomingMessage]):
+class RabbitRouter(StreamRouter[IncomingMessage, RB]):
     """A class to represent a RabbitMQ router for incoming messages."""
 
     broker_class = RB
-    broker: RB
 
     def __init__(
         self,
@@ -324,7 +323,7 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
         )
 
     @override
-    def subscriber(  # type: ignore[override]
+    def subscriber(
         self,
         queue: str | RabbitQueue,
         exchange: str | RabbitExchange | None = None,
@@ -352,7 +351,7 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
     ) -> "RabbitSubscriber":
         return cast(
             "RabbitSubscriber",
-            super().subscriber(
+            self._subscriber(
                 queue=queue,
                 exchange=exchange,
                 consume_args=consume_args,
