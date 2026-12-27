@@ -6,7 +6,7 @@ from typing import (
     Any,
     Generic,
     Optional,
-    Union,
+    TypeAlias,
     cast,
 )
 
@@ -42,6 +42,14 @@ if TYPE_CHECKING:
     from faststream.message import StreamMessage
 
     from .config import KafkaSubscriberConfig
+
+    _SubscribeResult: TypeAlias = (
+        KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]
+        | Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
+        ]
+    )
 
 
 class LogicSubscriber(
@@ -118,18 +126,10 @@ class LogicSubscriber(
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         dependencies: Sequence["Dependant"] = (),
-    ) -> Union[
-        "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        Callable[
-            [Callable[P_HandlerParams, T_HandlerReturn]],
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        ],
-    ]:
+    ) -> "_SubscribeResult[P_HandlerParams, T_HandlerReturn]":
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "_SubscribeResult[P_HandlerParams, T_HandlerReturn]",
             super().__call__(
                 func,
                 filter=filter,

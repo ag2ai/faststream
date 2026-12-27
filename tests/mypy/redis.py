@@ -538,6 +538,14 @@ def check_runtime_destination_type(broker: RedisBroker, name: str | None) -> Non
 async def check_call_assertions_take_the_redis_fields(
     broker: RedisBroker | FastAPIRouter | RedisRouter,
 ) -> None:
+    subscriber = broker.subscriber("test")
+
+    @subscriber()
+    def decorated(value: int, /) -> str:
+        return str(value)
+
+    assert_type(decorated, RedisHandlerCallWrapper[[int], str])
+
     # A sync handler: mypy and pyright spell an `async def`'s return type differently
     @broker.subscriber("test")
     def handle() -> None: ...

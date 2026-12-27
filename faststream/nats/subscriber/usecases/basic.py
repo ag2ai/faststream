@@ -6,7 +6,7 @@ from typing import (
     Any,
     Generic,
     Optional,
-    Union,
+    TypeAlias,
     cast,
 )
 
@@ -37,6 +37,14 @@ if TYPE_CHECKING:
     from faststream.message import StreamMessage
     from faststream.nats.configs import NatsBrokerConfig
     from faststream.nats.subscriber.config import NatsSubscriberConfig
+
+    _SubscribeResult: TypeAlias = (
+        NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]
+        | Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
+        ]
+    )
 
 
 class LogicSubscriber(
@@ -101,18 +109,10 @@ class LogicSubscriber(
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         dependencies: Sequence["Dependant"] = (),
-    ) -> Union[
-        "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        Callable[
-            [Callable[P_HandlerParams, T_HandlerReturn]],
-            "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        ],
-    ]:
+    ) -> "_SubscribeResult[P_HandlerParams, T_HandlerReturn]":
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "NatsHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "_SubscribeResult[P_HandlerParams, T_HandlerReturn]",
             super().__call__(
                 func,
                 filter=filter,

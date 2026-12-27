@@ -1,7 +1,7 @@
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Callable, Sequence
-from typing import TYPE_CHECKING, Any, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, Optional, TypeAlias, cast
 
 import anyio
 from typing_extensions import overload, override
@@ -42,6 +42,14 @@ if TYPE_CHECKING:
     from faststream.rabbit.schemas import RabbitQueue
 
     from .config import RabbitSubscriberConfig
+
+    _SubscribeResult: TypeAlias = (
+        RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]
+        | Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
+        ]
+    )
 
 
 class RabbitSubscriber(
@@ -124,18 +132,10 @@ class RabbitSubscriber(
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         dependencies: Sequence["Dependant"] = (),
-    ) -> Union[
-        "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        Callable[
-            [Callable[P_HandlerParams, T_HandlerReturn]],
-            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        ],
-    ]:
+    ) -> "_SubscribeResult[P_HandlerParams, T_HandlerReturn]":
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "_SubscribeResult[P_HandlerParams, T_HandlerReturn]",
             super().__call__(
                 func,
                 filter=filter,
