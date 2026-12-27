@@ -85,7 +85,9 @@ class TestConsumerFactory(KafkaMemoryTestcaseConfig):
 
     @pytest.mark.asyncio()
     async def test_connect_after_test_broker_uses_real_consumer_settings(self) -> None:
-        broker = self.get_broker(bootstrap_servers="kafka:9092", consumer_only=True, acks="all")
+        broker = self.get_broker(
+            bootstrap_servers="kafka:9092", consumer_only=True, acks="all"
+        )
 
         with patch("aiokafka.AIOKafkaConsumer") as consumer:
             async with self.patch_broker(broker):
