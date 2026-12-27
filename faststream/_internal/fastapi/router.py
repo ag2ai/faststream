@@ -242,7 +242,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType, BrokerT]):
         """Create and register a subscriber."""
         raise NotImplementedError
 
-    def _subscriber(
+    def _register_subscriber(
         self,
         *extra: Union["NameRequired", str],
         dependencies: Iterable["params.Depends"],

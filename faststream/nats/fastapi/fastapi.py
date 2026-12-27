@@ -972,7 +972,7 @@ class NatsRouter(StreamRouter["Msg", NatsBroker]):
         """
         return cast(
             "LogicSubscriber[Any]",
-            self._subscriber(
+            self._register_subscriber(
                 subject=subject,
                 queue=queue,
                 pending_msgs_limit=pending_msgs_limit,
