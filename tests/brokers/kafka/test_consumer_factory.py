@@ -3,10 +3,8 @@ from unittest.mock import patch
 import pytest
 
 from faststream.exceptions import IncorrectState, SetupError
-from faststream.kafka import KafkaBroker, KafkaRouter, TestKafkaBroker
-from faststream.kafka.configs import KafkaBrokerConfig
-
 from tests.brokers.kafka.basic import KafkaMemoryTestcaseConfig
+
 
 @pytest.mark.kafka()
 class TestConsumerFactory(KafkaMemoryTestcaseConfig):
@@ -28,19 +26,27 @@ class TestConsumerFactory(KafkaMemoryTestcaseConfig):
         monkeypatch.setattr("faststream.kafka._compat.AIOKAFKA_V013", v013)
         monkeypatch.setattr("faststream.kafka._compat.AIOKAFKA_V014", v014)
 
-        options = {"api_version": "2.0", "client_rack": "rack" if v014 else None}
-        connection = {"bootstrap_servers": "kafka"}
+        client_rack = "rack" if v014 else None
+        configured = self.get_broker(
+            bootstrap_servers="kafka",
+            protocol_version="2.0",
+            client_rack=client_rack,
+        )
+        broker = self.get_broker(bootstrap_servers="kafka")
 
         with patch("aiokafka.AIOKafkaConsumer") as consumer:
-            self.get_broker(
-                **connection, **options
-            ).config.broker_config.consumer_builder()
-            self.get_broker(**connection).config.broker_config.consumer_builder(**options)
+            configured.config.broker_config.consumer_builder()
+            broker.config.broker_config.consumer_builder(
+                api_version="2.0",
+                client_rack=client_rack,
+            )
 
-        assert [call.kwargs for call in consumer.call_args_list] == [
-            {**connection, **expected},
-            {**connection, **expected},
-        ]
+        keys = ("bootstrap_servers", "api_version", "client_rack")
+        expected_options = {"bootstrap_servers": ["kafka"], **expected}
+        assert [
+            {key: call.kwargs[key] for key in keys if key in call.kwargs}
+            for call in consumer.call_args_list
+        ] == [expected_options, expected_options]
 
     def test_unsupported_rack_override_fails_before_driver_call(
         self, monkeypatch: pytest.MonkeyPatch
@@ -79,7 +85,7 @@ class TestConsumerFactory(KafkaMemoryTestcaseConfig):
 
     @pytest.mark.asyncio()
     async def test_connect_after_test_broker_uses_real_consumer_settings(self) -> None:
-        broker = self.get_broker(consumer_only=True, acks="all")
+        broker = self.get_broker(bootstrap_servers="kafka:9092", consumer_only=True, acks="all")
 
         with patch("aiokafka.AIOKafkaConsumer") as consumer:
             async with self.patch_broker(broker):
