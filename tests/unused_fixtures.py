@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-# Run as `pytest --collect-only -q -m "" -p tests.unused_fixtures`: collection sees
-# connected tests without a broker, so nothing here depends on what a CI job ran.
+# Run `just unused-fixtures` to collect all tests, including connected tests,
+# without starting a broker.
 TESTS_ROOT = Path(__file__).parent
 
 

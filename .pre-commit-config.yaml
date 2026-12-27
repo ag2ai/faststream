@@ -150,7 +150,7 @@ repos:
         name: zizmor
         language: python
         entry: just zizmor
-        files: ^\.github\/workflows\/
+        files: ^\.github/(actions|workflows)/
         require_serial: true
         verbose: true
         pass_filenames: false

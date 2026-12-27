@@ -21,21 +21,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: ./.github/actions/setup
         with:
-          version: "latest"
+          python-version: "3.12"
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.10'
-
-      - name: Install dependencies
-        run: |
-          uv pip install --system httpx2
-
-      - name: Run update_releases.py script
-        run: python ./docs/update_releases.py
+      - name: Update release notes
+        run: just docs-update-release-notes
 
       - name: Check for changes
         id: git-check
