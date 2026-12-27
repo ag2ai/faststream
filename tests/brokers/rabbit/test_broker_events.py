@@ -1,5 +1,5 @@
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -17,12 +17,11 @@ if TYPE_CHECKING:
 @pytest.mark.rabbit()
 @require_aiopika
 async def test_close_callback_survives_broker_restart(
-    settings: Any,
     callback_type: type[MagicMock],
 ) -> None:
     on_close = [callback_type(), callback_type()]
     on_reconnected = (callback_type(), callback_type())
-    broker = RabbitBroker(settings.url, on_close=on_close, on_reconnected=on_reconnected)
+    broker = RabbitBroker(on_close=on_close, on_reconnected=on_reconnected)
 
     for _ in range(2):
         async with broker:
@@ -47,7 +46,6 @@ async def test_close_callback_survives_broker_restart(
 @pytest.mark.rabbit()
 @require_aiopika
 async def test_reconnected_callback_after_automatic_recovery(
-    settings: Any,
     callback_type: type[MagicMock],
 ) -> None:
     recovered: asyncio.Queue[AbstractRobustConnection | None] = asyncio.Queue()
@@ -57,7 +55,6 @@ async def test_reconnected_callback_after_automatic_recovery(
         callback_type(side_effect=recovered.put_nowait),
     ]
     broker = RabbitBroker(
-        settings.url,
         reconnect_interval=0.01,
         on_close=on_close,
         on_reconnected=on_reconnected,

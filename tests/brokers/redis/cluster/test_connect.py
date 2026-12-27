@@ -7,24 +7,21 @@ from faststream.redis.configs.state import RedisClusterConnectionState
 from tests.brokers.base.connection import BrokerConnectionTestcase
 
 from .basic import RedisClusterTestcaseConfig
-from .settings import SettingsCluster
 
 
 @pytest.mark.connected()
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 class TestConnection(RedisClusterTestcaseConfig, BrokerConnectionTestcase):
-    async def test_init_connect_by_raw_data(self, settings: SettingsCluster) -> None:
+    async def test_init_connect_by_raw_data(self) -> None:
         async with self.get_broker(
             url="redis://127.0.0.1:63791",
-            port=settings.port,
+            port=7001,
         ) as broker:
             assert await self.ping(broker)
 
-    async def test_restart_reopens_pubsub(
-        self, settings: SettingsCluster, queue: str
-    ) -> None:
-        broker = self.get_broker(startup_nodes=settings.startup_nodes)
+    async def test_restart_reopens_pubsub(self, queue: str) -> None:
+        broker = self.get_broker(startup_nodes=[("127.0.0.1", 7002), ("127.0.0.1", 7003)])
         subscriber = broker.subscriber(queue)
         async with broker:
             await broker.start()

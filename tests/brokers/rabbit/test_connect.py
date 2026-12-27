@@ -1,5 +1,3 @@
-from typing import Any
-
 import pytest
 
 from faststream.security import SASLPlaintext
@@ -12,14 +10,11 @@ from .basic import RabbitTestcaseConfig
 @pytest.mark.rabbit()
 class TestConnection(RabbitTestcaseConfig, BrokerConnectionTestcase):
     @pytest.mark.asyncio()
-    async def test_connect_handover_config_to_init(
-        self,
-        settings: Any,
-    ) -> None:
+    async def test_connect_handover_config_to_init(self) -> None:
         broker = self.get_broker(
             security=SASLPlaintext(
-                username=settings.login,
-                password=settings.password,
+                username="guest",
+                password="guest",
             ),
         )
         connection = await broker.connect()

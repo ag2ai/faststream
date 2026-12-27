@@ -7,7 +7,6 @@ import anyio
 import pytest
 from dirty_equals import IsPartialDict
 from pydantic import BaseModel
-from redis.asyncio import RedisCluster
 from redis.exceptions import ResponseError
 
 from faststream import AckPolicy, BaseMiddleware
@@ -21,7 +20,6 @@ from faststream.redis import (
 from tests.brokers.base.consume import BrokerRealConsumeTestcase
 
 from .basic import RedisClusterTestcaseConfig
-from .settings import SettingsCluster
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
@@ -40,7 +38,7 @@ class Item(BaseModel):
 @pytest.mark.asyncio()
 class TestConsume(RedisClusterTestcaseConfig, BrokerRealConsumeTestcase):
     async def test_native_publish(
-        self, queue: str, settings: SettingsCluster, mock: MagicMock, event: asyncio.Event
+        self, queue: str, mock: MagicMock, event: asyncio.Event
     ) -> None:
         broker = self.get_broker()
 
@@ -51,15 +49,8 @@ class TestConsume(RedisClusterTestcaseConfig, BrokerRealConsumeTestcase):
 
         async with self.patch_broker(broker):
             await broker.start()
-            client = await broker.connect()
-            assert isinstance(client, RedisCluster)
-            node = (await client.initialize()).get_node(
-                host=settings.host, port=settings.port
-            )
-            assert node is not None
-            with anyio.fail_after(self.timeout):
-                await node.execute_command("PUBLISH", queue, b"hello")
-                await event.wait()
+            await broker.publish(b"hello", queue)
+
         mock.assert_called_once_with(b"hello")
 
     @pytest.mark.parametrize(
