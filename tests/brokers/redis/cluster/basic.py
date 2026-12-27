@@ -23,10 +23,11 @@ class RedisClusterTestcaseConfig(BaseTestcaseConfig[RedisClusterBroker]):
     def get_broker(
         self,
         apply_types: bool = False,
+        url: str = "redis://127.0.0.1:7001",
         **kwargs: Any,
     ) -> RedisClusterBroker:
         return RedisClusterBroker(
-            url="redis://127.0.0.1:7001",
+            url=url,
             apply_types=apply_types,
             **kwargs,
         )

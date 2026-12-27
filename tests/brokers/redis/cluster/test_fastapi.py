@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any
 from unittest.mock import MagicMock
 
 import anyio
@@ -15,6 +16,9 @@ from .basic import RedisClusterMemoryTestcaseConfig, RedisClusterTestcaseConfig
 class ClusterStreamRouter(StreamRouter):
     broker_class = RedisClusterBroker
     broker: RedisClusterBroker
+
+    def __init__(self, url: str = "redis://localhost:7001", **kwargs: Any) -> None:
+        super().__init__(url, **kwargs)
 
 
 @pytest.mark.connected()
