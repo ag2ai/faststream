@@ -25,16 +25,35 @@ from .driver import AioKafkaDriver
 from .state import EmptyProducerState, ProducerState, RealProducer
 
 if TYPE_CHECKING:
-    from aiokafka import AIOKafkaProducer
+    from typing import TypeAlias
+
+    from aiokafka import AIOKafkaProducer, ConsumerRecord
     from aiokafka.structs import RecordMetadata
     from fast_depends.library.serializer import SerializerProto
 
+    from faststream._internal.basic_types import DecodedMessage
     from faststream._internal.parser import CodecProto
     from faststream._internal.types import CustomCallable
+
+    _Record: TypeAlias = ConsumerRecord[Any, Any]
 
 
 class AioKafkaFastProducer(ProducerProto[KafkaPublishCommand]):
     __slots__ = ()
+
+    @staticmethod
+    def _get_request_parser_and_decoder(
+        parser: Optional["CustomCallable"],
+        decoder: Optional["CustomCallable"],
+    ) -> tuple[
+        "ParserComposition[_Record, KafkaMessage[_Record]]",
+        "ParserComposition[KafkaMessage[_Record], DecodedMessage]",
+    ]:
+        default = AioKafkaParser(msg_class=KafkaMessage, regex=None)
+        return (
+            ParserComposition(parser, default.parse_message),
+            ParserComposition(decoder, default.decode_message),
+        )
 
     async def connect(
         self,
@@ -97,10 +116,9 @@ class AioKafkaFastProducerImpl(AioKafkaFastProducer):
         self.serializer: SerializerProto | None = None
         self.codec: CodecProto = DefaultCodec()
 
-        # NOTE: register default parser to be compatible with request
-        default = AioKafkaParser(msg_class=KafkaMessage, regex=None)
-        self._parser = ParserComposition(parser, default.parse_message)
-        self._decoder = ParserComposition(decoder, default.decode_message)
+        self._parser, self._decoder = self._get_request_parser_and_decoder(
+            parser, decoder
+        )
 
     async def connect(
         self,
