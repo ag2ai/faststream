@@ -26,6 +26,7 @@ class RedisClusterTestcaseConfig(BaseTestcaseConfig[RedisClusterBroker]):
         **kwargs: Any,
     ) -> RedisClusterBroker:
         return RedisClusterBroker(
+            url="redis://127.0.0.1:7001",
             apply_types=apply_types,
             **kwargs,
         )
