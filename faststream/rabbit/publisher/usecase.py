@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from .config import RabbitPublisherConfig
 
 
-class RabbitPublisher(RabbitCallAssertions, PublisherUsecase):
+class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig"]):
     """A class to represent a RabbitMQ publisher."""
 
     __slots__ = (
@@ -46,13 +46,12 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase):
         "timeout",
     )
 
-    _outer_config: "RabbitBrokerConfig"
     _call_wrapper_class = RabbitHandlerCallWrapper
 
     def __init__(
         self,
         config: "RabbitPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[RabbitBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
 

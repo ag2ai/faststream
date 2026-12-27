@@ -80,7 +80,7 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 
 
 @dataclass(kw_only=True)
-class NatsBrokerConfig(BrokerConfig):
+class NatsBrokerConfig(BrokerConfig["NatsFastProducer"]):
     js_options: JsInitOptions | dict[str, Any] = field(default_factory=dict)
 
     producer: "NatsFastProducer" = field(default_factory=FakeNatsFastProducer)

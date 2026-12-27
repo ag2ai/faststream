@@ -22,7 +22,7 @@ __all__ = (
 
 RabbitMessage = Annotated[RM, Context("message")]
 RabbitBroker = Annotated[RB, Context("broker")]
-RabbitProducer = Annotated[AioPikaFastProducer, Context("broker._producer")]
+RabbitProducer = Annotated[AioPikaFastProducer, Context("broker.config.producer")]
 
 Channel = Annotated[RobustChannel, Context("broker._channel")]
 Connection = Annotated[RobustConnection, Context("broker._connection")]

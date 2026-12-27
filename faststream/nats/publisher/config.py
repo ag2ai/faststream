@@ -17,7 +17,7 @@ class NatsPublisherSpecificationConfig(PublisherSpecificationConfig):
 
 
 @dataclass(kw_only=True)
-class NatsPublisherConfig(PublisherUsecaseConfig):
+class NatsPublisherConfig(PublisherUsecaseConfig[NatsBrokerConfig]):
     _outer_config: "NatsBrokerConfig" = field(default_factory=NatsBrokerConfig)
 
     subject: str

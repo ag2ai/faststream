@@ -9,6 +9,7 @@ from faststream._internal.configs import (
     UnderlyingDriverAnnotation,
     UnderlyingDriverAnnotations,
 )
+from faststream._internal.producer import ProducerProto, ProducerUnset
 from faststream.exceptions import IncorrectState, SetupError
 from faststream.zmq.config import (
     Destination,
@@ -17,6 +18,7 @@ from faststream.zmq.config import (
     ZMQPattern,
     address_of,
 )
+from faststream.zmq.response import ZMQPublishCommand
 from faststream.zmq.runtime import ZMQConnection, validate_pattern
 
 if TYPE_CHECKING:
@@ -49,7 +51,8 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 
 
 @dataclass(kw_only=True)
-class ZMQBrokerConfig(BrokerConfig):
+class ZMQBrokerConfig(BrokerConfig[ProducerProto[ZMQPublishCommand]]):
+    producer: ProducerProto[ZMQPublishCommand] = field(default_factory=ProducerUnset)
     default_driver_annotations: UnderlyingDriverAnnotations = field(
         default_factory=_context_annotations_factory
     )
@@ -270,7 +273,7 @@ class EndpointConfig:
         return self._config.broker_config
 
 
-def _scopes(config: ConfigComposition[ZMQBrokerConfig]) -> Iterator[BrokerConfig]:
+def _scopes(config: ConfigComposition[BrokerConfig]) -> Iterator[BrokerConfig]:
     for item in reversed(config.configs):
         if isinstance(item, ConfigComposition):
             yield from _scopes(item)

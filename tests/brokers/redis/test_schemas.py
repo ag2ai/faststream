@@ -6,15 +6,15 @@ from faststream.exceptions import SetupError
 from faststream.redis import ListSub, StreamSub
 from tests.marks import require_redis_v710
 
+pytestmark = [pytest.mark.redis(), pytest.mark.redis_cluster()]
 
-@pytest.mark.redis()
+
 def test_list_records() -> None:
     # computed on a slotted instance, where there is no `__dict__` to cache it in
     assert ListSub("test", batch=True, max_records=5).records == 5
     assert ListSub("test", max_records=5).records is None
 
 
-@pytest.mark.redis()
 def test_stream_group() -> None:
     with pytest.raises(ValueError):  # ruff: ignore[pytest-raises-too-broad]
         StreamSub("test", group="group")
@@ -25,7 +25,6 @@ def test_stream_group() -> None:
     StreamSub("test", group="group", consumer="consumer")
 
 
-@pytest.mark.redis()
 @require_redis_v710
 @pytest.mark.parametrize(
     ("kwargs", "match"),
@@ -74,7 +73,6 @@ def test_stream_claim_min_idle_time_misconfiguration(
         StreamSub("test", **kwargs)
 
 
-@pytest.mark.redis()
 def test_stream_claim_min_idle_time_requires_redis_py_710(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -92,7 +90,6 @@ def test_stream_claim_min_idle_time_requires_redis_py_710(
         )
 
 
-@pytest.mark.redis()
 @require_redis_v710
 def test_stream_claim_min_idle_time() -> None:
     stream = StreamSub(

@@ -22,7 +22,7 @@ class RabbitPublisherSpecificationConfig(
 
 
 @dataclass(kw_only=True)
-class RabbitPublisherConfig(RabbitConfig, PublisherUsecaseConfig):
+class RabbitPublisherConfig(RabbitConfig, PublisherUsecaseConfig[RabbitBrokerConfig]):
     _outer_config: "RabbitBrokerConfig" = field(default_factory=RabbitBrokerConfig)
 
     routing_address: Address

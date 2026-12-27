@@ -1,6 +1,5 @@
 import pytest
 
-from faststream.zmq import ZMQBroker
 from tests.brokers.base.connection import BrokerConnectionTestcase
 from tests.brokers.base.consume import BrokerConsumeTestcase, BrokerRealConsumeTestcase
 from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig, ZMQMemoryTestcaseConfig
@@ -9,12 +8,8 @@ pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
 
 @pytest.mark.connected()
-class TestConnection(BrokerConnectionTestcase):
-    broker = ZMQBroker
-
-    @pytest.fixture()
-    def settings(self) -> None:
-        return None
+class TestConnection(ZMQConnectedTestcaseConfig, BrokerConnectionTestcase):
+    pass
 
 
 @pytest.mark.connected()

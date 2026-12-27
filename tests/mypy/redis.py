@@ -1,6 +1,8 @@
 from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 import prometheus_client
+from redis.asyncio.client import PubSub as DriverPubSub
 from typing_extensions import assert_type
 
 from faststream._internal.basic_types import DecodedMessage
@@ -20,6 +22,13 @@ from faststream.redis import (
     TestRedisBroker,
 )
 from faststream.redis.call_wrapper import RedisHandlerCallWrapper
+from faststream.redis.configs.state import (
+    ClusterPubSubProxy,
+    ConnectionState,
+    RedisClusterConnectionState,
+    RedisConnectionState,
+    RedisSentinelConnectionState,
+)
 from faststream.redis.fastapi import RedisRouter as FastAPIRouter
 from faststream.redis.message import RedisMessage as Msg
 from faststream.redis.opentelemetry import RedisTelemetryMiddleware
@@ -40,6 +49,22 @@ from faststream.redis.subscriber.usecases import (
     StreamSubscriber,
 )
 from faststream.redis.testing import PEL
+
+PubSubT = TypeVar("PubSubT")
+
+
+def get_pubsub(state: ConnectionState[Any, PubSubT]) -> PubSubT:
+    return state.pubsub()
+
+
+def check_pubsub_types(
+    standalone: RedisConnectionState,
+    sentinel: RedisSentinelConnectionState,
+    cluster: RedisClusterConnectionState,
+) -> None:
+    assert_type(get_pubsub(standalone), DriverPubSub)
+    assert_type(get_pubsub(sentinel), DriverPubSub)
+    assert_type(get_pubsub(cluster), ClusterPubSubProxy)
 
 
 async def check_multiple_test_brokers() -> None:

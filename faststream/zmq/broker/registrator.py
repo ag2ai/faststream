@@ -117,7 +117,7 @@ class _Registrator(Registrator[ZMQRawMessage, ZMQBrokerConfig]):
             no_reply=no_reply,
             max_workers=max_workers,
         )
-        super().subscriber(subscriber, persistent=persistent)
+        self._register_subscriber(subscriber, persistent=persistent)
         return subscriber.add_call(
             parser_=parser,
             decoder_=decoder,
@@ -145,7 +145,7 @@ class _Registrator(Registrator[ZMQRawMessage, ZMQBrokerConfig]):
             headers=headers,
             schema=schema,
         )
-        super().publisher(publisher, persistent=persistent)
+        self._register_publisher(publisher, persistent=persistent)
         return publisher
 
 

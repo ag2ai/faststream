@@ -26,14 +26,13 @@ if TYPE_CHECKING:
     from faststream.zmq.publisher.config import ZMQPublisherConfig
 
 
-class ZMQPublisher(PublisherUsecase):
+class ZMQPublisher(PublisherUsecase["ZMQBrokerConfig"]):
     __slots__ = ("_endpoint", "headers")
-    _outer_config: "ZMQBrokerConfig"
 
     def __init__(
         self,
         config: "ZMQPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[ZMQBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
         self._endpoint = config.endpoint

@@ -10,6 +10,10 @@ import zmq.asyncio
 from typing_extensions import override
 
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    NoOpConsumeManager,
+)
 from faststream._internal.endpoint.utils import ParserComposition, process_msg
 from faststream.zmq.config import Destination, message_topic
 from faststream.zmq.message import ZMQMessage, ZMQRawMessage
@@ -27,7 +31,9 @@ if TYPE_CHECKING:
     from faststream.zmq.testing import ManualReceiver
 
 
-class ZMQSubscriber(SubscriberUsecase[ZMQRawMessage]):
+class ZMQSubscriber(
+    SubscriberUsecase[ZMQRawMessage, "StreamMessage[Any]", "ZMQBrokerConfig"]
+):
     __slots__ = (
         "_active_calls",
         "_delivery",
@@ -36,12 +42,11 @@ class ZMQSubscriber(SubscriberUsecase[ZMQRawMessage]):
         "_socket",
         "_test_receiver",
     )
-    _outer_config: "ZMQBrokerConfig"
 
     def __init__(
         self,
         config: "ZMQSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[ZMQBrokerConfig, Any]",
         calls: "CallsCollection[ZMQRawMessage]",
     ) -> None:
         self._test_receiver: ManualReceiver | None = None
@@ -97,6 +102,10 @@ class ZMQSubscriber(SubscriberUsecase[ZMQRawMessage]):
         self, message: "StreamMessage[ZMQRawMessage] | None"
     ) -> dict[str, str]:
         return {"topic": self.topic, "message_id": getattr(message, "message_id", "")}
+
+    @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return NoOpConsumeManager()
 
     @override
     async def start(self) -> None:

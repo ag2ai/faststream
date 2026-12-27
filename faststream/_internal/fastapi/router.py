@@ -254,8 +254,8 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
             tuple(dependencies) if inherited else (*self.dependencies, *dependencies)
         )
 
-        sub = self.broker.subscriber(  # type: ignore[call-arg]
-            *extra,  # type: ignore[arg-type]
+        sub = self.broker.subscriber(
+            *extra,
             dependencies=dependencies,
             **broker_kwargs,
         )

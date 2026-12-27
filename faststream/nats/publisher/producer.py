@@ -20,7 +20,7 @@ from faststream.nats.helpers.state import (
     EmptyConnectionState,
 )
 from faststream.nats.parser import NatsParser
-from faststream.nats.response import NatsPublishCommand
+from faststream.nats.response import NatsPublishCommand, NatsPublishIncrementCommand
 
 if TYPE_CHECKING:
     from fast_depends.library.serializer import SerializerProto
@@ -34,6 +34,17 @@ if TYPE_CHECKING:
         CustomCallable,
     )
     from faststream.nats.schemas import PubAck
+
+
+async def _encode_command(
+    cmd: "NatsPublishCommand",
+    codec: "CodecProto",
+    serializer: Optional["SerializerProto"],
+) -> tuple[bytes, str | None]:
+    if isinstance(cmd, NatsPublishIncrementCommand):
+        # Counter streams reject non-empty bodies, so broker codecs must not wrap increments.
+        return b"", None
+    return await codec.encode(cmd.body, serializer)
 
 
 class NatsFastProducer(ProducerProto[NatsPublishCommand]):
@@ -105,7 +116,7 @@ class NatsFastProducerImpl(NatsFastProducer):
             msg = "NATS Core doesn't support publishing with msg_ttl. Use JetStream."
             raise FeatureNotSupportedException(msg)
 
-        payload, content_type = await self.codec.encode(cmd.body, self.serializer)
+        payload, content_type = await _encode_command(cmd, self.codec, self.serializer)
 
         headers_to_send = {
             "content-type": content_type or "",
@@ -130,7 +141,7 @@ class NatsFastProducerImpl(NatsFastProducer):
             msg = "NATS Core doesn't support publishing with msg_ttl. Use JetStream."
             raise FeatureNotSupportedException(msg)
 
-        payload, content_type = await self.codec.encode(cmd.body, self.serializer)
+        payload, content_type = await _encode_command(cmd, self.codec, self.serializer)
 
         headers_to_send = {
             "content-type": content_type or "",
@@ -189,7 +200,7 @@ class NatsJSFastProducer(NatsFastProducer):
 
     @override
     async def publish(self, cmd: "NatsPublishCommand") -> "PubAck":
-        payload, content_type = await self.codec.encode(cmd.body, self.serializer)
+        payload, content_type = await _encode_command(cmd, self.codec, self.serializer)
 
         headers_to_send = {
             "content-type": content_type or "",
@@ -250,7 +261,7 @@ class NatsJSFastProducer(NatsFastProducer):
 
     @override
     async def request(self, cmd: "NatsPublishCommand") -> "Msg":
-        payload, content_type = await self.codec.encode(cmd.body, self.serializer)
+        payload, content_type = await _encode_command(cmd, self.codec, self.serializer)
 
         reply_to = self.__state.connection._nc.new_inbox()
         future: asyncio.Future[Msg] = asyncio.Future()

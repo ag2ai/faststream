@@ -8,7 +8,7 @@ from faststream._internal.broker.router import (
 )
 from faststream._internal.constants import EMPTY
 from faststream.middlewares import AckPolicy
-from faststream.redis.configs.broker import RedisRouterConfig
+from faststream.redis.configs.broker import RedisBrokerConfig, RedisRouterConfig
 from faststream.redis.message import UnifyRedisDict
 
 from .registrator import RedisRegistrator
@@ -170,8 +170,8 @@ class RedisRoute(SubscriberRoute):
 
 
 class RedisRouter(
-    RedisRegistrator,
-    BrokerRouter[UnifyRedisDict, RedisRouterConfig],
+    RedisRegistrator[RedisRouterConfig],
+    BrokerRouter[UnifyRedisDict, RedisRouterConfig, RedisBrokerConfig],
 ):
     """Includable to RedisBroker router."""
 
@@ -182,7 +182,7 @@ class RedisRouter(
         *,
         dependencies: Sequence["Dependant"] = (),
         middlewares: Sequence["BrokerMiddleware[Any, Any]"] = (),
-        routers: Iterable[RedisRegistrator] = (),
+        routers: Iterable[RedisRegistrator[RedisRouterConfig]] = (),
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         include_in_schema: bool | None = None,

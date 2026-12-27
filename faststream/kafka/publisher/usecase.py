@@ -18,15 +18,15 @@ if TYPE_CHECKING:
     from faststream._internal.basic_types import SendableMessage
     from faststream._internal.endpoint.publisher import PublisherSpecification
     from faststream._internal.types import PublisherMiddleware
+    from faststream.kafka.configs import KafkaBrokerConfig
     from faststream.kafka.message import KafkaMessage
     from faststream.kafka.types import KafkaSendableMessage
     from faststream.response.response import PublishCommand
 
     from .config import KafkaPublisherConfig
-    from .producer import AioKafkaFastProducer
 
 
-class LogicPublisher(KafkaCallAssertions, PublisherUsecase):
+class LogicPublisher(KafkaCallAssertions, PublisherUsecase["KafkaBrokerConfig"]):
     """A class to publish messages to a Kafka topic."""
 
     __slots__ = (
@@ -42,7 +42,7 @@ class LogicPublisher(KafkaCallAssertions, PublisherUsecase):
     def __init__(
         self,
         config: "KafkaPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[KafkaBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
 
@@ -122,8 +122,7 @@ class LogicPublisher(KafkaCallAssertions, PublisherUsecase):
         return msg
 
     async def flush(self) -> None:
-        producer = cast("AioKafkaFastProducer", self._outer_config.producer)
-        await producer.flush()
+        await self._outer_config.producer.flush()
 
 
 class DefaultPublisher(LogicPublisher):
@@ -132,7 +131,7 @@ class DefaultPublisher(LogicPublisher):
     def __init__(
         self,
         config: "KafkaPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[KafkaBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
 
@@ -328,7 +327,7 @@ class BatchPublisher(LogicPublisher):
     def __init__(
         self,
         config: "KafkaPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[KafkaBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
         self.key = config.key

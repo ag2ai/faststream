@@ -52,6 +52,7 @@ def test_stream_with_group() -> None:
 
 
 @pytest.mark.redis()
+@pytest.mark.redis_cluster()
 def test_stream_sub_with_no_ack_group() -> None:
     with pytest.warns(
         RuntimeWarning,
@@ -85,6 +86,7 @@ def test_stream_with_group_and_min_idle_time() -> None:
 
 
 @pytest.mark.redis()
+@pytest.mark.redis_cluster()
 def test_stream_declare_without_group_warning() -> None:
     with pytest.warns(
         RuntimeWarning,

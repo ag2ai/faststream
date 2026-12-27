@@ -1,11 +1,14 @@
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Generic
 
 from typing_extensions import (
     TypeVar as TypeVar313,
 )
 
-from faststream._internal.configs import BrokerConfig, SubscriberSpecificationConfig
+from faststream._internal.configs import (
+    BrokerConfigType_co,
+    SubscriberSpecificationConfig,
+)
 from faststream._internal.endpoint.specification import EndpointSpecification
 from faststream.exceptions import SetupError
 from faststream.specification.asyncapi.message import parse_handler_params
@@ -23,17 +26,17 @@ T_SpecificationConfig = TypeVar313(
     bound=SubscriberSpecificationConfig,
     default=SubscriberSpecificationConfig,
 )
-T_BrokerConfig = TypeVar313("T_BrokerConfig", bound=BrokerConfig, default=BrokerConfig)
 
 
 class SubscriberSpecification(
-    EndpointSpecification[T_BrokerConfig, T_SpecificationConfig],
+    EndpointSpecification[BrokerConfigType_co, T_SpecificationConfig],
+    Generic[BrokerConfigType_co, T_SpecificationConfig],
 ):
     __slots__ = ("calls",)
 
     def __init__(
         self,
-        _outer_config: "T_BrokerConfig",
+        _outer_config: "BrokerConfigType_co",
         specification_config: "T_SpecificationConfig",
         calls: "CallsCollection[Any, Any]",
     ) -> None:
