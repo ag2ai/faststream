@@ -59,19 +59,22 @@ def extract_per_message_keys_and_bodies(
     bodies: list[Any] = []
     keys: list[Any | None] = []
     has_key: bool = False
+    has_wrapper: bool = False
 
     for item in batch_bodies:
         body, key = _extract_body_and_key(item)
+        if body is not item or isinstance(item, Response):
+            has_wrapper = True
         # Each tombstone needs its own identity so reordering keeps its key (#3388).
         bodies.append(Tombstone() if isinstance(body, Tombstone) else body)
         keys.append(key)
         if key is not None:
             has_key = True
 
-    if not has_key:
+    if not has_key and not has_wrapper:
         return (), None
 
-    return tuple(keys), tuple(bodies)
+    return (tuple(keys) if has_key else ()), tuple(bodies)
 
 
 def key_for_index(
