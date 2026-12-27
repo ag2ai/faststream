@@ -14,7 +14,7 @@ class TestConnection(RabbitTestcaseConfig, BrokerConnectionTestcase):
         broker = self.get_broker(
             security=SASLPlaintext(
                 username="guest",
-                password="guest",
+                password="guest",  # pragma: allowlist secret
             ),
         )
         connection = await broker.connect()
