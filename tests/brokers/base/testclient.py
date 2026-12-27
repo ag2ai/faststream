@@ -247,10 +247,9 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
             with pytest.raises(ValueError):  # ruff: ignore[pytest-raises-too-broad]
                 await br.publish("hello", queue)
 
+    @pytest.mark.connected()
     @pytest.mark.asyncio()
-    async def test_broker_gets_patched_attrs_within_cm(
-        self, fake_producer_cls: Any
-    ) -> None:
+    async def test_broker_gets_patched_attrs_within_cm(self) -> None:
         test_broker = self.get_broker()
 
         async with test_broker:
@@ -262,7 +261,7 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
                 assert isinstance(br.start, Mock)
                 assert isinstance(br._connect, Mock)
                 assert isinstance(br.stop, Mock)
-                assert isinstance(br.config.producer, fake_producer_cls)
+                assert isinstance(br.config.producer, self.get_fake_producer_class())
 
             assert not isinstance(br.start, Mock)
             assert not isinstance(br._connect, Mock)

@@ -30,6 +30,9 @@ _frozen_time = dt.datetime(2026, 2, 10, 12, 0, 0, tzinfo=dt.timezone.utc)
 class TestTestclient(
     PublishWithExchangeCase, RabbitMemoryTestcaseConfig, BrokerTestclientTestcase
 ):
+    def get_fake_producer_class(self) -> type:
+        return FakeProducer
+
     @pytest.mark.connected()
     async def test_with_real_testclient(self, queue: str, event: asyncio.Event) -> None:
         broker = self.get_broker()
@@ -170,10 +173,6 @@ class TestTestclient(
             await h2.wait_call(3)
 
         assert len(routes) == 2
-
-    @pytest.mark.connected()
-    async def test_broker_gets_patched_attrs_within_cm(self) -> None:
-        await super().test_broker_gets_patched_attrs_within_cm(FakeProducer)
 
     @pytest.mark.connected()
     async def test_broker_with_real_doesnt_get_patched(self) -> None:

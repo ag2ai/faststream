@@ -19,6 +19,9 @@ from .basic import ConfluentMemoryTestcaseConfig
 @pytest.mark.confluent()
 @pytest.mark.asyncio()
 class TestTestclient(ConfluentMemoryTestcaseConfig, BrokerTestclientTestcase):
+    def get_fake_producer_class(self) -> type:
+        return FakeProducer
+
     async def test_publish_none_tombstone(
         self,
         queue: str,
@@ -380,10 +383,6 @@ class TestTestclient(ConfluentMemoryTestcaseConfig, BrokerTestclientTestcase):
 
             # we can't guarantee the order of calls
             assert {subscriber1.mock.call_count, subscriber2.mock.call_count} == {1, 0}
-
-    @pytest.mark.connected()
-    async def test_broker_gets_patched_attrs_within_cm(self) -> None:
-        await super().test_broker_gets_patched_attrs_within_cm(FakeProducer)
 
     @pytest.mark.connected()
     async def test_broker_with_real_doesnt_get_patched(self) -> None:
