@@ -9,7 +9,6 @@ from faststream.mqtt.fastapi import MQTTRouter as StreamRouter
 from tests.brokers.base.fastapi import FastAPILocalTestcase, FastAPITestcase
 
 from .basic import MQTTMemoryTestcaseConfig, MQTTTestcaseConfig
-from .settings import Settings
 
 
 @pytest.mark.mqtt()
@@ -97,10 +96,8 @@ class TestRouter(MQTTFastAPITestcaseConfig, FastAPITestcase):
     router_class = StreamRouter
     broker_router_class = MQTTRouter
 
-    async def test_connect_properties(self, settings: Settings, queue: str) -> None:
+    async def test_connect_properties(self, queue: str) -> None:
         router = self.router_class(
-            host=settings.host,
-            port=settings.port,
             version="5.0",
             receive_maximum=10,
             maximum_packet_size=4096,

@@ -5,7 +5,6 @@ from unittest.mock import MagicMock, call
 
 import anyio
 import pytest
-from redis.asyncio import RedisCluster
 
 from faststream.redis import RedisMessage, StreamSub
 from faststream.redis.parser import BinaryMessageFormatV1
@@ -15,7 +14,6 @@ from .basic import (
     RedisClusterMemoryTestcaseConfig,
     RedisClusterTestcaseConfig,
 )
-from .settings import SettingsCluster
 
 
 class PublisherFormat(BinaryMessageFormatV1):
@@ -80,7 +78,6 @@ class TestFormats(RedisClusterTestcaseConfig):
     async def test_forward_native_message(
         self,
         queue: str,
-        settings: SettingsCluster,
         wire: bytes,
         expected: bytes,
         event: asyncio.Event,
@@ -102,15 +99,10 @@ class TestFormats(RedisClusterTestcaseConfig):
 
         async with self.patch_broker(broker):
             await broker.start()
+
             client = await broker.connect()
-            assert isinstance(client, RedisCluster)
-            node = (await client.initialize()).get_node(
-                host=settings.host, port=settings.port
-            )
-            assert node is not None
-            with anyio.fail_after(self.timeout):
-                await node.execute_command("PUBLISH", queue, wire)
-                await event.wait()
+            await client.publish(queue, wire)
+            await event.wait()
 
         mock2.assert_called_once_with(expected)
         mock.assert_called_once_with(expected)

@@ -10,8 +10,6 @@ from faststream.redis import (
 )
 from tests.brokers.base.basic import BaseTestcaseConfig
 
-from .settings import SettingsCluster
-
 
 class RedisClusterTestcaseConfig(BaseTestcaseConfig[RedisClusterBroker]):
     """Test config for ``RedisClusterBroker``.
@@ -25,8 +23,7 @@ class RedisClusterTestcaseConfig(BaseTestcaseConfig[RedisClusterBroker]):
     def get_broker(
         self,
         apply_types: bool = False,
-        *,
-        url: str = SettingsCluster.url,
+        url: str = "redis://127.0.0.1:7001",
         **kwargs: Any,
     ) -> RedisClusterBroker:
         return RedisClusterBroker(
