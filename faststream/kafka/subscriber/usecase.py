@@ -1,4 +1,3 @@
-from warnings import deprecated
 import logging
 from abc import abstractmethod
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -13,7 +12,7 @@ from aiokafka import (
     TopicPartition as AIOKafkaTopicPartition,
 )
 from aiokafka.errors import ConsumerStoppedError, KafkaError, UnsupportedCodecError
-from typing_extensions import overload, override
+from typing_extensions import deprecated, overload, override
 
 from faststream._internal.endpoint.subscriber import (
     ConsumeRetryAfterException,
