@@ -110,7 +110,7 @@ async def test_protocol_version_reaches_aiokafka_before_013(
     broker = KafkaBroker(protocol_version="2.0")
 
     with patch("aiokafka.AIOKafkaConsumer", wraps=driver) as consumer_mock:
-        broker.config.broker_config.builder()
+        broker.config.broker_config.consumer_builder()
 
     kwargs = consumer_mock.call_args.kwargs
     if api_version is None:

@@ -21,7 +21,7 @@ class TestBrokerClientRack:
     @pytest.mark.asyncio()
     async def test_broker_forwards_client_rack_to_consumer(self) -> None:
         broker = KafkaBroker(client_rack="us-east-1a")
-        consumer = broker.config.broker_config.builder()
+        consumer = broker.config.broker_config.consumer_builder()
 
         assert broker.config.broker_config.client_rack == "us-east-1a"
         assert consumer._client_rack == "us-east-1a"
@@ -30,7 +30,7 @@ class TestBrokerClientRack:
     @require_aiokafka_v014
     async def test_broker_omits_client_rack_when_not_set(self) -> None:
         broker = KafkaBroker()
-        consumer = broker.config.broker_config.builder()
+        consumer = broker.config.broker_config.consumer_builder()
 
         assert consumer._client_rack is None
 
@@ -93,8 +93,8 @@ class TestSubscriberClientRack:
             client_rack="sub-rack",
         )
 
-        consumer = sub.builder(**sub._connection_args)
-        default_consumer = broker.config.broker_config.builder()
+        consumer = sub.consumer_builder(**sub._connection_args)
+        default_consumer = broker.config.broker_config.consumer_builder()
         assert (
             consumer._client_rack,
             default_consumer._client_rack,

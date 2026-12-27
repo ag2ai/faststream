@@ -6,9 +6,10 @@ from faststream.exceptions import IncorrectState, SetupError
 from faststream.kafka import KafkaBroker, KafkaRouter, TestKafkaBroker
 from faststream.kafka.configs import KafkaBrokerConfig
 
+from tests.brokers.kafka.basic import KafkaMemoryTestcaseConfig
 
 @pytest.mark.kafka()
-class TestConsumerFactory:
+class TestConsumerFactory(KafkaMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         ("v013", "v014", "expected"),
         (
@@ -26,11 +27,15 @@ class TestConsumerFactory:
     ) -> None:
         monkeypatch.setattr("faststream.kafka._compat.AIOKAFKA_V013", v013)
         monkeypatch.setattr("faststream.kafka._compat.AIOKAFKA_V014", v014)
+
         options = {"api_version": "2.0", "client_rack": "rack" if v014 else None}
         connection = {"bootstrap_servers": "kafka"}
+
         with patch("aiokafka.AIOKafkaConsumer") as consumer:
-            KafkaBrokerConfig(connection_config={**connection, **options}).builder()
-            KafkaBrokerConfig(connection_config=connection).builder(**options)
+            self.get_broker(
+                **connection, **options
+            ).config.broker_config.consumer_builder()
+            self.get_broker(**connection).config.broker_config.consumer_builder(**options)
 
         assert [call.kwargs for call in consumer.call_args_list] == [
             {**connection, **expected},
@@ -41,24 +46,29 @@ class TestConsumerFactory:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr("faststream.kafka._compat.AIOKAFKA_V014", False)
-        broker = KafkaBroker()
+
+        broker = self.get_broker()
+
         with pytest.raises(SetupError, match=r"aiokafka 0\.14\.0"):
-            broker.config.broker_config.builder(client_rack="rack")
+            broker.config.broker_config.consumer_builder(client_rack="rack")
 
     def test_unattached_router_requires_a_broker(self) -> None:
-        sub = KafkaRouter().subscriber("topic")
+        sub = self.get_router().subscriber("topic")
 
         with pytest.raises(IncorrectState):
-            sub.builder()
+            sub.consumer_builder()
 
     def test_subscriber_overrides_are_local_to_each_consumer(self) -> None:
-        router = KafkaRouter()
+        router = self.get_router()
+
         sub = router.subscriber("topic")
+
         with patch("aiokafka.AIOKafkaConsumer") as consumer:
-            broker = KafkaBroker(client_id="broker")
+            broker = self.get_broker(client_id="broker")
             broker.include_router(router)
-            sub.builder("topic", client_id="subscriber")
-            sub.builder()
+
+            sub.consumer_builder("topic", client_id="subscriber")
+            sub.consumer_builder()
 
         first, second = consumer.call_args_list
         assert (first.args, first.kwargs["client_id"], second.kwargs["client_id"]) == (
@@ -69,14 +79,15 @@ class TestConsumerFactory:
 
     @pytest.mark.asyncio()
     async def test_connect_after_test_broker_uses_real_consumer_settings(self) -> None:
-        broker = KafkaBroker("kafka:9092", consumer_only=True, acks="all")
+        broker = self.get_broker(consumer_only=True, acks="all")
+
         with patch("aiokafka.AIOKafkaConsumer") as consumer:
-            async with TestKafkaBroker(broker):
-                broker.config.broker_config.builder()
+            async with self.patch_broker(broker):
+                broker.config.broker_config.consumer_builder()
 
             async with broker:
-                builder = await broker.connect()
-                builder(group_id="group")
+                consumer_builder = await broker.connect()
+                consumer_builder(group_id="group")
 
         consumer.assert_called_once()
         options = consumer.call_args.kwargs

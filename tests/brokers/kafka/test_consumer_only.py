@@ -37,7 +37,7 @@ class TestConsumerOnly:
             ) as admin_cls,
         ):
             await config.connect(bootstrap_servers="localhost:9092")
-            config.builder()
+            config.consumer_builder()
 
         producer_cls.assert_not_called()
         admin_cls.assert_not_called()

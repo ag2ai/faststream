@@ -92,7 +92,7 @@ class ConsumerBuilder:
 class KafkaBrokerConfig(BrokerConfig[AioKafkaFastProducer]):
     producer: "AioKafkaFastProducer" = field(default_factory=FakeAioKafkaFastProducer)
     connection_config: dict[str, Any] = field(default_factory=dict, repr=False)
-    builder: Callable[..., aiokafka.AIOKafkaConsumer] = field(init=False)
+    consumer_builder: Callable[..., aiokafka.AIOKafkaConsumer] = field(init=False)
 
     client_id: str | None = SERVICE_NAME
     client_rack: str | None = None
@@ -107,10 +107,10 @@ class KafkaBrokerConfig(BrokerConfig[AioKafkaFastProducer]):
     def __post_init__(self) -> None:
         super().__post_init__()
 
-        self._setup_builder()
+        self._setup_consumer_builder()
 
-    def _setup_builder(self) -> None:
-        self.builder = ConsumerBuilder(
+    def _setup_consumer_builder(self) -> None:
+        self.consumer_builder = ConsumerBuilder(
             config=self.connection_config, client_rack=self.client_rack
         )
 
@@ -137,7 +137,7 @@ class KafkaBrokerConfig(BrokerConfig[AioKafkaFastProducer]):
             await self.admin.connect(**connection_kwargs)
 
         self.connection_config = connection_kwargs
-        self._setup_builder()
+        self._setup_consumer_builder()
 
     async def disconnect(self) -> "None":
         await self.admin.disconnect()

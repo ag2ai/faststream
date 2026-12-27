@@ -493,7 +493,7 @@ class KafkaBroker(
     @override
     async def _connect(self) -> Callable[..., aiokafka.AIOKafkaConsumer]:
         await self.config.connect()
-        return self.config.broker_config.builder
+        return self.config.broker_config.consumer_builder
 
     async def stop(
         self,
