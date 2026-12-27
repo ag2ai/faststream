@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 import anyio
 from aio_pika import IncomingMessage, RobustConnection, connect_robust
+from aio_pika.pool import Pool
 from fast_depends import Provider, dependency_provider
 from typing_extensions import override
 
@@ -20,6 +21,7 @@ from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
 from faststream._internal.di import FastDependsConfig
 from faststream._internal.types import IdGenerator
+from faststream.exceptions import SetupError
 from faststream.message import gen_cor_id
 from faststream.middlewares import AckPolicy
 from faststream.rabbit.address import publish_routing_key
@@ -106,6 +108,7 @@ class RabbitBroker(
         on_reconnected: Sequence["CallbackType[AbstractRobustConnection, [], None]"]
         | None = None,
         default_channel: Optional["Channel"] = None,
+        max_connections: int | None = 1,
         app_id: str | None = SERVICE_NAME,
         # broker base args
         graceful_timeout: float | None = 15.0,
@@ -149,6 +152,8 @@ class RabbitBroker(
             on_close: Callbacks receiving the connection and closing exception when the connection closes, including during shutdown. Supports sync and async functions. Execution order is not guaranteed.
             on_reconnected: Callbacks receiving the connection after reconnection. Supports sync and async functions. Execution order is not guaranteed.
             default_channel: Default channel settings to use.
+            max_connections: Maximum number of connections in the aio_pika connection pool.
+                Defaults to 1.
             app_id: Application name to mark outgoing messages by.
             graceful_timeout: Graceful shutdown timeout. Broker waits for all running subscribers completion before shut down.
             ack_policy: Default acknowledgement policy for all subscribers. Individual subscribers can override.
@@ -178,6 +183,10 @@ class RabbitBroker(
                 instead. Merged over the broker's own rows. Wrap a value in
                 `UnderlyingDriverAnnotation` to name the import to suggest.
         """
+        if max_connections is not None and max_connections < 1:
+            msg = "`max_connections` must be greater than or equal to 1."
+            raise SetupError(msg)
+
         security_args = parse_security(security)
 
         amqp_url = build_url(
@@ -262,11 +271,12 @@ class RabbitBroker(
         )
 
         self._channel: RobustChannel | None = None
+        self._max_connections = max_connections
+        self._connection_pool: Pool[RobustConnection] | None = None
         self._on_close = tuple(on_close) if on_close is not None else ()
         self._on_reconnected = tuple(on_reconnected) if on_reconnected is not None else ()
 
-    @override
-    async def _connect(self) -> "RobustConnection":
+    async def _create_connection(self) -> "RobustConnection":
         connection = cast(
             "RobustConnection",
             await connect_robust(**self._connection_kwargs),
@@ -277,9 +287,30 @@ class RabbitBroker(
         for reconnect_callback in self._on_reconnected:
             connection.reconnect_callbacks.add(reconnect_callback)
 
-        if self._channel is None:
-            self.config.connect(connection)
-            self._channel = await self.config.channel_manager.get_channel()
+        return connection
+
+    @override
+    async def _connect(self) -> "RobustConnection":
+        if self._connection_pool is None or self._connection_pool.is_closed:
+            self._connection_pool = Pool(
+                self._create_connection,
+                max_size=self._max_connections,
+            )
+
+        try:
+            async with self._connection_pool.acquire() as connection:
+                pass
+
+            if self._channel is None:
+                self.config.connect(self._connection_pool)
+                self._channel = await self.config.channel_manager.get_channel()
+        except Exception:
+            if self._connection_pool is not None:
+                if not self._connection_pool.is_closed:
+                    await self._connection_pool.close()
+                self._connection_pool = None
+            self.config.disconnect()
+            raise
 
         return connection
 
@@ -297,7 +328,12 @@ class RabbitBroker(
 
             self._channel = None
 
-        if self._connection is not None:
+        if self._connection_pool is not None:
+            if not self._connection_pool.is_closed:
+                await self._connection_pool.close()
+            self._connection_pool = None
+            self._connection = None
+        elif self._connection is not None:
             await self._connection.close()
             self._connection = None
 

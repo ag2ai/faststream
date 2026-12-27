@@ -14,6 +14,7 @@ from faststream.rabbit.publisher.producer import FakeAioPikaFastProducer
 
 if TYPE_CHECKING:
     from aio_pika import RobustConnection
+    from aio_pika.pool import Pool
 
     from faststream.rabbit.helpers import ChannelManager, RabbitDeclarer
     from faststream.rabbit.publisher.producer import AioPikaFastProducer
@@ -81,7 +82,10 @@ class RabbitBrokerConfig(BrokerConfig["AioPikaFastProducer"]):
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(id: {id(self)})"
 
-    def connect(self, connection: "RobustConnection") -> None:
+    def connect(
+        self,
+        connection: "RobustConnection | Pool[RobustConnection]",
+    ) -> None:
         self.channel_manager.connect(connection)
         self.producer.connect(
             serializer=self.fd_config._serializer,
