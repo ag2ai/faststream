@@ -74,6 +74,56 @@ services:
         echo 'Redis Cluster ready' &&
         tail -f /dev/null
 
+  redis-sentinel:
+    image: redis:8-alpine
+    network_mode: host
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          redis-cli -p 26379 sentinel get-master-addr-by-name faststream | grep -qx 6380 &&
+          redis-cli -p 6380 ping | grep -qx PONG &&
+          redis-cli -p 26379 sentinel replicas faststream-failover | grep -qx ok
+      interval: 1s
+      timeout: 3s
+      retries: 25
+    command:
+      - sh
+      - -ec
+      - |
+        # Each start gets a fresh writable Sentinel config and replication state.
+        for port in 6380 6381 6382 26379; do
+          if redis-cli -p "$$port" ping 2>/dev/null; then
+            echo "Redis port $$port already in use" >&2
+            exit 1
+          fi
+        done
+        cd "$$(mktemp -d)"
+        for port in 6380 6381 6382; do
+          mkdir "$$port"
+          set --
+          if [ "$$port" = 6382 ]; then set -- --replicaof 127.0.0.1 6381; fi
+          redis-server --port "$$port" --dir "$$port" --bind 127.0.0.1 \
+            --repl-diskless-sync-delay 0 --save '' "$$@" &
+        done
+        cat > sentinel.conf <<EOF
+        bind 127.0.0.1
+        port 26379
+        unixsocket sentinel.sock
+        sentinel monitor faststream 127.0.0.1 6380 1
+        sentinel monitor faststream-failover 127.0.0.1 6381 1
+        EOF
+        redis-server sentinel.conf --sentinel &
+        sentinel_pid=$$!
+        # Refresh the replica role between successive forced failovers.
+        until redis-cli -s sentinel.sock sentinel debug info-period 500 | grep -qx OK; do
+          kill -0 "$$sentinel_pid"
+          sleep 0.1
+        done
+        wait "$$sentinel_pid"
+
   artemis:
     image: apache/activemq-artemis:latest-alpine
     environment:

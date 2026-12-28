@@ -5,7 +5,7 @@ from faststream.redis.prometheus.provider import (
     BatchRedisMetricsSettingsProvider,
     RedisMetricsSettingsProvider,
 )
-from tests.brokers.redis.basic import RedisTestcaseConfig
+from tests.brokers.redis.standalone.basic import RedisTestcaseConfig
 
 
 class BaseRedisPrometheusSettings(RedisTestcaseConfig):

@@ -17,6 +17,7 @@ from faststream.redis import (
     RedisPublisher,
     RedisRoute as Route,
     RedisRouter,
+    RedisSentinelBroker,
     RedisStreamMessage,
     StreamSub,
     TestRedisBroker,
@@ -29,7 +30,10 @@ from faststream.redis.configs.state import (
     RedisConnectionState,
     RedisSentinelConnectionState,
 )
-from faststream.redis.fastapi import RedisRouter as FastAPIRouter
+from faststream.redis.fastapi import (
+    RedisRouter as FastAPIRouter,
+    RedisSentinelRouter,
+)
 from faststream.redis.message import RedisMessage as Msg
 from faststream.redis.opentelemetry import RedisTelemetryMiddleware
 from faststream.redis.prometheus import RedisPrometheusMiddleware
@@ -103,6 +107,18 @@ RedisClusterBroker(
     ssl_certfile="client.pem",
     ssl_keyfile="client.key",
 )
+
+sentinels = [("localhost", 26379)]
+sentinel_broker = RedisSentinelBroker(
+    sentinels=sentinels,
+    sentinel_master_name="mymaster",
+    sentinel_kwargs={"socket_timeout": 1.0},
+    db=1,
+)
+sentinel_router = RedisSentinelRouter(
+    sentinels=sentinels, sentinel_master_name="mymaster"
+)
+assert_type(sentinel_router.broker, RedisSentinelBroker)
 
 RedisBroker(decoder=sync_decoder)
 RedisBroker(decoder=async_decoder)

@@ -4,6 +4,9 @@
 # 3 - Contributing
 # 5 - Template Page
 # 10 - Default
+description: >-
+  Connect FastStream to a Redis master through Sentinel, configure discovery
+  separately from Redis commands, and handle a master failover.
 search:
   boost: 10
 ---
@@ -12,93 +15,89 @@ search:
 
 ## Overview
 
-**FastStream** provides a `RedisSentinelBroker` for working with [**Redis Sentinel**](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/){.external-link target="_blank"} — Redis' built-in high-availability solution. Sentinel monitors a master/replica set and automatically promotes a replica when the master fails. `RedisSentinelBroker` discovers the current master from the sentinel nodes, so publishers and consumers keep working across a failover without any manual reconfiguration.
-
-Unlike a Redis Cluster, Sentinel does **not** shard data — it is a single logical Redis with automatic master failover. Commands, Pub/Sub, Lists, Streams and Pipelines therefore behave **exactly** like a plain `RedisBroker`; only the way the connection is acquired differs.
+`RedisSentinelBroker` asks [Redis Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/){.external-link target="_blank"} for the address of the current Redis master.
+When Sentinel promotes a replica, the broker can reconnect to the new master using the same group name.
 
 ## When to Use
 
-| Use RedisBroker | Use RedisSentinelBroker |
-|---|---|
-| Single Redis instance | Master/replica set behind Sentinel |
-| Development / testing | Production with automatic failover |
-| Fixed master address | Master address discovered dynamically |
+| Deployment | Broker |
+| --- | --- |
+| A Redis server at a fixed address | [`RedisBroker`](index.md){.internal-link} |
+| A master and replicas monitored by Sentinel | `RedisSentinelBroker` |
+| Keys distributed across Redis Cluster shards | [`RedisClusterBroker`](cluster.md){.internal-link} |
 
 ## Connecting
 
-Pass the sentinel `(host, port)` nodes and the monitored master group name:
+Pass the Sentinel nodes in `sentinels` and the group name from `sentinel monitor` in `sentinel_master_name`.
+Both are required. The broker accepts a list or tuple of `(host, port)` pairs.
 
-```python linenums="1"
-from faststream.redis import RedisSentinelBroker
+To try this example from the FastStream repository, run `just redis-sentinel-up` to start the
+[local Sentinel service](../getting-started/contributing/CONTRIBUTING.md#redis-sentinel-tests){.internal-link}.
+The example publishes an order after the subscriber starts.
 
-broker = RedisSentinelBroker(
-    sentinels=[
-        ("sentinel-1", 26379),
-        ("sentinel-2", 26379),
-        ("sentinel-3", 26379),
-    ],
-    sentinel_master_name="mymaster",
-)
+```python linenums="1" hl_lines="4-9"
+{!> docs_src/redis/sentinel/broker.py !}
 ```
 
-Both `sentinels` and `sentinel_master_name` are required. Connection options such as `db`, `socket_timeout` or `security` are forwarded to the discovered master connection. Use `sentinel_kwargs` to pass options that apply to the **sentinel** connections themselves:
+Save the example as `orders.py` and run `faststream run orders:app`. The subscriber logs `Processing order-123`.
 
-```python linenums="1"
-broker = RedisSentinelBroker(
-    sentinels=[("sentinel-1", 26379), ("sentinel-2", 26379)],
-    sentinel_master_name="mymaster",
-    sentinel_kwargs={"socket_timeout": 1.0},
-    db=1,
-)
-```
+For your own deployment, replace the local address with the addresses of your Sentinel nodes and use the group name they monitor.
+The application must be able to reach both the Sentinel nodes and the Redis address they return.
+
+### Connection options
+
+The example sets a two-second socket timeout for the Redis master and a one-second timeout for Sentinel discovery.
+Set the database (`db`) and [security options](security.md){.internal-link} for the master on the broker.
+With `rediss://` or TLS enabled through `security`, the broker still discovers the master through Sentinel.
+If the Sentinel nodes require credentials or TLS, configure those separately in `sentinel_kwargs`.
+
+When you omit `sentinel_kwargs`, redis-py copies supported `socket_*` options from the broker to its Sentinel clients.
+Passing an explicit mapping, even `{}`, replaces those inherited options.
+`socket_type` applies only to the master. Sentinel clients can inherit `socket_read_size` with redis-py 8.x.
 
 ## How Failover Works
 
-Under the hood the broker builds the client through `Sentinel(...).master_for(master_name)`, which returns a client backed by a `SentinelConnectionPool`. That pool re-discovers the current master from the sentinels on every reconnect. Because every publisher and stream consumer goes through `connection.client`, they all fail over transparently — a dropped connection during a master promotion is simply re-established against the new master.
+On reconnect, the connection pool asks Sentinel for the current master.
+Publishers and subscribers can resume on the new master without changing the configured addresses.
+An operation in progress during promotion can still fail.
+
+!!! warning "Pub/Sub during failover"
+    A subscriber can miss messages published while it reconnects.
+    [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/){.external-link target="_blank"} does not replay missed messages.
+    If consumers need to read earlier entries, consider [Redis Streams](streams/index.md){.internal-link}.
+
+`await broker.stop()` closes the connections to both the master and the Sentinel nodes.
+Starting the broker again creates a new client that discovers the current master.
 
 ## FastAPI Integration
 
-For FastAPI applications use `RedisSentinelRouter`, which builds a `RedisSentinelBroker` under the hood and otherwise behaves like `RedisRouter`:
+`RedisSentinelRouter` builds a `RedisSentinelBroker` with the same discovery settings.
 
-```python linenums="1"
-from faststream.redis.fastapi import RedisSentinelRouter
+!!! note "Deprecated import"
+    The built-in `faststream.redis.fastapi` module is deprecated.
+    See the [FastAPI integration guide](../getting-started/integrations/fastapi/index.md){.internal-link} for the standalone package.
 
-router = RedisSentinelRouter(
-    sentinels=[("sentinel-1", 26379), ("sentinel-2", 26379)],
-    sentinel_master_name="mymaster",
-)
-
-@router.subscriber("channel-name")
-async def handle(msg: str) -> None: ...
+```python linenums="1" hl_lines="5-8"
+{!> docs_src/redis/sentinel/router.py !}
 ```
 
 ## Feature Support
 
-| Feature | RedisBroker | RedisSentinelBroker |
-|---|---|---|
-| List | ✅ | ✅ |
-| Stream + XAUTOCLAIM | ✅ | ✅ |
-| Pub/Sub | ✅ | ✅ |
-| Pipeline | ✅ | ✅ |
+`RedisSentinelBroker` supports [Lists](list/index.md){.internal-link}, [Streams](streams/index.md){.internal-link}
+with [XAUTOCLAIM](streams/claiming.md){.internal-link}, [Pub/Sub](pubsub/index.md){.internal-link}
+and [pipelines](pipeline.md){.internal-link}.
+
+!!! note "redis-py 5.0.0"
+    Pub/Sub subscriptions through Sentinel fail on redis-py 5.0.0. Upgrade the driver if you use Pub/Sub.
+    The same subscription works on redis-py 5.3.1.
 
 ## Migration from RedisBroker
 
-`RedisSentinelBroker` accepts the same parameters as `RedisBroker` plus the sentinel-specific ones, so migration only requires pointing the broker at the sentinels instead of a fixed host:
-
-```python
-# Before
-from faststream.redis import RedisBroker
-broker = RedisBroker(url="redis://master-host:6379")
-
-# After
-from faststream.redis import RedisSentinelBroker
-broker = RedisSentinelBroker(
-    sentinels=[("sentinel-1", 26379), ("sentinel-2", 26379)],
-    sentinel_master_name="mymaster",
-)
-```
+1. Replace `RedisBroker` with `RedisSentinelBroker`. Keep your subscriber and publisher declarations.
+2. Supply `sentinels` and `sentinel_master_name`. Sentinel determines the master address even if the URL specifies a host and port.
+3. Remove `connection_pool_class` if you set it. The broker requires a Sentinel-managed pool and raises `SetupError` for a custom pool.
 
 ## References
 
-- [Redis Sentinel Documentation](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/){.external-link target="_blank"}
-- [High Availability with Redis Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/#high-availability){.external-link target="_blank"}
+- [Redis Sentinel documentation](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/){.external-link target="_blank"}
+- [Sentinel client specification](https://redis.io/docs/latest/develop/reference/sentinel-clients/){.external-link target="_blank"}

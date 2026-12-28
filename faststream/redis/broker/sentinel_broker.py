@@ -16,12 +16,12 @@ if TYPE_CHECKING:
 class RedisSentinelBroker(RedisBroker):
     """A Redis broker backed by Redis Sentinel (high-availability with failover).
 
-    The master address is discovered from the ``sentinels`` nodes through
-    ``Sentinel.master_for(...)``; the underlying ``SentinelConnectionPool``
-    re-discovers the current master on reconnect, so publishers and consumers
-    survive a master failover transparently. Commands, Pub/Sub, Lists and
-    Streams behave exactly like a plain ``RedisBroker`` — only the connection
-    acquisition differs.
+    Pass the Sentinel addresses in ``sentinels`` and the monitored group name
+    in ``sentinel_master_name``. The connection pool asks Sentinel for the
+    current master on reconnect. Commands in flight during failover can fail.
+
+    Use ``sentinel_kwargs`` for connections to the Sentinel nodes. The broker
+    manages its own connection pool and rejects ``connection_pool_class``.
     """
 
     _EXTRA_NON_CONNECTION_PARAMS: ClassVar[frozenset[str]] = SENTINEL_PARAMS

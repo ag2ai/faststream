@@ -228,11 +228,7 @@ module = [
     "tests.opentelemetry.basic",
     "tests.prometheus.basic",
     "tests.brokers.base.*",
-    "tests.brokers.redis.call_assertions",
-    "tests.brokers.redis.glob_pattern",
-    "tests.brokers.redis.stream_claim",
-    "tests.brokers.redis.stream_group_pel",
-    "tests.brokers.redis.testclient",
+    "tests.brokers.redis.base.*",
 ]
 disallow_untyped_decorators = false
 
@@ -302,7 +298,7 @@ timeout = 30
 # Per phase, so a `flaky` rerun gets its own timer: pytest-timeout cancels a
 # whole-item one on the first failure, and rerunfailures retries inside it.
 timeout_func_only = true
-addopts = "--strict-markers --strict-config -q -m 'not slow'"
+addopts = "--dist=loadgroup --strict-markers --strict-config -q -m 'not slow'"
 xfail_strict = true
 testpaths = ["tests"]
 markers = [

@@ -4,7 +4,7 @@ import pytest
 
 from faststream.exceptions import IncorrectState
 from faststream.redis.configs.state import RedisClusterConnectionState
-from tests.brokers.base.connection import BrokerConnectionTestcase
+from tests.brokers.redis.base.connection import RedisConnectionTestcase
 
 from .basic import RedisClusterTestcaseConfig
 
@@ -12,7 +12,7 @@ from .basic import RedisClusterTestcaseConfig
 @pytest.mark.connected()
 @pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
-class TestConnection(RedisClusterTestcaseConfig, BrokerConnectionTestcase):
+class TestConnection(RedisClusterTestcaseConfig, RedisConnectionTestcase):
     async def test_init_connect_by_raw_data(self) -> None:
         async with self.get_broker(
             url="redis://127.0.0.1:63791",

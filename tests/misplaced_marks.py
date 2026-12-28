@@ -8,6 +8,7 @@ import pytest
 # from its CI job.
 TESTS_ROOT = Path(__file__).parent
 
+REDIS_MARKS = {"cluster": "redis_cluster", "sentinel": "redis_sentinel"}
 BROKERS = ("kafka", "confluent", "rabbit", "nats", "redis", "mqtt")
 
 
@@ -55,8 +56,9 @@ def _missing_broker_mark(item: pytest.Function) -> str | None:
             continue
 
         position = directories.index(broker)
-        in_cluster = directories[position : position + 2] == ("redis", "cluster")
-        mark = "redis_cluster" if in_cluster else broker
+        mark = broker
+        if broker == "redis" and len(directories) > position + 1:
+            mark = REDIS_MARKS.get(directories[position + 1], broker)
 
         if item.get_closest_marker(mark) is None:
             return f"{_location(item)} -- under `{broker}/`, not marked `{mark}`"
@@ -77,7 +79,9 @@ def _unmarked_broker_import(item: pytest.Function) -> str | None:
         return None
 
     for broker in brokers:
-        if broker == "redis" and item.get_closest_marker("redis_cluster") is not None:
+        if broker == "redis" and any(
+            item.get_closest_marker(mark) is not None for mark in REDIS_MARKS.values()
+        ):
             continue
 
         if item.get_closest_marker(broker) is None:

@@ -1,13 +1,18 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AsyncExitStack
 from functools import partial
 from typing import TYPE_CHECKING, Any, Generic
 
 from redis.asyncio.client import Redis
 from redis.asyncio.cluster import RedisCluster
-from redis.asyncio.connection import ConnectionPool
-from redis.asyncio.sentinel import Sentinel
+from redis.asyncio.connection import ConnectionPool, SSLConnection
+from redis.asyncio.sentinel import (
+    Sentinel,
+    SentinelManagedConnection,
+    SentinelManagedSSLConnection,
+)
 from redis.cluster import (
     ClusterNode,
     RedisCluster as SyncRC,
@@ -18,6 +23,7 @@ from faststream.__about__ import __version__
 from faststream._internal.utils.functions import run_in_executor
 from faststream.exceptions import IncorrectState
 from faststream.redis._compat import REDIS_V720, REDIS_V800
+from faststream.redis.security import SSLContextConnection
 
 if TYPE_CHECKING:
     from redis.asyncio.client import PubSub
@@ -110,14 +116,14 @@ class RedisConnectionState(ConnectionState["Redis[bytes]", "PubSub"]):
 
 
 class RedisSentinelConnectionState(RedisConnectionState):
-    """Builds the client via ``Sentinel.master_for`` for HA / failover.
+    """Manage the Redis master client and the Sentinel discovery clients.
 
-    The underlying ``SentinelConnectionPool`` re-discovers the current master
-    on every reconnect, so publishers and stream consumers fail over for free
-    (both go through ``connection.client``).
+    The pool created by ``Sentinel.master_for`` discovers the current master
+    on reconnect. Each Sentinel client has a separate pool to close on shutdown.
     """
 
     __slots__ = (
+        "_exit_stack",
         "_master_name",
         "_sentinel_kwargs",
         "_sentinels",
@@ -132,6 +138,7 @@ class RedisSentinelConnectionState(RedisConnectionState):
         sentinel_kwargs: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(options)
+        self._exit_stack = AsyncExitStack()
         self._sentinels = list(sentinels)
         self._master_name = master_name
         self._sentinel_kwargs = sentinel_kwargs
@@ -144,6 +151,30 @@ class RedisSentinelConnectionState(RedisConnectionState):
         }
         connection_kwargs |= _get_driver_info()
 
+        # Both rediss:// and security= supply a TLS connection class. The
+        # connection must also discover the master before opening its socket.
+        connection_class = connection_kwargs.get("connection_class")
+        if connection_class is SSLConnection:
+            connection_kwargs["connection_class"] = SentinelManagedSSLConnection
+        elif isinstance(connection_class, type) and issubclass(
+            connection_class, SSLContextConnection
+        ):
+            connection_kwargs["connection_class"] = type(
+                "SentinelSSLContextConnection",
+                (SentinelManagedConnection, connection_class),
+                {},
+            )
+
+        # redis-py copies socket_* to discovery clients. Their Redis constructor
+        # rejects socket_type and, on older versions, socket_read_size.
+        master_only = (
+            ("socket_type",) if REDIS_V800 else ("socket_type", "socket_read_size")
+        )
+        master_options = {
+            key: connection_kwargs.pop(key)
+            for key in master_only
+            if key in connection_kwargs
+        }
         manager = Sentinel(
             self._sentinels,
             sentinel_kwargs=dict(self._sentinel_kwargs)
@@ -151,12 +182,26 @@ class RedisSentinelConnectionState(RedisConnectionState):
             else None,
             **connection_kwargs,
         )
-        client: Redis[bytes] = manager.master_for(self._master_name)
+        client: Redis[bytes] = manager.master_for(self._master_name, **master_options)
+
+        # master_for owns only the data pool. Discovery uses separate clients.
+        for node in (*manager.sentinels, client):
+            if hasattr(node, "aclose"):
+                self._exit_stack.push_async_callback(node.aclose)
+            else:  # redis-py 5.0.0
+                self._exit_stack.push_async_callback(
+                    node.close, close_connection_pool=True
+                )
 
         self._client = client
         self._connected = True
 
         return client
+
+    async def disconnect(self) -> None:
+        self._client = None
+        self._connected = False
+        await self._exit_stack.aclose()
 
 
 class RedisClusterConnectionState(
