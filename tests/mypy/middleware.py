@@ -5,6 +5,8 @@ from typing_extensions import assert_type
 
 from faststream import BaseMiddleware, ContextRepo
 from faststream.kafka import KafkaPublishCommand
+from faststream.message import StreamMessage
+from faststream.opentelemetry import TelemetrySettingsProvider
 
 
 class RawMessage:
@@ -44,3 +46,16 @@ def check_plain_init(msg: RawMessage, context: ContextRepo) -> None:
 
 def check_typed_init(msg: RawMessage, context: ContextRepo) -> None:
     assert_type(Typed(msg, context=context).msg, RawMessage)
+
+
+def check_telemetry_attributes(
+    provider: TelemetrySettingsProvider[RawMessage, KafkaPublishCommand],
+    msg: StreamMessage[RawMessage],
+    cmd: KafkaPublishCommand,
+) -> None:
+    assert_type(
+        provider.get_consume_attrs_from_message(msg), dict[str, int | str | bytes | None]
+    )
+    assert_type(
+        provider.get_publish_attrs_from_cmd(cmd), dict[str, int | str | bytes | None]
+    )

@@ -1,12 +1,12 @@
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import zmqtt
 from opentelemetry.semconv.trace import SpanAttributes
 from typing_extensions import override
 
 from faststream.mqtt.response import MQTTPublishCommand
-from faststream.opentelemetry import TelemetrySettingsProvider
 from faststream.opentelemetry.consts import MESSAGING_DESTINATION_PUBLISH_NAME
+from faststream.opentelemetry.provider import TelemetrySettingsProvider, TraceAttributes
 
 if TYPE_CHECKING:
     from faststream.message import StreamMessage
@@ -23,7 +23,7 @@ class MQTTTelemetrySettingsProvider(
     def get_consume_attrs_from_message(
         self,
         msg: "StreamMessage[zmqtt.Message]",
-    ) -> dict[str, Any]:
+    ) -> TraceAttributes:
         return {
             SpanAttributes.MESSAGING_SYSTEM: self.messaging_system,
             SpanAttributes.MESSAGING_MESSAGE_ID: msg.message_id,
@@ -42,7 +42,7 @@ class MQTTTelemetrySettingsProvider(
     def get_publish_attrs_from_cmd(
         self,
         cmd: MQTTPublishCommand,
-    ) -> dict[str, Any]:
+    ) -> TraceAttributes:
         return {
             SpanAttributes.MESSAGING_SYSTEM: self.messaging_system,
             SpanAttributes.MESSAGING_DESTINATION_NAME: cmd.destination,

@@ -30,7 +30,6 @@ if TYPE_CHECKING:
 
     from opentelemetry.metrics import Meter, MeterProvider
     from opentelemetry.trace import Tracer, TracerProvider
-    from opentelemetry.util.types import Attributes
 
     from faststream._internal.basic_types import AsyncFunc, AsyncFuncAny
     from faststream._internal.context.repository import ContextRepo
@@ -120,7 +119,7 @@ class _MetricsContainer:
 
     def observe_publish(
         self,
-        attrs: dict[str, Any],
+        attrs: dict[str, str],
         duration: float,
         msg_count: int,
     ) -> None:
@@ -138,7 +137,7 @@ class _MetricsContainer:
 
     def observe_consume(
         self,
-        attrs: dict[str, Any],
+        attrs: dict[str, str],
         duration: float,
         msg_count: int,
     ) -> None:
@@ -329,9 +328,9 @@ class BaseTelemetryMiddleware(BaseMiddleware[PublishCommandType]):
 
         finally:
             duration = time.perf_counter() - start_time
-            msg_count = trace_attributes.get(
-                SpanAttributes.MESSAGING_BATCH_MESSAGE_COUNT,
-                1,
+            msg_count = cast(
+                "int",
+                trace_attributes.get(SpanAttributes.MESSAGING_BATCH_MESSAGE_COUNT, 1),
             )
             self._metrics.observe_consume(metrics_attributes, duration, msg_count)
 
@@ -421,7 +420,7 @@ def _get_span_from_headers(headers: dict[str, Any]) -> Span | None:
     )
 
 
-def _get_link_attributes(message_count: int) -> "Attributes":
+def _get_link_attributes(message_count: int) -> dict[str, int]:
     if message_count <= 1:
         return {}
     return {
