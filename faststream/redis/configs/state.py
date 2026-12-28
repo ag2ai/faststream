@@ -213,7 +213,7 @@ class RedisClusterConnectionState(
         assert self._thread_pool is not None
         return ClusterPubSubProxy(sync, self._thread_pool)
 
-    def _get_sync_cluster(self) -> SyncRC[bytes]:
+    def _get_sync_cluster(self) -> "SyncRC[bytes]":
         if self._sync_cluster is not None:
             return self._sync_cluster
 
@@ -224,7 +224,7 @@ class RedisClusterConnectionState(
             port = int(raw.get("port", 6379))
             nodes.append(ClusterNode(host, port))
 
-        sync_cluster = SyncRC[bytes](
+        sync_cluster: SyncRC[bytes] = SyncRC(
             startup_nodes=nodes,
             password=raw.get("password"),
             username=raw.get("username"),

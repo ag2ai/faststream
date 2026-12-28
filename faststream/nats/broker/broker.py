@@ -848,12 +848,14 @@ class NatsBroker(
         )
 
         if stream:
-            js_result: PubAck | None = await super()._basic_publish(cmd, producer=self.config.broker_config.js_producer)
+            js_result: PubAck | None = await super()._basic_publish(
+                cmd, producer=self.config.broker_config.js_producer
+            )
             return js_result
-        else:
-            result: None = await super()._basic_publish(cmd, producer=self.config.broker_config.producer)
-            return result
-
+        result: None = await super()._basic_publish(
+            cmd, producer=self.config.broker_config.producer
+        )
+        return result
 
     async def publish_batch(  # type: ignore[override]
         self,
