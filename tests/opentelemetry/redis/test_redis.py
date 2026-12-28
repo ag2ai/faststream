@@ -12,13 +12,13 @@ from opentelemetry.semconv.trace import SpanAttributes as SpanAttr
 from faststream.opentelemetry import Baggage, CurrentBaggage
 from faststream.redis import ListSub, RedisBroker
 from faststream.redis.opentelemetry import RedisTelemetryMiddleware
-from tests.brokers.redis.basic import RedisTestcaseConfig
-from tests.brokers.redis.test_consume import (
+from tests.brokers.redis.standalone.basic import RedisTestcaseConfig
+from tests.brokers.redis.standalone.test_consume import (
     TestConsume as ConsumeCase,
     TestConsumeList as ConsumeListCase,
     TestConsumeStream as ConsumeStreamCase,
 )
-from tests.brokers.redis.test_publish import TestPublish as PublishCase
+from tests.brokers.redis.standalone.test_publish import TestPublish as PublishCase
 from tests.opentelemetry.basic import (
     LocalTelemetryTestcase,
     counter_point,

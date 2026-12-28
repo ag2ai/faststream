@@ -19,23 +19,23 @@ def parse_security(security: BaseSecurity | None) -> dict[str, Any]:
     raise NotImplementedError(msg)
 
 
+class SSLContextConnection(Connection):
+    __slots__ = ()
+
+    _security: BaseSecurity
+
+    def _connection_arguments(self) -> Any:
+        return {
+            **super()._connection_arguments(),  # type: ignore[misc]
+            "ssl": self._security.ssl_context or True,
+        }
+
+
 def _parse_base_security(security: BaseSecurity) -> dict[str, Any]:
     if security.use_ssl:
 
-        class SSLConnection(Connection):
-            def __init__(
-                self,
-                _security: BaseSecurity = security,
-                **kwargs: Any,
-            ) -> None:
-                self._security = _security
-                super().__init__(**kwargs)
-
-            def _connection_arguments(self) -> Any:
-                return {
-                    **super()._connection_arguments(),  # type: ignore[misc]
-                    "ssl": self._security.ssl_context or True,
-                }
+        class SSLConnection(SSLContextConnection):
+            _security = security
 
         return {"connection_class": SSLConnection}
     return {}

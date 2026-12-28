@@ -439,6 +439,48 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
 
+  test-redis-sentinel-smoke:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install dependencies
+        run: just ci-install
+      - name: Test
+        run: just ci-test-redis-sentinel
+
+  test-redis-sentinel-real:
+    if: github.event.pull_request.draft == false
+    needs:
+      - test-basic
+      - test-redis-sentinel-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Start Redis Sentinel
+        run: just redis-sentinel-up
+      - name: Install dependencies
+        run: just ci-install
+      - name: Test
+        run: just ci-test-redis-sentinel-all
+      - name: Rename coverage file
+        run: mkdir coverage && mv .coverage coverage/.coverage.redis-sentinel-py
+      - name: Store coverage files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: .coverage.redis-sentinel-py
+          path: coverage
+          if-no-files-found: error
+          include-hidden-files: true
+
   coverage-combine:
     if: github.event.pull_request.draft == false
     needs:
@@ -451,6 +493,7 @@ jobs:
       - test-nats-real
       - test-redis-real
       - test-redis-cluster-real
+      - test-redis-sentinel-real
       - test-mqtt-real
     runs-on: ubuntu-latest
     timeout-minutes: 10

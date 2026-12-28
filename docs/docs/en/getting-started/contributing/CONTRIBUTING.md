@@ -108,6 +108,31 @@ just test tests/brokers/kafka -vv
 just test -vv -s
 ```
 
+### Redis Sentinel tests
+
+Run the fast Sentinel tests in the `faststream` development container.
+If you already ran `just up`, you can skip the first command.
+
+```bash
+docker compose up -d faststream
+just test-redis-sentinel
+```
+
+For the full suite, including slow and connected tests, start the Sentinel service
+and wait for its health check.
+
+```bash
+just redis-sentinel-up
+just test-redis-sentinel-all
+```
+
+The service uses host networking and needs ports `26379` (Sentinel) and `6380`–`6382`
+(Redis) free on the host. The `faststream` group has a fixed master on port `6380`.
+The failover tests switch the master of a separate group, `faststream-failover`,
+between ports `6381` and `6382`. Run only one failover suite per service at a time.
+
+Use `just redis-sentinel-logs` to inspect the service and `just redis-sentinel-stop` to stop it.
+
 ### Running the CI tests locally
 
 The `ci-test` recipes run pytest in the current Python environment. After `just init`,
@@ -122,7 +147,9 @@ dependencies into the runner's system Python.
 
 These commands include slow tests. Start Kafka with `just kafka-up` before running
 `just ci-test-kafka-all`. For other brokers, replace `kafka` in the test command with
-`confluent`, `rabbit`, `nats`, `mqtt`, `redis` or `redis-cluster`.
+`confluent`, `rabbit`, `nats`, `mqtt`, `redis`, `redis-cluster` or `redis-sentinel`.
+For example, `just ci-test-redis-sentinel` runs without a broker. For
+`just ci-test-redis-sentinel-all`, start the service with `just redis-sentinel-up`.
 
 ## Pytest Marks Usage Rules
 
@@ -139,6 +166,11 @@ Use the mark that matches the broker or client under test.
 | MQTT | `mqtt` |
 | Standalone Redis | `redis` |
 | Redis Cluster | `redis_cluster` |
+| Redis Sentinel | `redis_sentinel` |
+
+Under `tests/brokers/redis/`, put shared test cases in `base/`. Inherit them in
+`standalone/`, `cluster/` and `sentinel/` with the corresponding broker configuration
+and mark. Keep tests specific to one connection mode in its own directory.
 
 Add `connected` when a test requires a real broker connection.
 For example, this test requires RabbitMQ.

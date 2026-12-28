@@ -7,8 +7,8 @@ from prometheus_client import CollectorRegistry
 from faststream import Context
 from faststream.redis import ListSub, RedisBroker
 from faststream.redis.prometheus.middleware import RedisPrometheusMiddleware
-from tests.brokers.redis.test_consume import TestConsume as ConsumeCase
-from tests.brokers.redis.test_publish import TestPublish as PublishCase
+from tests.brokers.redis.standalone.test_consume import TestConsume as ConsumeCase
+from tests.brokers.redis.standalone.test_publish import TestPublish as PublishCase
 from tests.prometheus.basic import LocalPrometheusTestcase, LocalRPCPrometheusTestcase
 
 from .basic import BatchRedisPrometheusSettings, RedisPrometheusSettings

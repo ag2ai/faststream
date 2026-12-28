@@ -1,60 +1,22 @@
-from contextlib import AbstractAsyncContextManager
-from typing import Any, overload
+from typing import Any
 
-from typing_extensions import override
-
-from faststream.redis import (
-    RedisClusterBroker,
-    RedisRouter,
-    TestRedisBroker,
+from faststream.redis import RedisClusterBroker
+from tests.brokers.redis.base.basic import (
+    BaseRedisMemoryTestcaseConfig,
+    BaseRedisTestcaseConfig,
 )
-from tests.brokers.base.basic import BaseTestcaseConfig
 
 
-class RedisClusterTestcaseConfig(BaseTestcaseConfig[RedisClusterBroker]):
-    """Test config for ``RedisClusterBroker``.
-
-    Connects to a real Redis Cluster.
-    A single startup node is enough — the cluster auto-discovers the rest.
-    """
-
-    supports_cancel_ack_skip: bool = False
-
+class RedisClusterTestcaseConfig(BaseRedisTestcaseConfig[RedisClusterBroker]):
     def get_broker(
         self,
         apply_types: bool = False,
         url: str = "redis://127.0.0.1:7001",
         **kwargs: Any,
     ) -> RedisClusterBroker:
-        return RedisClusterBroker(
-            url=url,
-            apply_types=apply_types,
-            **kwargs,
-        )
-
-    def get_router(self, **kwargs: Any) -> RedisRouter:
-        return RedisRouter(**kwargs)
+        return RedisClusterBroker(url=url, apply_types=apply_types, **kwargs)
 
 
-class RedisClusterMemoryTestcaseConfig(RedisClusterTestcaseConfig):
-    @overload
-    def patch_broker(
-        self,
-        brokers: RedisClusterBroker,
-        **kwargs: Any,
-    ) -> AbstractAsyncContextManager[RedisClusterBroker]: ...
-
-    @overload
-    def patch_broker(
-        self,
-        *brokers: RedisClusterBroker,
-        **kwargs: Any,
-    ) -> AbstractAsyncContextManager[tuple[RedisClusterBroker, ...]]: ...
-
-    @override
-    def patch_broker(
-        self,
-        *brokers: RedisClusterBroker,
-        **kwargs: Any,
-    ) -> Any:
-        return TestRedisBroker(*brokers, **kwargs)
+class RedisClusterMemoryTestcaseConfig(
+    RedisClusterTestcaseConfig, BaseRedisMemoryTestcaseConfig[RedisClusterBroker]
+): ...

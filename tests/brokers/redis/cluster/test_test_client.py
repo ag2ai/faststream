@@ -1,6 +1,6 @@
 import pytest
 
-from tests.brokers.redis.testclient import RedisTestclientTestcase
+from tests.brokers.redis.base.testclient import RedisTestclientTestcase
 
 from .basic import RedisClusterMemoryTestcaseConfig
 

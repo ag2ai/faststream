@@ -1,6 +1,6 @@
 import pytest
 
-from tests.brokers.redis.stream_group_pel import RedisStreamGroupPELTestcase
+from tests.brokers.redis.base.stream_group_pel import RedisStreamGroupPELTestcase
 
 from .basic import RedisClusterMemoryTestcaseConfig
 

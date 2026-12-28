@@ -143,6 +143,14 @@ ci-test-redis-cluster: (_ci-smoke "redis_cluster")
 [group("ci")]
 ci-test-redis-cluster-all: (_ci-coverage "redis_cluster")
 
+[doc("Run Redis Sentinel tests without a broker")]
+[group("ci")]
+ci-test-redis-sentinel: (_ci-smoke "redis_sentinel")
+
+[doc("Run all Redis Sentinel tests with coverage")]
+[group("ci")]
+ci-test-redis-sentinel-all: (_ci-coverage "redis_sentinel")
+
 
 # Docs
 _docs *params:
@@ -410,6 +418,34 @@ test-redis-cluster +param="tests/":
 [group("tests")]
 test-redis-cluster-all +param="tests/":
   docker compose exec faststream uv run pytest {{param}} -m "redis_cluster or (redis_cluster and slow)" -n auto
+
+# Redis Sentinel
+[doc("Run redis-sentinel container")]
+[group("redis-sentinel")]
+redis-sentinel-up:
+  docker compose up -d --wait --wait-timeout 30 redis-sentinel
+
+[doc("Stop redis-sentinel container")]
+[group("redis-sentinel")]
+redis-sentinel-stop:
+  docker compose stop redis-sentinel
+
+[doc("Show redis-sentinel logs")]
+[group("redis-sentinel")]
+redis-sentinel-logs:
+  docker compose logs -f redis-sentinel
+
+[doc("Run redis-sentinel fast tests")]
+[group("redis-sentinel")]
+[group("tests")]
+test-redis-sentinel +param="tests/":
+  docker compose exec faststream uv run pytest {{param}} -m "redis_sentinel and not connected and not slow" -n auto
+
+[doc("Run redis-sentinel all tests")]
+[group("redis-sentinel")]
+[group("tests")]
+test-redis-sentinel-all +param="tests/":
+  docker compose exec faststream uv run pytest {{param}} -m "redis_sentinel" -n auto
 
 
 # Nats

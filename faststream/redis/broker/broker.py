@@ -188,8 +188,12 @@ class RedisBroker(
         exc_tb: Optional["TracebackType"] = None,
     ) -> None:
         await super().stop(exc_type, exc_val, exc_tb)
-        await self.config.disconnect()
-        self._connection = None
+        try:
+            await self.config.disconnect()
+        finally:
+            # Sentinel releases its client even if closing a pool fails.
+            if not self.config.broker_config.connection:
+                self._connection = None
 
     async def start(self) -> None:
         _ = await self.connect()
