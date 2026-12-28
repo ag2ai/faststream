@@ -15,10 +15,11 @@ from .glob_pattern import RedisGlobPatternTestcase
 
 
 class RedisTestclientTestcase(
-    RedisCallAssertionsTestcase, RedisGlobPatternTestcase, BrokerTestclientTestcase
+    RedisCallAssertionsTestcase,
+    RedisGlobPatternTestcase,
+    BrokerTestclientTestcase[FakeProducer],
 ):
-    def get_fake_producer_class(self) -> type:
-        return FakeProducer
+    fake_producer_class = FakeProducer
 
     @pytest.mark.connected()
     async def test_with_real_testclient(

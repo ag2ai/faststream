@@ -28,10 +28,11 @@ _frozen_time = dt.datetime(2026, 2, 10, 12, 0, 0, tzinfo=dt.timezone.utc)
 @pytest.mark.rabbit()
 @pytest.mark.asyncio()
 class TestTestclient(
-    PublishWithExchangeCase, RabbitMemoryTestcaseConfig, BrokerTestclientTestcase
+    PublishWithExchangeCase,
+    RabbitMemoryTestcaseConfig,
+    BrokerTestclientTestcase[FakeProducer],
 ):
-    def get_fake_producer_class(self) -> type:
-        return FakeProducer
+    fake_producer_class = FakeProducer
 
     @pytest.mark.connected()
     async def test_with_real_testclient(self, queue: str, event: asyncio.Event) -> None:

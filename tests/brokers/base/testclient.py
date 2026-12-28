@@ -1,8 +1,7 @@
 import asyncio
 import gc
 import json
-from abc import abstractmethod
-from typing import Any
+from typing import Any, Generic, TypeVar
 from unittest.mock import Mock
 from weakref import ref
 
@@ -12,6 +11,7 @@ from dirty_equals import IsPartialDict
 from pydantic import BaseModel
 
 from faststream import Depends
+from faststream._internal.producer import ProducerProto
 from faststream.exceptions import SetupError
 from tests.tools import spy_decorator
 
@@ -24,10 +24,15 @@ class BodyModel(BaseModel):
     age: int
 
 
-class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
-    @abstractmethod
-    def get_fake_producer_class(self) -> type:
-        raise NotImplementedError
+_FakeProducerClassT = TypeVar("_FakeProducerClassT", bound=ProducerProto[Any])
+
+
+class BrokerTestclientTestcase(
+    BrokerPublishTestcase,
+    BrokerConsumeTestcase,
+    Generic[_FakeProducerClassT],
+):
+    fake_producer_class: type[_FakeProducerClassT]
 
     @pytest.mark.asyncio()
     async def test_subscriber_has_no_reference_cycles(self, queue: str) -> None:
@@ -261,7 +266,7 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
                 assert isinstance(br.start, Mock)
                 assert isinstance(br._connect, Mock)
                 assert isinstance(br.stop, Mock)
-                assert isinstance(br.config.producer, self.get_fake_producer_class())
+                assert isinstance(br.config.producer, self.fake_producer_class)
 
             assert not isinstance(br.start, Mock)
             assert not isinstance(br._connect, Mock)

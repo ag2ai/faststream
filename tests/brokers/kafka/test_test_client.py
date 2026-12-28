@@ -19,9 +19,8 @@ from .basic import KafkaMemoryTestcaseConfig
 
 @pytest.mark.kafka()
 @pytest.mark.asyncio()
-class TestTestclient(KafkaMemoryTestcaseConfig, BrokerTestclientTestcase):
-    def get_fake_producer_class(self) -> type:
-        return FakeProducer
+class TestTestclient(KafkaMemoryTestcaseConfig, BrokerTestclientTestcase[FakeProducer]):
+    fake_producer_class = FakeProducer
 
     async def test_publish_none_tombstone(
         self,
