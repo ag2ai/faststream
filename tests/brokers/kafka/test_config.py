@@ -1,9 +1,11 @@
-from typing import Any
+from unittest.mock import patch
 
 import pytest
+from aiokafka import AIOKafkaConsumer
 
 from faststream import AckPolicy
-from faststream.kafka import KafkaBroker, KafkaRouter
+from faststream.kafka import KafkaBroker, KafkaRouter, _compat
+from faststream.kafka._compat import AIOKAFKA_V013
 from faststream.kafka.subscriber.config import KafkaSubscriberConfig
 
 
@@ -96,16 +98,22 @@ def test_sub_overrides_broker_and_router() -> None:
         pytest.param(True, None, id="aiokafka>=0.13"),
     ),
 )
-def test_protocol_version_reaches_aiokafka_before_013(
+@pytest.mark.asyncio()
+async def test_protocol_version_reaches_aiokafka_before_013(
     monkeypatch: pytest.MonkeyPatch,
     aiokafka_v013: bool,
     api_version: str | None,
 ) -> None:
     """Fixes https://github.com/ag2ai/faststream/issues/3202."""
-    monkeypatch.setattr("faststream.kafka.broker.broker.AIOKAFKA_V013", aiokafka_v013)
-
+    driver = AIOKafkaConsumer if aiokafka_v013 == AIOKAFKA_V013 else None
+    monkeypatch.setattr(_compat, "AIOKAFKA_V013", aiokafka_v013)
     broker = KafkaBroker(protocol_version="2.0")
 
-    # the builder is a `functools.partial`, typed as a plain callable
-    builder: Any = broker.config.broker_config.builder
-    assert builder.keywords.get("api_version") == api_version
+    with patch("aiokafka.AIOKafkaConsumer", wraps=driver) as consumer_mock:
+        broker.config.broker_config.consumer_builder()
+
+    kwargs = consumer_mock.call_args.kwargs
+    if api_version is None:
+        assert "api_version" not in kwargs
+    else:
+        assert kwargs["api_version"] == api_version
