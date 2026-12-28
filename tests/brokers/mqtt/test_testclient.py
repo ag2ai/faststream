@@ -18,9 +18,8 @@ _SKIP_V311 = "not supported in MQTT 3.1.1"
 
 @pytest.mark.mqtt()
 @pytest.mark.asyncio()
-class TestTestclient(MQTTMemoryTestcaseConfig, BrokerTestclientTestcase):
-    def get_fake_producer_class(self) -> type:
-        return FakeProducer
+class TestTestclient(MQTTMemoryTestcaseConfig, BrokerTestclientTestcase[FakeProducer]):
+    fake_producer_class = FakeProducer
 
     async def test_consume_with_filter(
         self, queue: str, mock: MagicMock, event: asyncio.Event, event2: asyncio.Event
@@ -146,10 +145,6 @@ class TestTestclient(MQTTMemoryTestcaseConfig, BrokerTestclientTestcase):
 
             with pytest.raises(SetupError, match="`qos` is a MQTT field"):
                 await handle.assert_called_once_with("hello", qos=QoS.AT_MOST_ONCE)
-
-    @pytest.mark.connected()
-    async def test_broker_gets_patched_attrs_within_cm(self) -> None:
-        await super().test_broker_gets_patched_attrs_within_cm(FakeProducer)
 
     @pytest.mark.connected()
     async def test_broker_with_real_doesnt_get_patched(self) -> None:

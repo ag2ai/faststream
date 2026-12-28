@@ -22,7 +22,9 @@ from .basic import NatsMemoryTestcaseConfig
 
 @pytest.mark.nats()
 @pytest.mark.asyncio()
-class TestTestclient(NatsMemoryTestcaseConfig, BrokerTestclientTestcase):
+class TestTestclient(NatsMemoryTestcaseConfig, BrokerTestclientTestcase[FakeProducer]):
+    fake_producer_class = FakeProducer
+
     async def test_assert_called_once_with_path(self, queue: str) -> None:
         broker = self.get_broker()
 
@@ -434,10 +436,6 @@ class TestTestclient(NatsMemoryTestcaseConfig, BrokerTestclientTestcase):
 
             with pytest.raises(SetupError, match="`subject` is a NATS field"):
                 await handle.assert_called_once_with("hello", subject=queue)
-
-    @pytest.mark.connected()
-    async def test_broker_gets_patched_attrs_within_cm(self) -> None:
-        await super().test_broker_gets_patched_attrs_within_cm(FakeProducer)
 
     @pytest.mark.connected()
     async def test_broker_with_real_doesnt_get_patched(self) -> None:

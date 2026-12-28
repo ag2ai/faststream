@@ -6,7 +6,7 @@ from tests.brokers.base.publish_command import BatchPublishCommandTestcase
 
 
 @pytest.mark.kafka()
-class TestPublishCommand(BatchPublishCommandTestcase):
+class TestPublishCommand(BatchPublishCommandTestcase[KafkaPublishCommand]):
     publish_command_cls = KafkaPublishCommand
 
     @pytest.mark.parametrize("body", (None, "duplicate"))

@@ -15,8 +15,12 @@ from .glob_pattern import RedisGlobPatternTestcase
 
 
 class RedisTestclientTestcase(
-    RedisCallAssertionsTestcase, RedisGlobPatternTestcase, BrokerTestclientTestcase
+    RedisCallAssertionsTestcase,
+    RedisGlobPatternTestcase,
+    BrokerTestclientTestcase[FakeProducer],
 ):
+    fake_producer_class = FakeProducer
+
     @pytest.mark.connected()
     async def test_with_real_testclient(
         self, queue: str, event: asyncio.Event, mock: MagicMock
@@ -346,10 +350,6 @@ class RedisTestclientTestcase(
         async with self.patch_broker(broker) as br:
             with pytest.raises(ValueError):  # ruff: ignore[pytest-raises-too-broad]
                 await br.publish("hello")
-
-    @pytest.mark.connected()
-    async def test_broker_gets_patched_attrs_within_cm(self) -> None:
-        await super().test_broker_gets_patched_attrs_within_cm(FakeProducer)
 
     @pytest.mark.connected()
     async def test_broker_with_real_doesnt_get_patched(self) -> None:

@@ -19,7 +19,9 @@ from .basic import KafkaMemoryTestcaseConfig
 
 @pytest.mark.kafka()
 @pytest.mark.asyncio()
-class TestTestclient(KafkaMemoryTestcaseConfig, BrokerTestclientTestcase):
+class TestTestclient(KafkaMemoryTestcaseConfig, BrokerTestclientTestcase[FakeProducer]):
+    fake_producer_class = FakeProducer
+
     async def test_publish_none_tombstone(
         self,
         queue: str,
@@ -442,10 +444,6 @@ class TestTestclient(KafkaMemoryTestcaseConfig, BrokerTestclientTestcase):
 
             # we can't guarantee the order of calls
             assert {subscriber1.mock.call_count, subscriber2.mock.call_count} == {1, 0}
-
-    @pytest.mark.connected()
-    async def test_broker_gets_patched_attrs_within_cm(self) -> None:
-        await super().test_broker_gets_patched_attrs_within_cm(FakeProducer)
 
     @pytest.mark.connected()
     async def test_broker_with_real_doesnt_get_patched(self) -> None:
