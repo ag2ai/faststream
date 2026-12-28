@@ -174,7 +174,7 @@ class RedisClusterConnectionState(
 
     def __init__(self, options: dict[str, Any] | None = None) -> None:
         super().__init__(options)
-        self._sync_cluster: Any = None
+        self._sync_cluster: SyncRC[bytes] | None = None
         self._thread_pool: ThreadPoolExecutor | None = None
 
     async def connect(self) -> "RedisCluster[bytes]":
@@ -213,7 +213,7 @@ class RedisClusterConnectionState(
         assert self._thread_pool is not None
         return ClusterPubSubProxy(sync, self._thread_pool)
 
-    def _get_sync_cluster(self) -> Any:
+    def _get_sync_cluster(self) -> SyncRC[bytes]:
         if self._sync_cluster is not None:
             return self._sync_cluster
 
@@ -224,7 +224,7 @@ class RedisClusterConnectionState(
             port = int(raw.get("port", 6379))
             nodes.append(ClusterNode(host, port))
 
-        self._sync_cluster = SyncRC(
+        sync_cluster = SyncRC[bytes](
             startup_nodes=nodes,
             password=raw.get("password"),
             username=raw.get("username"),
@@ -232,8 +232,9 @@ class RedisClusterConnectionState(
             socket_connect_timeout=raw.get("socket_connect_timeout"),
             **{k: v for k, v in raw.items() if k == "ssl" or k.startswith("ssl_")},
         )
+        self._sync_cluster = sync_cluster
         self._thread_pool = ThreadPoolExecutor(max_workers=4)
-        return self._sync_cluster
+        return sync_cluster
 
 
 class ClusterPubSubProxy:
