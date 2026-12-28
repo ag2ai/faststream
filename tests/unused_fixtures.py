@@ -33,7 +33,8 @@ def _never_requested(session: pytest.Session) -> list[str]:
 
     return sorted(
         f"{fixturedef.argname} @ {_location(fixturedef.func)}"
-        for fixturedefs in session._fixturemanager._arg2fixturedefs.values()
+        for node_fixturedefs in session._fixturemanager._arg2node2fixturedefs.values()
+        for fixturedefs in node_fixturedefs.values()
         for fixturedef in fixturedefs
         if fixturedef not in used
         and TESTS_ROOT in Path(inspect.getfile(fixturedef.func)).parents
