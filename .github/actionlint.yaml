@@ -1,3 +1,9 @@
 self-hosted-runner:
   labels:
     - codspeed-macro
+
+paths:
+  .github/workflows/*.yaml:
+    ignore:
+      # Remove once actionlint supports $/ references (https://github.com/rhysd/actionlint/issues/711).
+      - '^specifying action "\$/\.github/actions/setup" in invalid format because ref is missing\.'
