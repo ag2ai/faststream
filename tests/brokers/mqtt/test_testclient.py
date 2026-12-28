@@ -18,9 +18,8 @@ _SKIP_V311 = "not supported in MQTT 3.1.1"
 
 @pytest.mark.mqtt()
 @pytest.mark.asyncio()
-class TestTestclient(MQTTMemoryTestcaseConfig, BrokerTestclientTestcase):
-    def get_fake_producer_class(self) -> type:
-        return FakeProducer
+class TestTestclient(MQTTMemoryTestcaseConfig, BrokerTestclientTestcase[FakeProducer]):
+    fake_producer_class = FakeProducer
 
     async def test_consume_with_filter(
         self, queue: str, mock: MagicMock, event: asyncio.Event, event2: asyncio.Event

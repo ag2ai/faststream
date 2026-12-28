@@ -18,9 +18,10 @@ from .basic import ConfluentMemoryTestcaseConfig
 
 @pytest.mark.confluent()
 @pytest.mark.asyncio()
-class TestTestclient(ConfluentMemoryTestcaseConfig, BrokerTestclientTestcase):
-    def get_fake_producer_class(self) -> type:
-        return FakeProducer
+class TestTestclient(
+    ConfluentMemoryTestcaseConfig, BrokerTestclientTestcase[FakeProducer]
+):
+    fake_producer_class = FakeProducer
 
     async def test_publish_none_tombstone(
         self,

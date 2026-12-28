@@ -22,9 +22,8 @@ from .basic import NatsMemoryTestcaseConfig
 
 @pytest.mark.nats()
 @pytest.mark.asyncio()
-class TestTestclient(NatsMemoryTestcaseConfig, BrokerTestclientTestcase):
-    def get_fake_producer_class(self) -> type:
-        return FakeProducer
+class TestTestclient(NatsMemoryTestcaseConfig, BrokerTestclientTestcase[FakeProducer]):
+    fake_producer_class = FakeProducer
 
     async def test_assert_called_once_with_path(self, queue: str) -> None:
         broker = self.get_broker()
