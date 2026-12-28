@@ -4,7 +4,7 @@ import pytest
 from dirty_equals import IsUUID
 
 from faststream.kafka import ConsumerRecord
-from faststream.kafka.message import KafkaMessage
+from faststream.kafka.message import KafkaAckableMessage, KafkaMessage
 from faststream.kafka.parser import AioKafkaBatchParser, AioKafkaParser
 from tests.brokers.base.parser import CustomParserTestcase
 
@@ -36,7 +36,7 @@ def make_message(
     value: bytes | None = b'{"value": 1}',
     serialized_value_size: int | None = None,
 ) -> ConsumerRecord[None, bytes | None]:
-    return ConsumerRecord(
+    return ConsumerRecord[None, bytes | None](
         topic="test-topic",
         partition=0,
         offset=0,
@@ -81,7 +81,19 @@ class TestParseTombstones:
         message = await parser.parse_message(record)
 
         assert isinstance(message, KafkaMessage)
+        assert message.raw_message is record
         assert (message.body, message.tombstone) == (decoded_value or b"", tombstone)
+
+    async def test_ackable_batch_preserves_records_and_tombstones(self) -> None:
+        parser = AioKafkaBatchParser(msg_class=KafkaAckableMessage, regex=None)
+        records = (make_message([], value=None), make_message([], value=b""))
+
+        message = await parser.parse_batch(records)
+
+        assert isinstance(message, KafkaAckableMessage)
+        assert message.raw_message is records
+        assert message.batch_tombstones == (True, False)
+        assert message.committed is None
 
     async def test_empty_json_payload_is_not_decoded_as_a_tombstone(self) -> None:
         parser = AioKafkaParser(msg_class=KafkaMessage, regex=None)
