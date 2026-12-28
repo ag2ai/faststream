@@ -123,6 +123,7 @@ MQTTRouter(routers=[MQTTRouter()])
 MQTTRouter().include_router(MQTTRouter())
 MQTTRouter().include_routers(MQTTRouter())
 
+assert_type(FastAPIRouter().broker, MQTTBroker)
 FastAPIRouter(
     receive_maximum=10,
     maximum_packet_size=4096,

@@ -28,17 +28,13 @@ from fastapi.utils import generate_unique_id
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute, _DefaultLifespan  # ruff: ignore[import-private-name]
-from typing_extensions import override
+from typing_extensions import TypeVar, override
 
 from faststream._internal.application import StartAbleApplication
 from faststream._internal.broker import BrokerRouter
 from faststream._internal.context import ContextRepo
 from faststream._internal.di.config import FastDependsConfig
-from faststream._internal.types import (
-    MsgType,
-    P_HandlerParams,
-    T_HandlerReturn,
-)
+from faststream._internal.types import MsgType
 from faststream._internal.utils.functions import to_async
 from faststream.asgi.factories.asyncapi.try_it_out import TryItOutProcessor
 from faststream.middlewares import BaseMiddleware
@@ -59,8 +55,8 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, AppType, Lifespan
 
     from faststream._internal.broker import BrokerUsecase
-    from faststream._internal.endpoint.call_wrapper import HandlerCallWrapper
     from faststream._internal.endpoint.publisher import PublisherUsecase
+    from faststream._internal.endpoint.subscriber import SubscriberUsecase
     from faststream._internal.proto import NameRequired
     from faststream._internal.types import BrokerMiddleware
     from faststream.message import StreamMessage
@@ -88,11 +84,13 @@ class _BackgroundMiddleware(BaseMiddleware):
         return await super().after_processed(exc_type, exc_val, exc_tb)
 
 
-class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
+BrokerT = TypeVar("BrokerT", bound="BrokerUsecase[Any, Any, Any]")
+
+
+class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType, BrokerT]):
     """A class to route streams."""
 
-    broker_class: type["BrokerUsecase[MsgType, Any, Any]"]
-    broker: "BrokerUsecase[MsgType, Any, Any]"
+    broker_class: type[BrokerT]
     docs_router: APIRouter | None
     _after_startup_hooks: list[Callable[[Any], Awaitable[Mapping[str, Any] | None]]]
     _on_shutdown_hooks: list[Callable[[Any], Awaitable[None]]]
@@ -194,6 +192,12 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
 
     @property
     @override
+    def broker(self) -> BrokerT:
+        # The router always registers an instance of broker_class at construction.
+        return cast("BrokerT", super().broker)
+
+    @property
+    @override
     def context(self) -> ContextRepo:
         return self.broker.context
 
@@ -233,7 +237,12 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
 
         return wrapper
 
-    def subscriber(
+    @abstractmethod
+    def subscriber(self, *args: Any, **kwargs: Any) -> "SubscriberUsecase[Any, Any, Any]":
+        """Create and register a subscriber."""
+        raise NotImplementedError
+
+    def _register_subscriber(
         self,
         *extra: Union["NameRequired", str],
         dependencies: Iterable["params.Depends"],
@@ -245,11 +254,8 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         response_model_exclude_defaults: bool,
         response_model_exclude_none: bool,
         **broker_kwargs: Any,
-    ) -> Callable[
-        [Callable[P_HandlerParams, T_HandlerReturn]],
-        "HandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-    ]:
-        """A function decorator for subscribing to a message queue."""
+    ) -> "SubscriberUsecase[Any, Any, Any]":
+        """Register a subscriber and wrap its handlers with FastAPI dependencies."""
         dependencies = (*self.dependencies, *dependencies)
 
         sub = self.broker.subscriber(
@@ -387,7 +393,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         return func
 
     @abstractmethod
-    def publisher(self) -> "PublisherUsecase":
+    def publisher(self, *args: Any, **kwargs: Any) -> "PublisherUsecase":
         """Create Publisher object."""
         raise NotImplementedError
 
@@ -487,7 +493,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
 
     def include_router(  # type: ignore[override]
         self,
-        router: Union["StreamRouter[MsgType]", "BrokerRouter[MsgType, Any]"],
+        router: Union["StreamRouter[MsgType, Any]", "BrokerRouter[MsgType, Any]"],
         *,
         prefix: str = "",
         tags: list[str | Enum] | None = None,

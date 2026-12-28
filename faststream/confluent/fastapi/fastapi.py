@@ -58,11 +58,10 @@ if TYPE_CHECKING:
 Partition = TypeVar("Partition")
 
 
-class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
+class KafkaRouter(StreamRouter[Message | tuple[Message, ...], KB]):
     """A class to represent a Kafka router."""
 
     broker_class = KB
-    broker: KB
 
     def __init__(
         self,
@@ -401,7 +400,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
             specification=specification,
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         *topics: Union[str, "Topic"],
@@ -806,7 +805,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
                 Read more about it in the
                 [FastAPI docs for Response Model - Return Type](https://fastapi.tiangolo.com/tutorial/response-model/#response_model_exclude_none).
         """
-        subscriber = super().subscriber(
+        subscriber = self._register_subscriber(
             *topics,
             polling_interval=polling_interval,
             max_workers=max_workers,
@@ -853,7 +852,7 @@ class KafkaRouter(StreamRouter[Message | tuple[Message, ...]]):
             return cast("BatchSubscriber", subscriber)
         return cast("DefaultSubscriber", subscriber)
 
-    @overload  # type: ignore[override]
+    @overload
     def publisher(
         self,
         topic: Union[str, "Topic"],

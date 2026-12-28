@@ -1,9 +1,10 @@
 import asyncio
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import anyio
 import pytest
+from typing_extensions import override
 
 from faststream.redis import ListSub, RedisClusterBroker, RedisRouter, StreamSub
 from faststream.redis.fastapi import RedisRouter as StreamRouter
@@ -15,7 +16,11 @@ from .basic import RedisClusterMemoryTestcaseConfig, RedisClusterTestcaseConfig
 
 class ClusterStreamRouter(StreamRouter):
     broker_class = RedisClusterBroker
-    broker: RedisClusterBroker
+
+    @property
+    @override
+    def broker(self) -> RedisClusterBroker:
+        return cast("RedisClusterBroker", super().broker)
 
     def __init__(self, url: str = "redis://localhost:7001", **kwargs: Any) -> None:
         super().__init__(url, **kwargs)

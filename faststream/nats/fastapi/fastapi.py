@@ -85,11 +85,10 @@ if TYPE_CHECKING:
     from faststream.specification.schema.extra import Tag, TagDict
 
 
-class NatsRouter(StreamRouter["Msg"]):
+class NatsRouter(StreamRouter["Msg", NatsBroker]):
     """A class to represent a NATS router."""
 
     broker_class = NatsBroker
-    broker: NatsBroker
 
     def __init__(
         self,
@@ -354,7 +353,7 @@ class NatsRouter(StreamRouter["Msg"]):
             generate_unique_id_function=generate_unique_id_function,
         )
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         subject: str = "",
@@ -973,7 +972,7 @@ class NatsRouter(StreamRouter["Msg"]):
         """
         return cast(
             "LogicSubscriber[Any]",
-            super().subscriber(
+            self._register_subscriber(
                 subject=subject,
                 queue=queue,
                 pending_msgs_limit=pending_msgs_limit,
@@ -1018,7 +1017,7 @@ class NatsRouter(StreamRouter["Msg"]):
         )
 
     @override
-    def publisher(  # type: ignore[override]
+    def publisher(
         self,
         subject: str,
         headers: dict[str, str] | None = None,
