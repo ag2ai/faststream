@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol, TypeAlias
 
 from typing_extensions import TypeVar as TypeVar313
 
@@ -8,6 +8,8 @@ from faststream.response import PublishCommand
 if TYPE_CHECKING:
     from faststream.message import StreamMessage
 
+
+TraceAttributes: TypeAlias = dict[str, int | str | bytes | None]
 
 PublishCommandType_contra = TypeVar313(
     "PublishCommandType_contra",
@@ -25,7 +27,7 @@ class TelemetrySettingsProvider(Protocol[MsgType, PublishCommandType_contra]):
     def get_consume_attrs_from_message(
         self,
         msg: "StreamMessage[MsgType]",
-    ) -> dict[str, Any]: ...
+    ) -> TraceAttributes: ...
 
     def get_consume_destination_name(
         self,
@@ -35,7 +37,7 @@ class TelemetrySettingsProvider(Protocol[MsgType, PublishCommandType_contra]):
     def get_publish_attrs_from_cmd(
         self,
         cmd: PublishCommandType_contra,
-    ) -> dict[str, Any]: ...
+    ) -> TraceAttributes: ...
 
     def get_publish_destination_name(
         self,

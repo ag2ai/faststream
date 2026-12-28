@@ -1,13 +1,13 @@
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Union, cast
+from typing import TYPE_CHECKING, Union, cast
 
 from opentelemetry.semconv.trace import SpanAttributes
 from typing_extensions import override
 
 from faststream._internal.types import MsgType
 from faststream.kafka.response import KafkaPublishCommand
-from faststream.opentelemetry import TelemetrySettingsProvider
 from faststream.opentelemetry.consts import MESSAGING_DESTINATION_PUBLISH_NAME
+from faststream.opentelemetry.provider import TelemetrySettingsProvider, TraceAttributes
 
 if TYPE_CHECKING:
     from aiokafka import ConsumerRecord
@@ -27,8 +27,8 @@ class BaseKafkaTelemetrySettingsProvider(
     def get_publish_attrs_from_cmd(
         self,
         cmd: "KafkaPublishCommand",
-    ) -> dict[str, Any]:
-        attrs: dict[str, Any] = {
+    ) -> TraceAttributes:
+        attrs: TraceAttributes = {
             SpanAttributes.MESSAGING_SYSTEM: self.messaging_system,
             SpanAttributes.MESSAGING_DESTINATION_NAME: cmd.destination,
             SpanAttributes.MESSAGING_MESSAGE_CONVERSATION_ID: cmd.correlation_id,
@@ -58,8 +58,8 @@ class KafkaTelemetrySettingsProvider(
     def get_consume_attrs_from_message(
         self,
         msg: "StreamMessage[ConsumerRecord]",
-    ) -> dict[str, Any]:
-        attrs = {
+    ) -> TraceAttributes:
+        attrs: TraceAttributes = {
             SpanAttributes.MESSAGING_SYSTEM: self.messaging_system,
             SpanAttributes.MESSAGING_MESSAGE_ID: msg.message_id,
             SpanAttributes.MESSAGING_MESSAGE_CONVERSATION_ID: msg.correlation_id,
@@ -91,10 +91,10 @@ class BatchKafkaTelemetrySettingsProvider(
     def get_consume_attrs_from_message(
         self,
         msg: "StreamMessage[tuple[ConsumerRecord, ...]]",
-    ) -> dict[str, Any]:
+    ) -> TraceAttributes:
         raw_message = msg.raw_message[0]
 
-        attrs: dict[str, Any] = {
+        attrs: TraceAttributes = {
             SpanAttributes.MESSAGING_SYSTEM: self.messaging_system,
             SpanAttributes.MESSAGING_MESSAGE_ID: msg.message_id,
             SpanAttributes.MESSAGING_MESSAGE_CONVERSATION_ID: msg.correlation_id,

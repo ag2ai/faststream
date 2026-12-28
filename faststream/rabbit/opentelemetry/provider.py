@@ -1,10 +1,10 @@
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from opentelemetry.semconv.trace import SpanAttributes
 from typing_extensions import override
 
-from faststream.opentelemetry import TelemetrySettingsProvider
 from faststream.opentelemetry.consts import MESSAGING_DESTINATION_PUBLISH_NAME
+from faststream.opentelemetry.provider import TelemetrySettingsProvider, TraceAttributes
 from faststream.rabbit.response import RabbitPublishCommand
 
 if TYPE_CHECKING:
@@ -24,7 +24,7 @@ class RabbitTelemetrySettingsProvider(
     def get_consume_attrs_from_message(
         self,
         msg: "StreamMessage[IncomingMessage]",
-    ) -> dict[str, Any]:
+    ) -> TraceAttributes:
         return {
             SpanAttributes.MESSAGING_SYSTEM: self.messaging_system,
             SpanAttributes.MESSAGING_MESSAGE_ID: msg.message_id,
@@ -47,7 +47,7 @@ class RabbitTelemetrySettingsProvider(
     def get_publish_attrs_from_cmd(
         self,
         cmd: "RabbitPublishCommand",
-    ) -> dict[str, Any]:
+    ) -> TraceAttributes:
         return {
             SpanAttributes.MESSAGING_SYSTEM: self.messaging_system,
             SpanAttributes.MESSAGING_DESTINATION_NAME: cmd.exchange.name,
