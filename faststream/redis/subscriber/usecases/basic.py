@@ -1,7 +1,7 @@
 import logging
 from abc import abstractmethod
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, Union, cast
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, cast
 
 from typing_extensions import overload, override
 
@@ -33,6 +33,14 @@ if TYPE_CHECKING:
     from faststream.message import StreamMessage as BrokerStreamMessage
     from faststream.redis.configs import RedisBrokerConfig
     from faststream.redis.subscriber.config import RedisSubscriberConfig
+
+    _SubscribeResult: TypeAlias = (
+        RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]
+        | Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
+        ]
+    )
 
 
 TopicName: TypeAlias = bytes
@@ -98,18 +106,10 @@ class LogicSubscriber(
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         dependencies: Sequence["Dependant"] = (),
-    ) -> Union[
-        "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        Callable[
-            [Callable[P_HandlerParams, T_HandlerReturn]],
-            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        ],
-    ]:
+    ) -> "_SubscribeResult[P_HandlerParams, T_HandlerReturn]":
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "RedisHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "_SubscribeResult[P_HandlerParams, T_HandlerReturn]",
             super().__call__(
                 func,
                 filter=filter,

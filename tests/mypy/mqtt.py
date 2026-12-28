@@ -76,6 +76,14 @@ def check_connection_info(broker: MQTTBroker) -> None:
 async def check_call_assertions_take_the_mqtt_fields(
     broker: MQTTBroker | MQTTRouter,
 ) -> None:
+    subscriber = broker.subscriber("test")
+
+    @subscriber()
+    def decorated(value: int, /) -> str:
+        return str(value)
+
+    assert_type(decorated, MqttHandlerCallWrapper[[int], str])
+
     # A sync handler: mypy and pyright spell an `async def`'s return type differently
     @broker.subscriber("test")
     def handle() -> None: ...

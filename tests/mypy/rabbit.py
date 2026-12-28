@@ -377,6 +377,14 @@ async def check_instance_type(
 async def check_call_assertions_take_the_rabbit_fields(
     broker: RabbitBroker | FastAPIRouter | RabbitRouter,
 ) -> None:
+    subscriber = broker.subscriber("test")
+
+    @subscriber()
+    def decorated(value: int, /) -> str:
+        return str(value)
+
+    assert_type(decorated, RabbitHandlerCallWrapper[[int], str])
+
     # A sync handler: mypy and pyright spell an `async def`'s return type differently
     @broker.subscriber("test")
     def handle() -> None: ...

@@ -3,7 +3,7 @@ from abc import abstractmethod
 from collections.abc import AsyncIterator, Callable, Sequence
 from functools import partial
 from itertools import chain
-from typing import TYPE_CHECKING, Any, Generic, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeAlias, cast
 
 import anyio
 import anyio.lowlevel
@@ -46,6 +46,14 @@ if TYPE_CHECKING:
     from faststream.message import StreamMessage
 
     from .config import KafkaSubscriberConfig
+
+    _SubscribeResult: TypeAlias = (
+        KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]
+        | Callable[
+            [Callable[P_HandlerParams, T_HandlerReturn]],
+            KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn],
+        ]
+    )
 
 
 KAFKA_ADDRESS_SYNTAX = AddressSyntax(
@@ -130,18 +138,10 @@ class LogicSubscriber(
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         dependencies: Sequence["Dependant"] = (),
-    ) -> Union[
-        "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        Callable[
-            [Callable[P_HandlerParams, T_HandlerReturn]],
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
-        ],
-    ]:
+    ) -> "_SubscribeResult[P_HandlerParams, T_HandlerReturn]":
         # The base builds the wrapper from `_call_wrapper_class`; this only narrows the name
         return cast(
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn] | Callable["
-            "[Callable[P_HandlerParams, T_HandlerReturn]], "
-            "KafkaHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]]",
+            "_SubscribeResult[P_HandlerParams, T_HandlerReturn]",
             super().__call__(
                 func,
                 filter=filter,
