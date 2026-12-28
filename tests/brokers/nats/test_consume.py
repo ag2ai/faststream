@@ -1383,3 +1383,65 @@ class TestConsume(NatsTestcaseConfig, BrokerRealConsumeTestcase):
 
             await asyncio.wait_for(event.wait(), timeout=2.0)
             assert event.is_set()
+
+    async def test_consumer_prioritized(self, queue: str, event: asyncio.Event):
+        broker = self.get_broker(apply_types=True)
+        stream = JStream(queue, subjects=[f"{queue}.*"])
+        total_messages = 4
+        high_priority_msgs = []
+        low_priority_msgs = []
+        config = ConsumerConfig(
+            priority_policy=PriorityPolicy.PRIORITIZED,
+            priority_groups=["A"],
+        )
+
+        publisher = broker.publisher(f"{queue}.msg")
+
+        def _on_messages_received():
+            count = len(high_priority_msgs) + len(low_priority_msgs)
+            if count >= total_messages:
+                event.set()
+
+        @broker.subscriber(
+            f"{queue}.*",
+            stream=stream,
+            config=config,
+            priority_group="A",
+            pull_sub=PullSub(4, timeout=2, priority=1, batch=True),
+            durable="prioritized",
+        )
+        async def low_priority_handler(msg: Any) -> None:
+            low_priority_msgs.extend(msg)
+            _on_messages_received()
+
+        @broker.subscriber(
+            f"{queue}.*",
+            stream=stream,
+            config=config,
+            priority_group="A",
+            pull_sub=PullSub(3, timeout=2, priority=0, batch=True),
+            durable="prioritized",
+        )
+        async def high_priority_handler(msg: Any) -> None:
+            high_priority_msgs.extend(msg)
+            _on_messages_received()
+
+        async def _wait_for_counts():
+            await event.wait()
+            assert len(high_priority_msgs) + len(low_priority_msgs) >= total_messages
+
+        async with self.patch_broker(broker):
+            await broker.start()
+
+            await publisher.publish("test-1")
+            await publisher.publish("test-2")
+            await publisher.publish("test-3")
+            await publisher.publish("test-4")
+
+            await asyncio.wait_for(
+                _wait_for_counts(),
+                timeout=5.0,
+            )
+
+            assert len(high_priority_msgs) == 3
+            assert len(low_priority_msgs) == 1

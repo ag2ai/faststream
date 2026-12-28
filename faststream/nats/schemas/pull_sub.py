@@ -19,6 +19,8 @@ class PullSub(Generic[BatchT_co]):
         batch (bool): Whether to propagate consuming batch as iterable object to your handler (default is `False`).
         min_ack_pending (:obj:`int`, optional): Deliver messages when ack_pending >= min_ack_pending.
         min_pending (:obj:`int`, optional): Deliver messages when num_pending >= min_pending.
+        priority (:obj:`int`, optional): Priority of this request from 0 (highest) to 9.
+            Requires ``PriorityPolicy.PRIORITIZED``
     """
 
     __slots__ = (
@@ -26,6 +28,7 @@ class PullSub(Generic[BatchT_co]):
         "batch_size",
         "min_ack_pending",
         "min_pending",
+        "priority",
         "timeout",
     )
 
@@ -37,6 +40,7 @@ class PullSub(Generic[BatchT_co]):
         batch: Literal[False] = False,
         min_pending: int | None = None,
         min_ack_pending: int | None = None,
+        priority: int | None = None
     ) -> None: ...
 
     @overload
@@ -47,6 +51,7 @@ class PullSub(Generic[BatchT_co]):
         batch: Literal[True] = ...,
         min_pending: int | None = None,
         min_ack_pending: int | None = None,
+        priority: int | None = None
     ) -> None: ...
 
     @overload
@@ -57,6 +62,7 @@ class PullSub(Generic[BatchT_co]):
         batch: bool = ...,
         min_pending: int | None = None,
         min_ack_pending: int | None = None,
+        priority: int | None = None
     ) -> None: ...
 
     def __init__(
@@ -66,6 +72,7 @@ class PullSub(Generic[BatchT_co]):
         batch: bool = False,
         min_pending: int | None = None,
         min_ack_pending: int | None = None,
+        priority: int | None = None
     ) -> None:
         if batch_size < 1:
             message = "You must specify a positive `batch_size`."
@@ -79,12 +86,16 @@ class PullSub(Generic[BatchT_co]):
         if min_ack_pending is not None and min_ack_pending < 1:
             message = "You must specify a positive `min_ack_pending`."
             raise ValueError(message)
+        if priority is not None and not 0 <= priority <= 9:
+            message = "The priority should fall within the range from 0 to 9."
+            raise ValueError(message)
 
         self.batch_size = batch_size
         self.batch = batch
         self.timeout = timeout
         self.min_pending = min_pending
         self.min_ack_pending = min_ack_pending
+        self.priority = priority
 
     @overload
     @classmethod

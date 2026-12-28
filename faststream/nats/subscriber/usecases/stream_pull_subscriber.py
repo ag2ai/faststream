@@ -77,6 +77,7 @@ class PullStreamSubscriber(StreamSubscriber):
                     timeout=self.pull_sub.timeout,
                     min_pending=self.pull_sub.min_pending,
                     min_ack_pending=self.pull_sub.min_ack_pending,
+                    priority=self.pull_sub.priority,
                 )
 
             if messages:
@@ -116,6 +117,7 @@ class PullStreamSubscriber(StreamSubscriber):
                     timeout=timeout,
                     min_pending=self.pull_sub.min_pending,
                     min_ack_pending=self.pull_sub.min_ack_pending,
+                    priority=self.pull_sub.priority,
                 )
             )[0]
         except (TimeoutError, ConnectionClosedError):
@@ -171,6 +173,7 @@ class PullStreamSubscriber(StreamSubscriber):
                     timeout=None,
                     min_pending=self.pull_sub.min_pending,
                     min_ack_pending=self.pull_sub.min_ack_pending,
+                    priority=self.pull_sub.priority,
                 )
             )[0]
 
@@ -220,6 +223,7 @@ class ConcurrentPullStreamSubscriber(PullStreamSubscriber):
                             timeout=self.pull_sub.timeout,
                             min_pending=self.pull_sub.min_pending,
                             min_ack_pending=self.pull_sub.min_ack_pending,
+                            priority=self.pull_sub.priority,
                         )
                     except (
                         TimeoutError,
@@ -304,6 +308,7 @@ class BatchPullStreamSubscriber(
                 timeout=timeout,
                 min_pending=self.pull_sub.min_pending,
                 min_ack_pending=self.pull_sub.min_ack_pending,
+                priority=self.pull_sub.priority,
             )
         except TimeoutError:
             return None
@@ -346,6 +351,7 @@ class BatchPullStreamSubscriber(
                 batch=1,
                 min_pending=self.pull_sub.min_pending,
                 min_ack_pending=self.pull_sub.min_ack_pending,
+                priority=self.pull_sub.priority,
             )
 
             yield cast(
@@ -398,6 +404,7 @@ class BatchPullStreamSubscriber(
                         timeout=remaining,
                         min_pending=self.pull_sub.min_pending,
                         min_ack_pending=self.pull_sub.min_ack_pending,
+                        priority=self.pull_sub.priority,
                     )
                 except TimeoutError:
                     break

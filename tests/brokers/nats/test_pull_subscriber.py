@@ -24,6 +24,7 @@ class FakeSubscription:
         timeout: float | None,
         min_pending: int | None = None,
         min_ack_pending: int | None = None,
+        priority: int | None = None,
     ) -> list[object]:
         self.fetch_requests.append(batch)
 
@@ -118,6 +119,7 @@ async def test_pull_releases_capacity_after_fetch_error(error: type[Exception]) 
             timeout: float | None,
             min_pending: int | None = None,
             min_ack_pending: int | None = None,
+            priority: int | None = None,
         ) -> list[object]:
             fetch_requests.append(batch)
             if len(fetch_requests) == 1:
@@ -196,6 +198,7 @@ async def test_unexpected_fetch_error_does_not_cancel_active_handler(
             timeout: float | None,
             min_pending: int | None = None,
             min_ack_pending: int | None = None,
+            priority: int | None = None,
         ) -> list[object]:
             fetch_requests.append(batch)
             if len(fetch_requests) <= 2:
@@ -272,6 +275,7 @@ async def test_pull_releases_capacity_when_fetch_is_cancelled(
             timeout: float | None,
             min_pending: int | None = None,
             min_ack_pending: int | None = None,
+            priority: int | None = None,
         ) -> list[object]:
             self.requests += 1
             if self.requests <= active_handlers:

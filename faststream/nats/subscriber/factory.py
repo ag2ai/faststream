@@ -101,6 +101,7 @@ def create_subscriber(
         obj_watch=obj_watch,
         max_workers=max_workers,
         stream=stream,
+        priority_policy=priority_policy,
     )
 
     config = config or ConsumerConfig(filter_subjects=[])
@@ -275,6 +276,7 @@ def _validate_input_for_misconfigure(  # ruff: ignore[too-many-statements]
     ack_policy: "AckPolicy",  # default EMPTY
     max_workers: int,  # default 1
     stream: Optional["JStream"],
+    priority_policy: PriorityPolicy | None,
 ) -> None:
     if ack_policy is not EMPTY:
         if obj_watch is not None:
@@ -314,6 +316,12 @@ def _validate_input_for_misconfigure(  # ruff: ignore[too-many-statements]
             RuntimeWarning,
             stacklevel=4,
         )
+
+    if config and config.priority_policy:
+        priority_policy = config.priority_policy
+    if pull_sub is not None and pull_sub.priority and priority_policy != PriorityPolicy.PRIORITIZED:
+        msg = f"Priority requires `PriorityPolicy.PRIORITIZED`. {priority_policy}"
+        raise SetupError(msg)
 
     if ack_policy is EMPTY:
         ack_policy = AckPolicy.REJECT_ON_ERROR
