@@ -4,7 +4,7 @@ from faststream._internal.constants import EMPTY
 from faststream._internal.context import Context as Context_
 
 
-def Header(  # ruff: ignore[invalid-function-name]
+def Header(  # ruff: ignore[non-lowercase-function-name]
     real_name: str = "",
     *,
     cast: bool = False,
@@ -18,7 +18,7 @@ def Header(  # ruff: ignore[invalid-function-name]
     )
 
 
-def Query(  # ruff: ignore[invalid-function-name]
+def Query(  # ruff: ignore[non-lowercase-function-name]
     real_name: str = "",
     *,
     cast: bool = False,

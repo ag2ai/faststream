@@ -3,7 +3,7 @@ from pprint import pformat
 from typing import Any
 
 
-class FastStreamException(Exception):  # ruff: ignore[error-suffix-on-exception-name]
+class FastStreamException(Exception):  # ruff: ignore[exception-class-without-error-suffix]
     """Basic FastStream exception class."""
 
 
@@ -115,7 +115,7 @@ class StartupValidationError(FastStreamException, ValueError):
         )
 
 
-class FeatureNotSupportedException(FastStreamException, NotImplementedError):  # ruff: ignore[error-suffix-on-exception-name]
+class FeatureNotSupportedException(FastStreamException, NotImplementedError):  # ruff: ignore[exception-class-without-error-suffix]
     """Raises at planned NotImplemented operation call."""
 
 

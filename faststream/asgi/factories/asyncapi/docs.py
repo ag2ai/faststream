@@ -45,7 +45,7 @@ def make_asyncapi_asgi(
         tags=tags,
         unique_id=unique_id,
     )
-    async def docs(scope: Scope) -> AsgiResponse:  # ruff: ignore[unused-function-argument]
+    async def docs(scope: Scope) -> AsgiResponse:  # ruff: ignore[unused-function-parameter]
         nonlocal cached_docs
         if not cached_docs:
             cached_docs = get_asyncapi_html(

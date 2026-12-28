@@ -63,14 +63,14 @@ async def test_nested_async() -> None:
 
 
 @pytest.mark.asyncio()
-async def test_async_A() -> None:  # ruff: ignore[invalid-function-name]
+async def test_async_A() -> None:  # ruff: ignore[non-lowercase-function-name]
     async with A() as a:
         with B():
             assert a.contains
 
 
 @pytest.mark.asyncio()
-async def test_async_B() -> None:  # ruff: ignore[invalid-function-name]
+async def test_async_B() -> None:  # ruff: ignore[non-lowercase-function-name]
     with A() as a:
         async with B():
             assert a.contains

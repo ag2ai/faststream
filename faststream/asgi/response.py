@@ -46,7 +46,7 @@ class AsgiResponse:
         )
 
 
-def JSONResponse(  # ruff: ignore[invalid-function-name]
+def JSONResponse(  # ruff: ignore[non-lowercase-function-name]
     data: Any,
     status_code: int = 200,
     headers: Mapping[str, str] | None = None,

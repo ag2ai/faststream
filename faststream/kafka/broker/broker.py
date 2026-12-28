@@ -225,7 +225,7 @@ class KafkaBroker(
         partitioner: Callable[
             [bytes, list[Partition], list[Partition]],
             Partition,
-        ] = DefaultPartitioner(),  # ruff: ignore[function-call-in-default-argument]
+        ] = DefaultPartitioner(),  # ruff: ignore[function-call-in-parameter-default]
         max_request_size: int = 1024 * 1024,
         linger_ms: int = 0,
         enable_idempotence: bool = False,
