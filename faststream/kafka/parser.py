@@ -67,7 +67,7 @@ class AioKafkaParser:
             consumer=getattr(message, "consumer", self._consumer),
         )
 
-    async def decode_message(  # ruff: ignore[no-self-use]
+    async def decode_message(  # ruff: ignore[unused-self]
         self,
         msg: "StreamMessage[ConsumerRecord]",
     ) -> "DecodedMessage":

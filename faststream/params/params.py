@@ -5,7 +5,7 @@ from faststream._internal.constants import EMPTY, PATH_CONTEXT_PREFIX
 from faststream._internal.context import Context as Context_
 
 
-def Context(  # ruff: ignore[invalid-function-name]
+def Context(  # ruff: ignore[non-lowercase-function-name]
     real_name: str = "",
     *,
     cast: bool = False,
@@ -20,7 +20,7 @@ def Context(  # ruff: ignore[invalid-function-name]
     )
 
 
-def Header(  # ruff: ignore[invalid-function-name]
+def Header(  # ruff: ignore[non-lowercase-function-name]
     real_name: str = "",
     *,
     cast: bool = True,
@@ -34,7 +34,7 @@ def Header(  # ruff: ignore[invalid-function-name]
     )
 
 
-def Path(  # ruff: ignore[invalid-function-name]
+def Path(  # ruff: ignore[non-lowercase-function-name]
     real_name: str = "",
     *,
     cast: bool = True,

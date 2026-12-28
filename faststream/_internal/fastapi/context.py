@@ -9,7 +9,7 @@ from faststream._internal.context import ContextRepo as CR
 from faststream._internal.context.resolve import resolve_context_by_name
 
 
-def Context(  # ruff: ignore[invalid-function-name]
+def Context(  # ruff: ignore[non-lowercase-function-name]
     name: str,
     *,
     default: Any = EMPTY,

@@ -100,10 +100,10 @@ class BatchCodecProto(Protocol):
 class DefaultCodec:
     __slots__ = ()
 
-    async def decode(self, msg: "StreamMessage[Any]") -> "DecodedMessage":  # ruff: ignore[no-self-use]
+    async def decode(self, msg: "StreamMessage[Any]") -> "DecodedMessage":  # ruff: ignore[unused-self]
         return decode_message(msg)
 
-    async def encode(  # ruff: ignore[no-self-use]
+    async def encode(  # ruff: ignore[unused-self]
         self,
         msg: "SendableMessage",
         serializer: "SerializerProto | None" = None,

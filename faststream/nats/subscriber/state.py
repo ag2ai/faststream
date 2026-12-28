@@ -42,7 +42,7 @@ class EmptySubscriberState(SubscriberState):
         raise IncorrectState(msg)
 
     @kv_declarer.setter
-    def kv_declarer(self, v: "KVBucketDeclarer") -> None:  # ruff: ignore[no-self-use]
+    def kv_declarer(self, v: "KVBucketDeclarer") -> None:  # ruff: ignore[unused-self]
         msg = "Connection is not available yet. Please, setup the subscriber first."
         raise IncorrectState(msg)
 
@@ -52,7 +52,7 @@ class EmptySubscriberState(SubscriberState):
         raise IncorrectState(msg)
 
     @os_declarer.setter
-    def os_declarer(self, v: "OSBucketDeclarer") -> None:  # ruff: ignore[no-self-use]
+    def os_declarer(self, v: "OSBucketDeclarer") -> None:  # ruff: ignore[unused-self]
         msg = "Connection is not available yet. Please, setup the subscriber first."
         raise IncorrectState(msg)
 

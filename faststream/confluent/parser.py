@@ -99,7 +99,7 @@ class AsyncConfluentParser:
             is_manual=self.is_manual,
         )
 
-    async def decode_message(  # ruff: ignore[no-self-use]
+    async def decode_message(  # ruff: ignore[unused-self]
         self,
         msg: "StreamMessage[Message]",
     ) -> "DecodedMessage":
