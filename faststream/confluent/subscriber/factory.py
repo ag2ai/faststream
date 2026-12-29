@@ -55,7 +55,7 @@ def create_subscriber(
         partitions=partitions,
         polling_interval=polling_interval,
         group_id=group_id,
-        connection_data=connection_data,
+        _connection_data=dict(connection_data),
         no_reply=no_reply,
         # batch subscribers ignore `max_workers`
         max_workers=1 if batch else max_workers,

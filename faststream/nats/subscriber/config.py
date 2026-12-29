@@ -34,6 +34,10 @@ class NatsSubscriberConfig(
     extra_options: dict[str, Any] | None = field(default_factory=dict)
 
     @property
+    def auto_ack_disabled(self) -> bool:
+        return self.ack_policy in {AckPolicy.MANUAL, AckPolicy.ACK_FIRST}
+
+    @property
     def ack_policy(self) -> AckPolicy:
         if self._ack_policy is EMPTY:
             if self._outer_config.ack_policy is not EMPTY:

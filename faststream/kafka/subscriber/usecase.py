@@ -33,6 +33,7 @@ from faststream.kafka.message import KafkaAckableMessage, KafkaMessage, KafkaRaw
 from faststream.kafka.parser import AioKafkaBatchParser, AioKafkaParser
 from faststream.kafka.publisher.fake import KafkaFakePublisher
 from faststream.kafka.schemas import Topic
+from faststream.middlewares import AckPolicy
 
 if TYPE_CHECKING:
     from aiokafka import AIOKafkaConsumer
@@ -61,10 +62,10 @@ class LogicSubscriber(
     """A class to handle logic for consuming messages from Kafka."""
 
     __slots__ = (
-        "_connection_args",
         "_listener",
         "_partitions",
         "_pattern",
+        "_raw_connection_args",
         "_topics",
         "consumer",
         "group_id",
@@ -92,9 +93,16 @@ class LogicSubscriber(
 
         self._pattern = config.pattern
         self._listener = config.listener
-        self._connection_args = config.connection_args
+        self._raw_connection_args = config._connection_args
 
         self.consumer = None
+
+    @property
+    def _connection_args(self) -> dict[str, Any]:
+        return {
+            **self._raw_connection_args,
+            "enable_auto_commit": self.ack_policy is AckPolicy.ACK_FIRST,
+        }
 
     @overload
     def __call__(
@@ -434,6 +442,7 @@ class DefaultSubscriber(LogicSubscriber["ConsumerRecord"]):
         self.parser = AioKafkaParser(
             msg_class=KafkaMessage if config.ack_first else KafkaAckableMessage,
             regex=reg,
+            is_ack_first=lambda: config.ack_first,
         )
         config.parser = self.parser.parse_message
         config.decoder = self.parser.decode_message
@@ -486,6 +495,7 @@ class BatchSubscriber(LogicSubscriber[tuple["ConsumerRecord", ...]]):
         self.parser = AioKafkaBatchParser(
             msg_class=KafkaMessage if config.ack_first else KafkaAckableMessage,
             regex=reg,
+            is_ack_first=lambda: config.ack_first,
         )
         config.decoder = self.parser.decode_batch
         config.parser = self.parser.parse_batch

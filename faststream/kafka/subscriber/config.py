@@ -32,13 +32,19 @@ class KafkaSubscriberConfig(
 
     topics: Sequence["Topic"] = field(default_factory=list)
     group_id: str | None = None
-    connection_args: dict[str, Any] = field(default_factory=dict)
+    _connection_args: dict[str, Any] = field(default_factory=dict, repr=False)
     listener: Optional["ConsumerRebalanceListener"] = None
     pattern: str | None = None
     partitions: Iterable["TopicPartition"] = field(default_factory=list)
 
-    def __post_init__(self) -> None:
-        self.connection_args["enable_auto_commit"] = self.ack_first
+    @property
+    def connection_args(self) -> dict[str, Any]:
+        # Derive enable_auto_commit dynamically so pre-registered router
+        # subscribers reflect broker ack_policy after include_router().
+        return {
+            **self._connection_args,
+            "enable_auto_commit": self.ack_first,
+        }
 
     @property
     def ack_first(self) -> bool:

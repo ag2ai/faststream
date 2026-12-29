@@ -64,7 +64,7 @@ def create_subscriber(
     subscriber_config = KafkaSubscriberConfig(
         topics=declared_topics,
         partitions=partitions,
-        connection_args=connection_args,
+        _connection_args=dict(connection_args),
         group_id=group_id,
         listener=listener,
         pattern=pattern,
