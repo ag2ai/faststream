@@ -71,12 +71,12 @@ please move your row up from the table below, or add a new one.
 | Organization | Brokers | Use case | Environment | Scale | Contact |
 | --- | --- | --- | --- | --- | --- |
 | [AG2](https://github.com/ag2ai) | NATS, Kafka | Event transport for agent workloads; FastStream is maintained here | — | — | [@Lancetnik](https://github.com/Lancetnik) |
+| [DNS Technologies](https://dns-shop.ru) | Kafka | Federal Financial Service, exchange of internal documents and banking transactions between systems | — | — | — |
+| [IdaProject](https://github.com/idaproject) | RabbitMQ, Kafka | Transport between microservices (EDA) | — | — | — |
+| [MTS Web Services](https://github.com/MTSWebServices) | Kafka | [Consumer](https://github.com/MTSWebServices/data-rentgen) for OpenLineage events | — | — | — |
 | [Puzzle Pools](https://puzzle-pools.com/) | Mosquitto (MQTT) | Automation and monitoring of swimming pool equipment | — | — | [@borisalekseev](https://github.com/borisalekseev) |
 | [Raiffeisenbank](https://habr.com/ru/companies/raiffeisenbank/articles/885792/) | Kafka, RabbitMQ | Event-driven backend services; the team contributed the Prometheus middleware upstream | — | — | — |
 | [Tochka Bank](https://github.com/tochka-public) | RabbitMQ | Event transport between services | — | — | — |
-| [IdaProject](https://github.com/idaproject) | RabbitMQ, Kafka | Transport between microservices (EDA) | — | — | — |
-| [DNS Technologies](https://dns-shop.ru) | Kafka | Federal Financial Service, exchange of internal documents and banking transactions between systems | — | — | — |
-| [MTS Web Services](https://github.com/MTSWebServices) | Kafka | [Consumer](https://github.com/MTSWebServices/data-rentgen) for OpenLineage events | — | — | — |
 | [Wordfully](https://wordfully.ai) | — | — | — | — | — |
 
 ### Observed from public sources — please confirm
@@ -99,23 +99,28 @@ needed.
 | [Data Cellar](https://github.com/Data-Cellar) | EU federated energy dataspace | [participant-template](https://github.com/Data-Cellar/participant-template) |
 | [ECMWF](https://github.com/ecmwf) | European Centre for Medium-Range Weather Forecasts | [IonBeam](https://github.com/ecmwf/IonBeam) |
 | [EggAI](https://github.com/eggai-tech) | agentic workforce automation | [EggAI](https://github.com/eggai-tech/EggAI) |
+| [Foundation Zero](https://github.com/foundation-zero) | engineering research foundation | [Modbus bridge for the Zero yacht](https://github.com/foundation-zero/zero/blob/00c728c7226e75bbecec048b52764f4dd0905028/packages/py/zero-modbus-bridge/src/zero_modbus_bridge/mqtt.py#L118) uses FastStream's MQTT broker |
 | [Gravitate](https://pypi.org/project/bb-integrations-library/) | AI platform for the fuel supply chain | [bb-integrations-library](https://pypi.org/project/bb-integrations-library/) |
 | [hao.vc](https://github.com/hao-vc) | builders of AI-autonomous orchestrators | [haolib](https://github.com/hao-vc/haolib) |
 | [HBB (AI·SW Maestro 17th)](https://github.com/SW-Maestro-17th-HBB) | dev team in a Korean software talent programme | [Kkori-AI](https://github.com/SW-Maestro-17th-HBB/Kkori-AI) |
 | [Hydro-Québec](https://github.com/hq-opensource) | Quebec's public electricity utility | [building-intelligence](https://github.com/hq-opensource/building-intelligence) |
 | [it@M](https://github.com/it-at-m) | IT services provider of the City of Munich | [zammad-ai](https://github.com/it-at-m/zammad-ai), [riski](https://github.com/it-at-m/riski) |
 | [IT'IS Foundation](https://github.com/ITISFoundation) | Foundation for Research on Information Technologies in Society | [osparc-simcore](https://github.com/ITISFoundation/osparc-simcore) |
+| [JeanClode](https://github.com/jeanclode-hq) | self-hosted coding agent | [GitHub pull request handler](https://github.com/jeanclode-hq/jeanclode/blob/01500c776c028f81967cae330e7b06ffdb9f1042/backend/api/routers/webhooks/github/pr_consumer.py#L17) consumes events from Redis Streams |
 | [KIWIQ](https://github.com/rcortx) | multi-agent AI vendor | [kiwiq](https://github.com/rcortx/kiwiq) |
 | [Lemma](https://github.com/lemma-work) | runtime for agent-built software | [lemma-platform](https://github.com/lemma-work/lemma-platform) |
 | [LMDDC](https://github.com/lmddc-lu) | Luxembourg Media & Digital Design Centre | [alice.skilltech.tools](https://github.com/lmddc-lu/alice.skilltech.tools) |
+| [Meaningfy](https://github.com/meaningfy-ws) | data interoperability tools | [rdf-persistence](https://github.com/meaningfy-ws/rdf-persistence/blob/589e1bde66b5149e9e7611a455c2f678e4fef77f/rdf_persistence/events/adapters/redis_events.py#L90-L99) offers a Redis Streams event bus |
 | [NCATS (NIH) / PolusAI](https://github.com/PolusAI) | National Center for Advancing Translational Sciences | [aithena](https://github.com/PolusAI/aithena) |
 | [NERSC](https://github.com/NERSC) | National Energy Research Scientific Computing Center, US DOE | [interactEM](https://github.com/NERSC/interactEM) |
 | [NHS Lancashire & South Cumbria SDE](https://github.com/lsc-sde) | NHS secure data environment | [neulander-core](https://github.com/lsc-sde/neulander-core) |
 | [Numberly](https://github.com/numberly) | marketing technology company | [reviewate](https://github.com/numberly/reviewate) |
+| [paketmutfak.com.tr](https://paketmutfak.com.tr/) | restaurant technology | [Croupier](https://github.com/PaketMutfak/croupier/blob/4d6d6d48e7cef534d2a8eb7b41d2b1094d90e611/src/croupier/main.py#L233-L251) consumes receipt printing jobs from RabbitMQ |
 | [QCrBox](https://github.com/QCrBox) | Quantum Crystallography Toolbox | [QCrBox](https://github.com/QCrBox/QCrBox) |
 | [Red Hat](https://github.com/app-sre) | enterprise open-source vendor | [qontract-reconcile](https://github.com/app-sre/qontract-reconcile) |
 | [Rubin Observatory / LSST](https://github.com/lsst-sqre) | Science Quality and Reliability Engineering team | [Safir](https://github.com/lsst-sqre/safir) |
 | [spoo.me](https://github.com/spoo-me) | link management service | [spoo](https://github.com/spoo-me/spoo) |
+| [Tessera](https://github.com/tesserahq) | modular Python services | [Tessera Python SDK](https://github.com/tesserahq/tessera-sdk-py/blob/01f68288a4631f04d16d831f7bd8c2750e793e27/tessera_sdk/infra/events/nats_router.py#L52-L53) publishes account events to NATS |
 | [TL;DR.tv](https://pypi.org/project/tldr-common/) | TL;DR.tv platform team | [tldr-common](https://pypi.org/project/tldr-common/) |
 | [TogetherCrew](https://github.com/TogetherCrew) | open-source community tooling | [hivemind-bot](https://github.com/TogetherCrew/hivemind-bot) |
 | [traide AI](https://github.com/traide) | AI for customs processes | [traide-core-python](https://github.com/traide/traide-core-python) |
@@ -181,6 +186,7 @@ account or ask us to remove it.
 | Organization | Reported use | Source |
 | --- | --- | --- |
 | Magalu Cloud — Brazil | Lucas França reports working on the first Load Balancing as a Service (LBaaS) product as a senior software developer, December 2023–June 2024. His project technologies include FastStream, RabbitMQ, FastAPI and OpenStack. This is a historical account of one team. | [Lucas França’s public CV, p. 2](https://web.archive.org/web/20261006053249/https://www.lucasfrancaid.com/CV_Lucas_Franca.pdf), archived 2026-10-06 |
+| NtechLab | Vladimir Kuznetsov describes a shared template that uses FastStream for publishing and subscribing. Six services use the template; the article does not say which messaging features each service uses. | [NtechLab engineering article](https://habr.com/ru/companies/ntechlab/articles/1108482/), published 2026-11-17 |
 | Skan.ai | Mubarak Abdulla (author bio: Chief Architect) describes using FastStream to decouple Skan.ai's event-processing application logic from RabbitMQ and enable future migration to Kafka or NATS. The article does not establish deployments on those other brokers. | [Architecture case study by Mubarak Abdulla](https://medium.com/architecture-without-the-hype/how-we-scaled-our-architecture-10-lessons-from-skan-ai-67371cd9002d), published 2026-01-06 |
 | Tektome — Tokyo, Japan | Pumidol Leelerdsakulvong reports designing and implementing an ingestion, conversion and extraction queue for 3D models and large PDFs using RabbitMQ and FastStream. Tektome’s team page confirms his role as Technical Product Lead. | [Technical lead’s personal site](https://web.archive.org/web/20261006053419/https://pumidol.com/), archived 2026-10-06; [official team page](https://tektome.com/leadership-and-team/) |
 

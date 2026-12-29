@@ -46,8 +46,11 @@ identifies the evidence and its scope. Tools with a **FastStream** integration a
 | **Numberly** | marketing technology company | [reviewate](https://github.com/numberly/reviewate){.external-link target="_blank"} — AI code review agent |
 | **Gravitate** | AI platform for the fuel supply chain | [bb-integrations-library](https://pypi.org/project/bb-integrations-library/){.external-link target="_blank"} — shared integration-job logic |
 | **hao.vc** | builders of AI-autonomous orchestrators | [haolib](https://github.com/hao-vc/haolib){.external-link target="_blank"} — their default backend template |
+| **JeanClode** | self-hosted coding agent | [GitHub pull request handler](https://github.com/jeanclode-hq/jeanclode/blob/01500c776c028f81967cae330e7b06ffdb9f1042/backend/api/routers/webhooks/github/pr_consumer.py#L17){.external-link target="_blank"} — consumes webhook events from Redis Streams |
 | **KIWIQ** | multi-agent AI vendor | [kiwiq](https://github.com/rcortx/kiwiq){.external-link target="_blank"} — multi-agent orchestration platform |
 | **Lemma** | runtime for agent-built software | [lemma-platform](https://github.com/lemma-work/lemma-platform){.external-link target="_blank"} — workspace where humans and AI agents work as one team |
+| **Meaningfy** | data interoperability tools | [rdf-persistence](https://github.com/meaningfy-ws/rdf-persistence/blob/589e1bde66b5149e9e7611a455c2f678e4fef77f/rdf_persistence/events/adapters/redis_events.py#L90-L99){.external-link target="_blank"} — optional Redis Streams event bus for RDF applications |
+| **paketmutfak.com.tr** | restaurant technology | [Croupier](https://github.com/PaketMutfak/croupier/blob/4d6d6d48e7cef534d2a8eb7b41d2b1094d90e611/src/croupier/main.py#L233-L251){.external-link target="_blank"} — consumes receipt printing jobs from a RabbitMQ queue for each branch |
 | **spoo.me** | link management service | [spoo](https://github.com/spoo-me/spoo){.external-link target="_blank"} — API-first link management infrastructure |
 | **EggAI** | agentic workforce automation | [EggAI](https://github.com/eggai-tech/EggAI){.external-link target="_blank"} — async-first multi-agent meta framework |
 | **AgentArea** | control layer for agent teams | [agentarea](https://github.com/agentarea/agentarea){.external-link target="_blank"} — cloud-native AI agent orchestration |
@@ -101,10 +104,15 @@ These public accounts describe individual projects. They do not establish curren
 
 ## Tools Shipping a FastStream Integration
 
-These are not users but neighbouring projects that took on maintaining an integration of their own.
+These projects integrate with FastStream, analyze FastStream code, or document how to exchange messages with FastStream services. They are listed separately from application deployments.
 
 | Name | Who they are | Integration |
 | --- | --- | --- |
+| **broker-kit** | TypeScript messaging library | [Interoperability guide](https://github.com/krowten/broker-kit/blob/da279ffffdf82ff130b22d96cad0e4a7a4f3f656/docs/recipes/faststream.md){.external-link target="_blank"} — exchange messages with FastStream services over RabbitMQ, NATS JetStream and Redis Streams |
+| **DeepThought** | code analysis engine | [FastStream plugin](https://github.com/lukeaupiais/DeepThought/blob/8e1937fd53bd9e93954494faab1987495a3f49d0/src/deepthought/analysis/adapters/frameworks/faststream/README.md){.external-link target="_blank"} — identifies message destinations in subscribers, publishers and send calls |
+| **Kurkik Review** | static analysis tool | [Messaging API analysis](https://kurkik.pavelon.dev/docs/review/){.external-link target="_blank"} — reads FastStream broker and router definitions to report messaging topology and configuration errors |
+| **pyverge** | schema migration library | [FastStream adapter](https://github.com/JoHa-HQ/pyverge/blob/a878b83aae616488fb781b7b79eb6e4c78d49c61/docs/integrations/faststream/index.md){.external-link target="_blank"} — converts incoming and outgoing messages to the configured schema versions |
+| **req-code-kb** | call chain analysis tool | [Message consumers](https://github.com/zhanglunet/req-code-kb/blob/75a0d215544397ee541508e2fc2686a5f41e1db3/docs/chain.md#L74){.external-link target="_blank"} — traces calls starting at `@broker.subscriber` handlers |
 | **Pydantic Logfire** | observability platform from the **Pydantic** team | [FastStream integration](https://logfire.pydantic.dev/docs/integrations/event-streams/faststream/){.external-link target="_blank"} — documented and covered by CI tests |
 | **RabbitMQ** | message broker | [client libraries and developer tools](https://www.rabbitmq.com/client-libraries/devtools){.external-link target="_blank"} — **FastStream** listed among the clients in the official documentation |
 | **EMQX** | MQTT broker | [MQTT-Client-Examples](https://github.com/emqx/MQTT-Client-Examples){.external-link target="_blank"} — `mqtt-client-Python-FastStream` in the official client examples |
