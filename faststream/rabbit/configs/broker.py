@@ -66,7 +66,7 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
 
 
 @dataclass(kw_only=True)
-class RabbitBrokerConfig(BrokerConfig):
+class RabbitBrokerConfig(BrokerConfig["AioPikaFastProducer"]):
     channel_manager: "ChannelManager" = field(default_factory=FakeChannelManager)
     declarer: "RabbitDeclarer" = field(default_factory=FakeRabbitDeclarer)
     producer: "AioPikaFastProducer" = field(default_factory=FakeAioPikaFastProducer)

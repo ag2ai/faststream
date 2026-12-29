@@ -21,21 +21,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: $/.github/actions/setup
         with:
-          version: "latest"
+          python-version: "3.12"
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.10'
-
-      - name: Install dependencies
-        run: |
-          uv pip install --system httpx2
-
-      - name: Run update_releases.py script
-        run: python ./docs/update_releases.py
+      - name: Update release notes
+        run: just docs-update-release-notes
 
       - name: Check for changes
         id: git-check
@@ -47,7 +38,7 @@ jobs:
 
       - name: Create Pull Request
         if: steps.git-check.outputs.changes_detected
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ secrets.AUTOMERGE_TOKEN }}
           branch: ${{ env.BRANCH_NAME }}

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .config import NatsPublisherConfig
 
 
-class LogicPublisher(NatsCallAssertions, PublisherUsecase):
+class LogicPublisher(NatsCallAssertions, PublisherUsecase["NatsBrokerConfig"]):
     """A class to represent a NATS publisher."""
 
     __slots__ = (
@@ -35,13 +35,12 @@ class LogicPublisher(NatsCallAssertions, PublisherUsecase):
         "timeout",
     )
 
-    _outer_config: "NatsBrokerConfig"
     _call_wrapper_class = NatsHandlerCallWrapper
 
     def __init__(
         self,
         config: "NatsPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[NatsBrokerConfig, Any]",
     ) -> None:
         """Initialize NATS publisher object."""
         super().__init__(config, specification)

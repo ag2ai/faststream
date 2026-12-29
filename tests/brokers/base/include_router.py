@@ -124,6 +124,8 @@ class IncludeSubscriberTestcase(IncludeTestcase):
         router.include_router(router2)
         broker.include_router(router)
 
+        assert router2.config.broker_config is router.config
+        assert router2.config.broker_config.prefix == "1."
         assert obj._outer_config.prefix == "1.2."
 
     def test_complex_router_prefix(self) -> None:
@@ -154,15 +156,37 @@ class IncludeSubscriberTestcase(IncludeTestcase):
 
     def test_reregister_on_include_in_different_brokers(self) -> None:
         router = self.get_router()
+        child = self.get_router()
+        router.include_router(child)
         broker1 = self.get_broker()
         broker2 = self.get_broker()
 
-        broker1.include_router(router)
+        broker1.include_router(router, prefix="first.")
+        assert child.config.producer is broker1.config.producer
+
         broker2.include_router(router)
 
+        assert child.config.producer is broker2.config.producer
+        assert child.config.prefix == ""
         assert len(router.config.configs) == 2
         assert router.parent is broker2
         assert router not in broker1.routers
+
+    def test_add_config_preserves_previous_layers(self) -> None:
+        router = self.get_router(prefix="inner.")
+        original = router.config.broker_config
+        middle = self.get_router(prefix="middle.").config.broker_config
+        outer = self.get_router(prefix="outer.").config.broker_config
+
+        router.config.add_config(middle)
+        router.config.add_config(outer)
+
+        assert router.config.broker_config is outer
+        assert router.config.prefix == "outer.middle.inner."
+
+        router.config.reset()
+        assert router.config.broker_config is original
+        assert router.config.prefix == "inner."
 
 
 class IncludePublisherTestcase(IncludeTestcase):

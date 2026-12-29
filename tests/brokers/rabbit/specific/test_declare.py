@@ -605,10 +605,10 @@ class TestPublisherDeclarations:
 @pytest.mark.connected()
 class TestRobustBindings(RabbitTestcaseConfig):
     async def test_matching_active_declaration_preserves_bindings_on_restore(
-        self, settings: Any, queue: str
+        self, queue: str
     ) -> None:
         """Fixes https://github.com/ag2ai/faststream/issues/2034."""
-        broker = self.get_broker(url=settings.url)
+        broker = self.get_broker()
         async with self.patch_broker(broker):
             connection = await broker.connect()
             channel = await connection.channel()

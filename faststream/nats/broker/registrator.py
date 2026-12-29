@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     )
 
 
-class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
+class NatsRegistrator(Registrator[Msg, NatsBrokerConfig, "NatsRegistrator"]):
     """Includable to NatsBroker router.
 
     Unslotted on purpose: `NatsRouter` mixes this with `BrokerRouter`, a sibling under
@@ -48,7 +48,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
 
         super().__init__(**kwargs)
 
-    @overload  # type: ignore[override]
+    @overload
     def subscriber(
         self,
         subject: str = "",
@@ -586,7 +586,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
             include_in_schema=include_in_schema,
         )
 
-        super().subscriber(subscriber, persistent=persistent)
+        self._register_subscriber(subscriber, persistent=persistent)
 
         self._stream_builder.add_subject(stream, subscriber.subject.template)
 
@@ -598,7 +598,7 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
         )
 
     @override
-    def publisher(  # type: ignore[override]
+    def publisher(
         self,
         subject: str,
         *,
@@ -657,14 +657,14 @@ class NatsRegistrator(Registrator[Msg, NatsBrokerConfig]):
             include_in_schema=include_in_schema,
         )
 
-        super().publisher(publisher, persistent=persistent)
+        self._register_publisher(publisher, persistent=persistent)
 
         self._stream_builder.add_subject(stream, publisher.subject.template)
 
         return publisher
 
     @override
-    def include_router(  # type: ignore[override]
+    def include_router(
         self,
         router: "NatsRegistrator",
         *,

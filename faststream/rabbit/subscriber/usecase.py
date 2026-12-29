@@ -4,10 +4,13 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 import anyio
-from aio_pika.exceptions import ChannelInvalidStateError
 from typing_extensions import overload, override
 
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
+from faststream._internal.endpoint.subscriber.consume_manager import (
+    ConsumeManagerProto,
+    NoOpConsumeManager,
+)
 from faststream._internal.endpoint.subscriber.utils import default_filter
 from faststream._internal.endpoint.utils import process_msg
 from faststream._internal.types import P_HandlerParams, T_HandlerReturn
@@ -41,7 +44,9 @@ if TYPE_CHECKING:
     from .config import RabbitSubscriberConfig
 
 
-class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
+class RabbitSubscriber(
+    SubscriberUsecase["IncomingMessage", "StreamMessage[Any]", "RabbitBrokerConfig"],
+):
     """A class to handle logic for RabbitMQ message consumption."""
 
     __slots__ = (
@@ -54,13 +59,12 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         "consume_args",
     )
 
-    _outer_config: "RabbitBrokerConfig"
     _call_wrapper_class = RabbitHandlerCallWrapper
 
     def __init__(
         self,
         config: "RabbitSubscriberConfig",
-        specification: "SubscriberSpecification[Any, Any]",
+        specification: "SubscriberSpecification[RabbitBrokerConfig, Any]",
         calls: "CallsCollection[IncomingMessage]",
     ) -> None:
         # Path parameters are captured by the declared key; `^.*?` absorbs any prefix.
@@ -203,6 +207,10 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         self._post_start()
 
     @override
+    def _make_consume_manager(self) -> ConsumeManagerProto:
+        return NoOpConsumeManager()
+
+    @override
     async def _stop_receiving(self) -> None:
         self.running = False  # requeue messages dispatched awaiting cancelling queue
         if self._queue_obj is not None and self._consumer_tag is not None:
@@ -215,15 +223,11 @@ class RabbitSubscriber(SubscriberUsecase["IncomingMessage"]):
         self._queue_obj = None
 
     @override
-    async def consume(self, msg: "IncomingMessage") -> Any:
-        if not self.running and not self.__no_ack:
-            # A delivery that arrives while `stop` cancels the consumer goes back to
-            # the queue right away instead of staying unacknowledged until the channel closes.
-            with contextlib.suppress(ChannelInvalidStateError):
-                await msg.reject(requeue=True)
-            return None
-
-        return await super().consume(msg)
+    async def _process_message_on_shutdown(self, msg: "IncomingMessage") -> Any:
+        if self.__no_ack:
+            return await self.process_message(msg)
+        await msg.reject(requeue=True)
+        return None
 
     @override
     async def get_one(

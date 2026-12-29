@@ -52,7 +52,7 @@ class AioPikaParser:
             raw_message=message,
         )
 
-    async def decode_message(  # ruff: ignore[no-self-use]
+    async def decode_message(  # ruff: ignore[unused-self]
         self,
         msg: StreamMessage["IncomingMessage"],
     ) -> "DecodedMessage":

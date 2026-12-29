@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from fast_depends.use import InjectWrapper
 
     from faststream._internal.basic_types import Decorator
+    from faststream._internal.types import Decoder
     from faststream.message import StreamMessage
 
 
@@ -40,6 +41,7 @@ class FastDependsConfig:
     # To patch injection by integrations
     call_decorators: Sequence["Decorator"] = ()
     get_dependent: Callable[..., Any] | None = None
+    wrap_batch_decoder: Callable[["Decoder[Any]"], "Decoder[Any]"] | None = None
 
     @property
     def _serializer(self) -> Optional["SerializerProto"]:
@@ -58,6 +60,7 @@ class FastDependsConfig:
             context=ContextRepoComposition(value.context, self.context),
             call_decorators=(*value.call_decorators, *self.call_decorators),
             get_dependent=self.get_dependent or value.get_dependent,
+            wrap_batch_decoder=self.wrap_batch_decoder or value.wrap_batch_decoder,
         )
 
     def build_call(

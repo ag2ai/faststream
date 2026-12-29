@@ -1,13 +1,14 @@
-from typing import TYPE_CHECKING, Any, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, Optional, Protocol, TypeVar
 
+from faststream._internal.kafka.decoder import decode_kafka_message
 from faststream._internal.utils.path import match_path
+from faststream.kafka._constants import NULL_VALUE_SIZE
 from faststream.kafka.message import (
     FAKE_CONSUMER,
     ConsumerProtocol,
     KafkaMessage,
-    KafkaRawMessage,
+    KafkaRawT,
 )
-from faststream.message import decode_message
 
 if TYPE_CHECKING:
     from re import Pattern
@@ -18,6 +19,15 @@ if TYPE_CHECKING:
     from faststream.message import StreamMessage
 
 
+_RecordT = TypeVar("_RecordT", bound="ConsumerRecord[Any, Any]")
+
+
+class _MessageFactory(Protocol):
+    def __call__(
+        self, *, raw_message: KafkaRawT, consumer: ConsumerProtocol, **kwargs: Any
+    ) -> KafkaMessage[KafkaRawT]: ...
+
+
 class AioKafkaParser:
     """A class to parse Kafka messages."""
 
@@ -26,24 +36,26 @@ class AioKafkaParser:
         "msg_class",
         "regex",
     )
+    msg_class: _MessageFactory
+    _consumer: ConsumerProtocol
 
     def __init__(
         self,
-        msg_class: type[KafkaMessage],
+        msg_class: type[KafkaMessage[Any]],
         regex: Optional["Pattern[str]"],
     ) -> None:
         self.msg_class = msg_class
         self.regex = regex
 
-        self._consumer: ConsumerProtocol = FAKE_CONSUMER
+        self._consumer = FAKE_CONSUMER
 
     def _setup(self, consumer: ConsumerProtocol) -> None:
         self._consumer = consumer
 
     async def parse_message(
         self,
-        message: Union["ConsumerRecord", "KafkaRawMessage"],
-    ) -> "StreamMessage[ConsumerRecord]":
+        message: _RecordT,
+    ) -> KafkaMessage[_RecordT]:
         """Parses a Kafka message."""
         headers = {
             key: value.decode(errors="replace")
@@ -51,8 +63,11 @@ class AioKafkaParser:
             if value is not None
         }
 
+        # aiokafka computes the wire size before calling a user deserializer.
+        has_body = message.serialized_value_size != NULL_VALUE_SIZE
         return self.msg_class(
             body=message.value or b"",
+            has_body=has_body,
             headers=headers,
             reply_to=headers.get("reply_to", ""),
             content_type=headers.get("content-type"),
@@ -63,12 +78,12 @@ class AioKafkaParser:
             consumer=getattr(message, "consumer", self._consumer),
         )
 
-    async def decode_message(  # ruff: ignore[no-self-use]
+    async def decode_message(  # ruff: ignore[unused-self]
         self,
-        msg: "StreamMessage[ConsumerRecord]",
+        msg: "StreamMessage[_RecordT]",
     ) -> "DecodedMessage":
         """Decodes a message."""
-        return decode_message(msg)
+        return decode_kafka_message(msg)
 
 
 class AioKafkaBatchParser(AioKafkaParser):
@@ -76,8 +91,8 @@ class AioKafkaBatchParser(AioKafkaParser):
 
     async def parse_batch(
         self,
-        message: tuple["ConsumerRecord", ...],
-    ) -> "StreamMessage[tuple[ConsumerRecord, ...]]":
+        message: tuple[_RecordT, ...],
+    ) -> KafkaMessage[tuple[_RecordT, ...]]:
         """Parses a batch of messages from a Kafka consumer."""
         body: list[Any] = []
         batch_headers: list[dict[str, str]] = []
@@ -99,6 +114,9 @@ class AioKafkaBatchParser(AioKafkaParser):
             body=body,
             headers=headers,
             batch_headers=batch_headers,
+            _batch_body_missing=tuple(
+                record.serialized_value_size == NULL_VALUE_SIZE for record in message
+            ),
             reply_to=headers.get("reply_to", ""),
             content_type=headers.get("content-type"),
             message_id=f"{first.offset}-{last.offset}-{first.timestamp}",
@@ -110,10 +128,9 @@ class AioKafkaBatchParser(AioKafkaParser):
 
     async def decode_batch(
         self,
-        msg: "StreamMessage[tuple[ConsumerRecord, ...]]",
+        msg: "StreamMessage[tuple[_RecordT, ...]]",
     ) -> "DecodedMessage":
         """Decode a batch of messages."""
-        # super() should be here due python can't find it in comprehension
-        super_obj = cast("AioKafkaParser", super())
+        parse_message = super().parse_message
 
-        return [decode_message(await super_obj.parse_message(m)) for m in msg.raw_message]
+        return [decode_kafka_message(await parse_message(m)) for m in msg.raw_message]

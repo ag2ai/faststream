@@ -6,6 +6,7 @@ from faststream._internal.configs import (
     SubscriberUsecaseConfig,
 )
 from faststream._internal.constants import EMPTY
+from faststream.message import StreamMessage
 from faststream.middlewares import AckPolicy
 from faststream.nats.configs import NatsBrokerConfig
 
@@ -23,7 +24,9 @@ class NatsSubscriberSpecificationConfig(SubscriberSpecificationConfig):
 
 
 @dataclass(kw_only=True)
-class NatsSubscriberConfig(SubscriberUsecaseConfig):
+class NatsSubscriberConfig(
+    SubscriberUsecaseConfig[Any, StreamMessage[Any], NatsBrokerConfig]
+):
     _outer_config: "NatsBrokerConfig" = field(default_factory=NatsBrokerConfig)
 
     subject: str

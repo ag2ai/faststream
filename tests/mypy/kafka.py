@@ -20,7 +20,12 @@ from faststream.kafka import (
 )
 from faststream.kafka.call_wrapper import KafkaHandlerCallWrapper
 from faststream.kafka.fastapi import KafkaRouter as FastAPIRouter
+from faststream.kafka.message import (
+    KafkaAckableMessage,
+    KafkaMessage as KafkaMessageClass,
+)
 from faststream.kafka.opentelemetry import KafkaTelemetryMiddleware
+from faststream.kafka.parser import AioKafkaBatchParser, AioKafkaParser
 from faststream.kafka.prometheus import KafkaPrometheusMiddleware
 from faststream.kafka.publisher import BatchPublisher, DefaultPublisher
 from faststream.kafka.subscriber.usecase import (
@@ -432,7 +437,26 @@ async def check_publisher_headers(
     KafkaPublisher("test", headers=headers)
 
 
+async def check_parser_message_types(record: ConsumerRecord[str, bytes]) -> None:
+    single = AioKafkaParser(msg_class=KafkaMessageClass, regex=None)
+    batch = AioKafkaBatchParser(msg_class=KafkaAckableMessage, regex=None)
+
+    message = await single.parse_message(record)
+    assert_type(message.raw_message, ConsumerRecord[str, bytes])
+    assert_type(message.tombstone, bool)
+    await single.decode_message(message)
+
+    messages = await batch.parse_batch((record,))
+    assert_type(messages.raw_message, tuple[ConsumerRecord[str, bytes], ...])
+    assert_type(messages.batch_tombstones, tuple[bool, ...])
+    await batch.decode_batch(messages)
+
+
 def check_raw_header_types(message: KafkaMessage) -> None:
+    assert_type(
+        message.raw_message,
+        ConsumerRecord[Any, Any] | tuple[ConsumerRecord[Any, Any], ...],
+    )
     assert_type(message.raw_headers, dict[str, bytes | None])
     assert_type(message.batch_raw_headers, list[dict[str, bytes | None]])
 

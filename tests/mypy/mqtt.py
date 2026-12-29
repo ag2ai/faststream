@@ -107,6 +107,14 @@ async def check_call_assertions_take_the_mqtt_fields(
     await publisher.assert_any_call(qos=QoS.AT_MOST_ONCE, retain=False)
 
 
+MQTTBroker(routers=[MQTTRouter()])
+MQTTBroker().include_router(MQTTRouter())
+MQTTBroker().include_routers(MQTTRouter())
+
+MQTTRouter(routers=[MQTTRouter()])
+MQTTRouter().include_router(MQTTRouter())
+MQTTRouter().include_routers(MQTTRouter())
+
 FastAPIRouter(
     receive_maximum=10,
     maximum_packet_size=4096,

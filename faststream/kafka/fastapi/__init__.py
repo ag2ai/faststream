@@ -29,4 +29,4 @@ __all__ = (
 
 KafkaMessage = Annotated[KM, Context("message")]
 KafkaBroker = Annotated[KB, Context("broker")]
-KafkaProducer = Annotated[AioKafkaFastProducer, Context("broker._producer")]
+KafkaProducer = Annotated[AioKafkaFastProducer, Context("broker.config.producer")]

@@ -4,14 +4,23 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from aiokafka import AIOKafkaConsumer, ConsumerRebalanceListener
+from aiokafka import (
+    AIOKafkaConsumer,
+    AIOKafkaProducer,
+    ConsumerRebalanceListener,
+    ConsumerRecord,
+)
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
 from faststream import AckPolicy
 from faststream.exceptions import AckMessage
 from faststream.kafka import KafkaBroker, KafkaMessage, TopicPartition
 from faststream.kafka.helpers.rebalance_listener import _LoggingListener
-from tests.brokers.base.consume import BrokerRealConsumeTestcase
+from faststream.kafka.publisher.producer import AioKafkaFastProducerImpl
+from tests.brokers.base.consume import (
+    BrokerRealConsumeTestcase,
+    KafkaTombstoneConsumeTestcase,
+)
 from tests.tools import spy_decorator
 
 from .basic import KafkaTestcaseConfig
@@ -357,12 +366,9 @@ class TestConsume(KafkaTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(consume_broker) as br:
             await br.start()
 
-            producer: Any = br._producer
             await asyncio.wait(
                 (
-                    asyncio.create_task(
-                        producer._producer.producer.send(queue, key=b""),
-                    ),
+                    asyncio.create_task(_get_native_producer(br).send(queue, key=b"")),
                     asyncio.create_task(event.wait()),
                 ),
                 timeout=3,
@@ -389,12 +395,9 @@ class TestConsume(KafkaTestcaseConfig, BrokerRealConsumeTestcase):
         async with self.patch_broker(consume_broker) as br:
             await br.start()
 
-            producer: Any = br._producer
             await asyncio.wait(
                 (
-                    asyncio.create_task(
-                        producer._producer.producer.send(queue, key=b""),
-                    ),
+                    asyncio.create_task(_get_native_producer(br).send(queue, key=b"")),
                     asyncio.create_task(event.wait()),
                 ),
                 timeout=3,
@@ -436,9 +439,9 @@ class TestConsume(KafkaTestcaseConfig, BrokerRealConsumeTestcase):
                 timeout=3,
             )
 
-        assert event.is_set()
-        assert event2.is_set()
-        assert mock.call_count == 2, mock.call_count
+            assert event.is_set()
+            assert event2.is_set()
+            assert mock.call_count == 2, mock.call_count
 
     @pytest.mark.asyncio()
     @pytest.mark.slow()
@@ -669,3 +672,34 @@ async def create_topic(topic: str, partitions: int) -> None:
         ])
     finally:
         await admin_client.close()
+
+
+@pytest.mark.kafka()
+@pytest.mark.connected()
+class TestTombstoneConsume(KafkaTestcaseConfig, KafkaTombstoneConsumeTestcase):
+    async def publish_native_records(
+        self,
+        broker: KafkaBroker,
+        topic: str,
+        records: tuple[tuple[bytes, bytes | None, str], ...],
+    ) -> None:
+        native_producer = _get_native_producer(broker)
+        for key, value, content_type in records:
+            await native_producer.send_and_wait(
+                topic,
+                value=value,
+                key=key,
+                headers=[("content-type", content_type.encode())],
+                partition=0,
+            )
+
+    def get_native_record_fields(
+        self, record: ConsumerRecord[bytes, bytes | None]
+    ) -> tuple[bytes, bytes | None, int]:
+        return record.key, record.value, record.partition
+
+
+def _get_native_producer(broker: KafkaBroker) -> AIOKafkaProducer:
+    producer = broker.config.producer
+    assert isinstance(producer, AioKafkaFastProducerImpl)
+    return producer._producer.producer

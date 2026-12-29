@@ -1,10 +1,11 @@
-from typing import Any, Protocol, Union
+from typing import Any, Protocol, TypeAlias
 
 from aiokafka import (
     AIOKafkaConsumer,
     ConsumerRecord,
     TopicPartition as AIOKafkaTopicPartition,
 )
+from typing_extensions import TypeVar
 
 from faststream.message import AckStatus, StreamMessage
 
@@ -43,23 +44,36 @@ class KafkaRawMessage(ConsumerRecord[Any, Any]):  # type: ignore[misc]
     consumer: AIOKafkaConsumer
 
 
-class KafkaMessage(
-    StreamMessage[
-        Union[
-            "ConsumerRecord[Any, Any]",
-            tuple["ConsumerRecord[Any, Any]", ...],
-        ]
-    ],
-):
+_KafkaRaw: TypeAlias = ConsumerRecord[Any, Any] | tuple[ConsumerRecord[Any, Any], ...]
+KafkaRawT = TypeVar("KafkaRawT", bound=_KafkaRaw, default=_KafkaRaw)
+
+
+class KafkaMessage(StreamMessage[KafkaRawT]):
     """Represents a Kafka message in the FastStream framework.
 
     This class extends `StreamMessage` and is specialized for handling Kafka ConsumerRecord objects.
     """
 
-    def __init__(self, *args: Any, consumer: ConsumerProtocol, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+    def __init__(
+        self,
+        raw_message: KafkaRawT,
+        *args: Any,
+        consumer: ConsumerProtocol,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(raw_message, *args, **kwargs)
         self.consumer = consumer
         self.committed = AckStatus.ACKED
+
+    @property
+    def tombstone(self) -> bool:
+        """Whether this single record has a null Kafka value."""
+        return not self.has_body
+
+    @property
+    def batch_tombstones(self) -> tuple[bool, ...]:
+        """Whether each record has a null Kafka value, in raw message order."""
+        return self.batch_body_missing
 
     @property
     def raw_headers(self) -> dict[str, bytes | None]:
@@ -79,9 +93,9 @@ class KafkaMessage(
         return []
 
 
-class KafkaAckableMessage(KafkaMessage):
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+class KafkaAckableMessage(KafkaMessage[KafkaRawT]):
+    def __init__(self, raw_message: KafkaRawT, *args: Any, **kwargs: Any) -> None:
+        super().__init__(raw_message, *args, **kwargs)
         self.committed = None
 
     async def ack(self) -> None:

@@ -12,8 +12,6 @@ from nats.js.api import PubAck
 
 from faststream.nats import NatsBroker
 
-from .settings import Settings
-
 pytestmark = [pytest.mark.asyncio(), pytest.mark.nats()]
 
 RequestTransport: TypeAlias = tuple[NatsBroker, Client, list[bytes]]
@@ -62,11 +60,8 @@ async def test_failed_reply_limit_setup_removes_reply_subscription(
 
 
 @pytest.mark.connected()
-async def test_real_timed_out_requests_remove_reply_subscriptions(
-    settings: Settings,
-    queue: str,
-) -> None:
-    async with NatsBroker(settings.url) as broker:
+async def test_real_timed_out_requests_remove_reply_subscriptions(queue: str) -> None:
+    async with NatsBroker() as broker:
         connection = await broker.connect()
         jetstream = connection.jetstream()
         await jetstream.add_stream(name=queue, subjects=[queue])

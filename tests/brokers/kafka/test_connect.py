@@ -1,28 +1,21 @@
 import asyncio
-from typing import Any
 from unittest.mock import patch
 
 import pytest
 from aiokafka import AIOKafkaProducer
 
 from faststream._internal._compat import ExceptionGroup
-from faststream.kafka import KafkaBroker
 from tests.brokers.base.connection import BrokerConnectionTestcase
 
-from .settings import Settings
+from .basic import KafkaTestcaseConfig
 
 
 @pytest.mark.kafka()
 @pytest.mark.connected()
-class TestConnection(BrokerConnectionTestcase):
-    broker = KafkaBroker
-
-    def get_broker_args(self, settings: Settings) -> dict[str, Any]:
-        return {"bootstrap_servers": settings.url}
-
+class TestConnection(KafkaTestcaseConfig, BrokerConnectionTestcase):
     @pytest.mark.asyncio()
-    async def test_disconnect_after_subscriber_failure(self, settings: Settings) -> None:
-        broker = KafkaBroker(settings.url)
+    async def test_disconnect_after_subscriber_failure(self) -> None:
+        broker = self.get_broker()
         subscriber = broker.subscriber("events")
         config = broker.config.broker_config
         error = RuntimeError("subscriber stop failed")
@@ -39,10 +32,8 @@ class TestConnection(BrokerConnectionTestcase):
         assert config.producer.closed
 
     @pytest.mark.asyncio()
-    async def test_context_exit_after_subscriber_failure(
-        self, settings: Settings
-    ) -> None:
-        broker = KafkaBroker(settings.url)
+    async def test_context_exit_after_subscriber_failure(self) -> None:
+        broker = self.get_broker()
         subscriber = broker.subscriber("events")
         config = broker.config.broker_config
         error = RuntimeError("subscriber stop failed")
@@ -59,8 +50,8 @@ class TestConnection(BrokerConnectionTestcase):
         assert config.producer.closed
 
     @pytest.mark.asyncio()
-    async def test_disconnect_after_admin_close_failure(self, settings: Settings) -> None:
-        broker = KafkaBroker(settings.url)
+    async def test_disconnect_after_admin_close_failure(self) -> None:
+        broker = self.get_broker()
         config = broker.config.broker_config
         await broker.connect()
         client = config.admin_client
@@ -82,10 +73,8 @@ class TestConnection(BrokerConnectionTestcase):
         assert config.producer.closed
 
     @pytest.mark.asyncio()
-    async def test_reconnect_after_producer_stop_failure(
-        self, settings: Settings
-    ) -> None:
-        broker = KafkaBroker(settings.url)
+    async def test_reconnect_after_producer_stop_failure(self) -> None:
+        broker = self.get_broker()
         config = broker.config.broker_config
         stop = AIOKafkaProducer.stop
         error = RuntimeError("producer stop failed")
@@ -110,10 +99,8 @@ class TestConnection(BrokerConnectionTestcase):
             assert not config.producer.closed
 
     @pytest.mark.asyncio()
-    async def test_subscriber_error_preserved_on_disconnect_failure(
-        self, settings: Settings
-    ) -> None:
-        broker = KafkaBroker(settings.url)
+    async def test_subscriber_error_preserved_on_disconnect_failure(self) -> None:
+        broker = self.get_broker()
         subscriber = broker.subscriber("events")
         error = RuntimeError("subscriber stop failed")
         producer = broker.config.broker_config.producer
@@ -134,10 +121,8 @@ class TestConnection(BrokerConnectionTestcase):
         assert cause.exceptions == (error,)
 
     @pytest.mark.asyncio()
-    async def test_disconnect_when_stop_is_cancelled(
-        self, settings: Settings, event: asyncio.Event
-    ) -> None:
-        broker = KafkaBroker(settings.url)
+    async def test_disconnect_when_stop_is_cancelled(self, event: asyncio.Event) -> None:
+        broker = self.get_broker()
         subscriber = broker.subscriber("events")
 
         async def stop_subscriber() -> None:

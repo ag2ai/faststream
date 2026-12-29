@@ -16,6 +16,7 @@ from .basic import RedisTestcaseConfig
 
 
 @pytest.mark.redis()
+@pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 class TestCustomStreamMessage:
     async def test_single_message_from_raw_payload(self, async_mock: AsyncMock) -> None:
@@ -98,6 +99,7 @@ class TestCustomParser(RedisTestcaseConfig, CustomParserTestcase):
     ),
 )
 @pytest.mark.redis()
+@pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 async def test_binary_message_encode_parse(input: Any, should_be: bytes) -> None:
     raw_message = await BinaryMessageFormatV1.encode(
@@ -108,6 +110,7 @@ async def test_binary_message_encode_parse(input: Any, should_be: bytes) -> None
 
 
 @pytest.mark.redis()
+@pytest.mark.redis_cluster()
 def test_parse_json_with_binary_format() -> None:
     message = b'{"headers": {"correlation_id": 1, "reply_to": "service1", "content-type": "plain/text"}, "data": "hello"}'
     headers_should_be = {
@@ -133,6 +136,7 @@ def test_parse_json_with_binary_format() -> None:
     ),
 )
 @pytest.mark.redis()
+@pytest.mark.redis_cluster()
 @pytest.mark.asyncio()
 async def test_binary_message_headers_encode_parse(
     headers: dict[str, str] | None,

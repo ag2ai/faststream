@@ -1,6 +1,7 @@
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -12,6 +13,12 @@ from faststream.response.response import (
 )
 
 from .basic import BaseTestcaseConfig
+
+
+class LengthOnlyBatch(tuple[Any, ...]):
+    def __bool__(self) -> bool:
+        msg = "a batch uses the sequence length"
+        raise AssertionError(msg)
 
 
 class BasePublishCommandTestcase:
@@ -41,6 +48,7 @@ class BatchPublishCommandTestcase(BasePublishCommandTestcase):
             pytest.param("", ("",), id="Empty String Response"),
             pytest.param(b"", (b"",), id="Empty Bytes Response"),
             pytest.param([1, 2, 3], (1, 2, 3), id="Sequence Data"),
+            pytest.param(LengthOnlyBatch((1, 2)), (1, 2), id="length-only-sequence"),
             pytest.param(
                 [0, 1, 2],
                 (0, 1, 2),
@@ -81,6 +89,7 @@ class BatchPublishCommandTestcase(BasePublishCommandTestcase):
         assert cmd.extra_bodies == ()
 
 
+TOMBSTONE_INPUT = object()
 BODY_A, BODY_B, BODY_C = "body-A", "body-B", "body-C"
 
 
@@ -112,6 +121,48 @@ SHUFFLED = (
 
 # (original (body, key) pairs, batch_bodies mutation, expected (body, key) pairs)
 KEY_ALIGNMENT_CASES = (
+    pytest.param(
+        ((None, b"keep"), (TOMBSTONE_INPUT, b"delete")),
+        keep,
+        ((b"", b"keep"), (None, b"delete")),
+        id="none-then-tombstone",
+    ),
+    pytest.param(
+        ((TOMBSTONE_INPUT, b"delete"), (None, b"keep")),
+        keep,
+        ((None, b"delete"), (b"", b"keep")),
+        id="tombstone-then-none",
+    ),
+    pytest.param(
+        ((b"", b"keep"), (TOMBSTONE_INPUT, b"delete")),
+        reverse,
+        ((None, b"delete"), (b"", b"keep")),
+        id="reversed-tombstone-and-empty-value",
+    ),
+    pytest.param(
+        ((TOMBSTONE_INPUT, b"A"), (b"live", b"A"), (TOMBSTONE_INPUT, b"B")),
+        reverse,
+        ((None, b"B"), (b"live", b"A"), (None, b"A")),
+        id="reversed-distinct-tombstones",
+    ),
+    pytest.param(
+        ((None, b"empty"), (BODY_A, b"keep")),
+        keep,
+        ((b"", b"empty"), (BODY_A, b"keep")),
+        id="none-first",
+    ),
+    pytest.param(
+        ((BODY_A, b"keep"), (None, b"empty")),
+        reverse,
+        ((b"", b"empty"), (BODY_A, b"keep")),
+        id="none-reordered-to-first",
+    ),
+    pytest.param(
+        ((BODY_A, b"keep"), (None, b"empty")),
+        lambda bodies: LengthOnlyBatch(reversed(bodies)),
+        ((b"", b"empty"), (BODY_A, b"keep")),
+        id="length-only-batch-reordered",
+    ),
     pytest.param(
         ((BODY_A, b"key-A"), (BODY_B, b"key-B")),
         reverse,
@@ -186,11 +237,51 @@ class BatchKeysTestcase(BaseTestcaseConfig[Any]):
 
     publish_command_cls: type[BatchPublishCommand]
     publish_message_cls: type[Any]
+    tombstone: bytes
 
     @staticmethod
     def get_message_key(raw_message: Any) -> bytes:
         key: bytes = raw_message.key
         return key
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(
+        "repeated_index",
+        (
+            pytest.param(0, id="repeat-first"),
+            pytest.param(1, id="repeat-second"),
+        ),
+    )
+    async def test_publish_middleware_rejects_repeated_tombstone(
+        self, queue: str, mock: MagicMock, repeated_index: int
+    ) -> None:
+        """Fixes https://github.com/ag2ai/faststream/pull/3388#discussion_r4689359756."""
+
+        class RepeatingMiddleware(BaseMiddleware):
+            async def publish_scope(
+                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+            ) -> Any:
+                body = cmd.batch_bodies[repeated_index]
+                cmd.batch_bodies = (body, body)
+                return await call_next(cmd)
+
+        broker = self.get_broker(middlewares=(RepeatingMiddleware,))
+        args, kwargs = self.get_subscriber_params(queue, batch=True)
+
+        @broker.subscriber(*args, **kwargs)
+        async def handler(_: Any) -> None:
+            mock()
+
+        async with self.patch_broker(broker) as br:
+            with pytest.raises(ValueError, match="Cannot identify the Kafka tombstone"):
+                await br.publish_batch(
+                    self.publish_message_cls(self.tombstone, key=b"first"),
+                    self.publish_message_cls(self.tombstone, key=b"second"),
+                    topic=queue,
+                    partition=0,
+                )
+
+        mock.assert_not_called()
 
     @pytest.mark.asyncio()
     @pytest.mark.parametrize(
@@ -215,23 +306,103 @@ class BatchKeysTestcase(BaseTestcaseConfig[Any]):
                 return await call_next(cmd)
 
         broker = self.get_broker(apply_types=True, middlewares=(MutatingMiddleware,))
-
+        args, kwargs = self.get_subscriber_params(queue, batch=True)
         received: list[Any] = []
 
-        @broker.subscriber(queue, batch=True)
+        @broker.subscriber(*args, **kwargs)
         async def handler(msgs: Any, raw: Any = Context("message")) -> None:
-            received.extend(
-                zip(
-                    msgs,
-                    (self.get_message_key(m) for m in raw.raw_message),
-                    strict=True,
-                ),
-            )
+            for msg, record in zip(msgs, raw.raw_message, strict=True):
+                value = record.value() if callable(record.value) else record.value
+                received.append((
+                    None if value is None else msg,
+                    self.get_message_key(record),
+                ))
 
         async with self.patch_broker(broker) as br:
             await br.start()
             await br.publish_batch(
-                *(self.publish_message_cls(body, key=key) for body, key in pairs),
+                *(
+                    self.publish_message_cls(
+                        self.tombstone if body is TOMBSTONE_INPUT else body, key=key
+                    )
+                    for body, key in pairs
+                ),
                 topic=queue,
+                partition=0,
             )
-        assert Counter(received) == Counter(expected)
+        unique_bodies = len({body for body, _ in expected}) == len(expected)
+        if unique_bodies or any(body is TOMBSTONE_INPUT for body, _ in pairs):
+            assert received == list(expected)
+        else:
+            assert [body for body, _ in received] == [body for body, _ in expected]
+            assert Counter(received) == Counter(expected)
+
+    @pytest.mark.asyncio()
+    async def test_none_batch_bodies_follow_publish_entry_point(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        class CaptureBodies(BaseMiddleware):
+            async def publish_scope(
+                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+            ) -> Any:
+                mock(cmd.batch_bodies)
+                return await call_next(cmd)
+
+        broker = self.get_broker(middlewares=(CaptureBodies,))
+        async with self.patch_broker(broker) as br:
+            await br.publish(None, queue)
+
+        mock.assert_called_once_with(())
+
+    @pytest.mark.asyncio()
+    async def test_none_batch_bodies_follow_publisher_entry_point(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        class CaptureBodies(BaseMiddleware):
+            async def publish_scope(
+                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+            ) -> Any:
+                mock(cmd.batch_bodies)
+                return await call_next(cmd)
+
+        broker = self.get_broker(middlewares=(CaptureBodies,))
+        publisher = broker.publisher(queue)
+        async with self.patch_broker(broker):
+            await publisher.publish(None)
+
+        mock.assert_called_once_with(())
+
+    @pytest.mark.asyncio()
+    async def test_none_batch_bodies_follow_publish_batch_entry_point(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        class CaptureBodies(BaseMiddleware):
+            async def publish_scope(
+                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+            ) -> Any:
+                mock(cmd.batch_bodies)
+                return await call_next(cmd)
+
+        broker = self.get_broker(middlewares=(CaptureBodies,))
+        async with self.patch_broker(broker) as br:
+            await br.publish_batch(None, topic=queue)
+
+        mock.assert_called_once_with((None,))
+
+    @pytest.mark.asyncio()
+    async def test_none_batch_bodies_follow_publisher_batch_entry_point(
+        self, queue: str, mock: MagicMock
+    ) -> None:
+        class CaptureBodies(BaseMiddleware):
+            async def publish_scope(
+                self, call_next: Callable[[Any], Awaitable[Any]], cmd: Any
+            ) -> Any:
+                mock(cmd.batch_bodies)
+                return await call_next(cmd)
+
+        broker = self.get_broker(middlewares=(CaptureBodies,))
+        publisher = broker.publisher(queue, batch=True)
+        async with self.patch_broker(broker):
+            await publisher.publish(None)
+
+        mock.assert_called_once_with((None,))

@@ -44,6 +44,7 @@ from faststream.asgi.factories.asyncapi.try_it_out import TryItOutProcessor
 from faststream.middlewares import BaseMiddleware
 from faststream.specification.asyncapi.site import get_asyncapi_html
 
+from ._compat import wrap_batch_decoder
 from .config import FastAPIConfig
 from .get_dependant import get_fastapi_dependant
 from .route import wrap_callable_to_fastapi_compatible
@@ -149,6 +150,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
             broker,
             config=FastDependsConfig(
                 get_dependent=get_fastapi_dependant,
+                wrap_batch_decoder=wrap_batch_decoder,
                 context=context or ContextRepo(),
             ),
             specification=specification,
@@ -250,8 +252,8 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         """A function decorator for subscribing to a message queue."""
         dependencies = (*self.dependencies, *dependencies)
 
-        sub = self.broker.subscriber(  # type: ignore[call-arg]
-            *extra,  # type: ignore[arg-type]
+        sub = self.broker.subscriber(
+            *extra,
             dependencies=dependencies,
             **broker_kwargs,
         )

@@ -5,25 +5,29 @@ from faststream._internal.constants import EMPTY
 from faststream._internal.types import MsgTypeWithFallback, StreamMsgType
 from faststream.middlewares import AckPolicy
 
+from .broker import BrokerConfigType_co
+
 if TYPE_CHECKING:
     from faststream._internal.types import Decoder, Parser
 
-    from .broker import BrokerConfig
+
+@dataclass(kw_only=True)
+class EndpointConfig(Generic[BrokerConfigType_co]):
+    _outer_config: BrokerConfigType_co
 
 
 @dataclass(kw_only=True)
-class EndpointConfig:
-    _outer_config: "BrokerConfig"
-
-
-@dataclass(kw_only=True)
-class PublisherUsecaseConfig(EndpointConfig):
+class PublisherUsecaseConfig(
+    EndpointConfig[BrokerConfigType_co],
+    Generic[BrokerConfigType_co],
+):
     pass
 
 
 @dataclass(kw_only=True)
 class SubscriberUsecaseConfig(
-    EndpointConfig, Generic[MsgTypeWithFallback, StreamMsgType]
+    EndpointConfig[BrokerConfigType_co],
+    Generic[MsgTypeWithFallback, StreamMsgType, BrokerConfigType_co],
 ):
     no_reply: bool = False
 

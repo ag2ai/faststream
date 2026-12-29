@@ -41,7 +41,7 @@ class TestTelemetry(RabbitTestcaseConfig, LocalTelemetryTestcase):
         msg: str,
         parent_span_id: int | None = None,
     ) -> None:
-        attrs = span.attributes or {}
+        attrs = span.attributes
         assert attrs[SpanAttr.MESSAGING_SYSTEM] == self.messaging_system
         assert attrs[SpanAttr.MESSAGING_MESSAGE_CONVERSATION_ID] == IsUUID
         assert attrs[SpanAttr.MESSAGING_RABBITMQ_DESTINATION_ROUTING_KEY] == queue

@@ -4,6 +4,7 @@ import json
 from abc import abstractmethod
 from typing import Any
 from unittest.mock import Mock
+from weakref import ref
 
 import anyio
 import pytest
@@ -27,6 +28,38 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
     @abstractmethod
     def get_fake_producer_class(self) -> type:
         raise NotImplementedError
+
+    @pytest.mark.asyncio()
+    async def test_subscriber_has_no_reference_cycles(self, queue: str) -> None:
+        broker = self.get_broker()
+        args, kwargs = self.get_subscriber_params(queue, persistent=False)
+
+        gc.disable()
+        try:
+            sub = broker.subscriber(*args, **kwargs)
+            sub.consume_manager = sub._make_consume_manager()
+            sub_ref = ref(sub)
+            del sub
+            assert sub_ref() is None
+        finally:
+            gc.enable()
+
+    @pytest.mark.asyncio()
+    async def test_broker_keeps_only_persistent_endpoints(self, queue: str) -> None:
+        broker = self.get_broker()
+        args, kwargs = self.get_subscriber_params(queue)
+        persistent_subscriber = ref(broker.subscriber(*args, **kwargs))
+        persistent_publisher = ref(broker.publisher(queue))
+
+        subscriber = broker.subscriber(*args, **kwargs, persistent=False)
+        publisher = broker.publisher(queue, persistent=False)
+        assert subscriber in broker.subscribers
+        assert publisher in broker.publishers
+
+        del subscriber, publisher
+        gc.collect()
+        assert broker.subscribers == [persistent_subscriber()]
+        assert broker.publishers == [persistent_publisher()]
 
     @pytest.mark.asyncio()
     async def test_correct_clean_fake_subscribers(self) -> None:
@@ -223,19 +256,19 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
         async with test_broker:
             await test_broker.start()
 
-            old_producer = test_broker._producer
+            old_producer = test_broker.config.producer
 
             async with self.patch_broker(test_broker) as br:
                 assert isinstance(br.start, Mock)
                 assert isinstance(br._connect, Mock)
                 assert isinstance(br.stop, Mock)
-                assert isinstance(br._producer, fake_producer_cls)
+                assert isinstance(br.config.producer, fake_producer_cls)
 
             assert not isinstance(br.start, Mock)
             assert not isinstance(br._connect, Mock)
             assert not isinstance(br.stop, Mock)
             assert br._connection is not None
-            assert br._producer == old_producer
+            assert br.config.producer == old_producer
 
     @pytest.mark.asyncio()
     async def test_broker_with_real_doesnt_get_patched(self) -> None:
@@ -249,7 +282,7 @@ class BrokerTestclientTestcase(BrokerPublishTestcase, BrokerConsumeTestcase):
                 assert not isinstance(br._connect, Mock)
                 assert not isinstance(br.stop, Mock)
                 assert br._connection is not None
-                assert br._producer is not None
+                assert br.config.producer is not None
 
     @pytest.mark.asyncio()
     async def test_broker_with_real_patches_publishers_and_subscribers(

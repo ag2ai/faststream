@@ -2,6 +2,7 @@ from .broker import (
     BrokerConfig,
     BrokerConfigType_co,
     ConfigComposition,
+    RouterConfig,
     UnderlyingDriverAnnotation,
     UnderlyingDriverAnnotations,
 )
@@ -17,6 +18,7 @@ __all__ = (
     "ConfigComposition",
     "PublisherSpecificationConfig",
     "PublisherUsecaseConfig",
+    "RouterConfig",
     "SubscriberSpecificationConfig",
     "SubscriberUsecaseConfig",
     "UnderlyingDriverAnnotation",

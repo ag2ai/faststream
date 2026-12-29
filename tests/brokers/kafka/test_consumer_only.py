@@ -30,40 +30,45 @@ class TestConsumerOnly:
         config.producer.connect = AsyncMock()
 
         with (
-            patch(
-                "faststream.kafka.configs.broker.aiokafka.AIOKafkaProducer"
-            ) as producer_cls,
+            patch("faststream.kafka.configs.broker.AioKafkaDriver") as producer_cls,
+            patch("aiokafka.AIOKafkaConsumer") as consumer_cls,
             patch(
                 "faststream.kafka.helpers.admin.aiokafka.admin.client.AIOKafkaAdminClient"
             ) as admin_cls,
         ):
             await config.connect(bootstrap_servers="localhost:9092")
+            config.consumer_builder()
 
         producer_cls.assert_not_called()
         admin_cls.assert_not_called()
         config.producer.connect.assert_not_called()
-        # The consumer builder still gets wired up so subscribers work.
-        assert callable(config.builder)
+        consumer_cls.assert_called_once_with(bootstrap_servers="localhost:9092")
 
     @pytest.mark.asyncio()
-    async def test_connect_creates_producer_and_admin_by_default(self) -> None:
+    async def test_connect_creates_producer_and_admin_by_default(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("faststream.kafka._compat.AIOKAFKA_V013", True)
+        monkeypatch.setattr("faststream.kafka._compat.AIOKAFKA_V014", True)
         config = KafkaBrokerConfig()
         config.producer = MagicMock()
         config.producer.connect = AsyncMock()
 
         with (
-            patch(
-                "faststream.kafka.configs.broker.aiokafka.AIOKafkaProducer"
-            ) as producer_cls,
+            patch("faststream.kafka.configs.broker.AioKafkaDriver") as producer_cls,
             patch(
                 "faststream.kafka.helpers.admin.aiokafka.admin.client.AIOKafkaAdminClient"
             ) as admin_cls,
         ):
             admin_cls.return_value.start = AsyncMock()
-            await config.connect(bootstrap_servers="localhost:9092")
+            await config.connect(
+                bootstrap_servers="localhost:9092",
+                api_version="2.0",
+                client_rack="rack",
+            )
 
-        producer_cls.assert_called_once()
-        admin_cls.assert_called_once()
+        producer_cls.assert_called_once_with(bootstrap_servers="localhost:9092")
+        admin_cls.assert_called_once_with(bootstrap_servers="localhost:9092")
         config.producer.connect.assert_awaited_once()
 
     @pytest.mark.asyncio()

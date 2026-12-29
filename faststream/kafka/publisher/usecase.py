@@ -18,15 +18,15 @@ if TYPE_CHECKING:
     from faststream._internal.basic_types import SendableMessage
     from faststream._internal.endpoint.publisher import PublisherSpecification
     from faststream._internal.types import PublisherMiddleware
+    from faststream.kafka.configs import KafkaBrokerConfig
     from faststream.kafka.message import KafkaMessage
     from faststream.kafka.types import KafkaSendableMessage
     from faststream.response.response import PublishCommand
 
     from .config import KafkaPublisherConfig
-    from .producer import AioKafkaFastProducer
 
 
-class LogicPublisher(KafkaCallAssertions, PublisherUsecase):
+class LogicPublisher(KafkaCallAssertions, PublisherUsecase["KafkaBrokerConfig"]):
     """A class to publish messages to a Kafka topic."""
 
     __slots__ = (
@@ -42,7 +42,7 @@ class LogicPublisher(KafkaCallAssertions, PublisherUsecase):
     def __init__(
         self,
         config: "KafkaPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[KafkaBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
 
@@ -122,8 +122,7 @@ class LogicPublisher(KafkaCallAssertions, PublisherUsecase):
         return msg
 
     async def flush(self) -> None:
-        producer = cast("AioKafkaFastProducer", self._outer_config.producer)
-        await producer.flush()
+        await self._outer_config.producer.flush()
 
 
 class DefaultPublisher(LogicPublisher):
@@ -132,7 +131,7 @@ class DefaultPublisher(LogicPublisher):
     def __init__(
         self,
         config: "KafkaPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[KafkaBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
 
@@ -328,7 +327,7 @@ class BatchPublisher(LogicPublisher):
     def __init__(
         self,
         config: "KafkaPublisherConfig",
-        specification: "PublisherSpecification[Any, Any]",
+        specification: "PublisherSpecification[KafkaBrokerConfig, Any]",
     ) -> None:
         super().__init__(config, specification)
         self.key = config.key
@@ -388,7 +387,7 @@ class BatchPublisher(LogicPublisher):
         correlation_id: str | None = None,
         no_confirm: bool = False,
     ) -> Union["asyncio.Future[RecordMetadata]", "RecordMetadata"]:
-        """Publish a message batch as a single request to broker.
+        """Publish a message batch.
 
         Args:
             *messages:
@@ -419,8 +418,12 @@ class BatchPublisher(LogicPublisher):
                 Do not wait for Kafka publish confirmation.
 
         Returns:
-            `asyncio.Future[RecordMetadata]` if no_confirm = True.
-            `RecordMetadata` if no_confirm = False.
+            `RecordMetadata` identifies the first record's partition and offset.
+            For a tombstone batch without an explicit partition, the method
+            waits for all sends to succeed and returns the first send's metadata.
+            With an explicit partition, the native batch timestamp can be -1.
+            With `no_confirm=True`, the method returns a future that resolves
+            to the same result.
         """
         cmd = KafkaPublishCommand(
             *messages,
@@ -433,6 +436,7 @@ class BatchPublisher(LogicPublisher):
             timestamp_ms=timestamp_ms,
             no_confirm=no_confirm,
             _publish_type=PublishType.PUBLISH,
+            _batch=True,
         )
 
         return await self._basic_publish_batch(

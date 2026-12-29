@@ -10,7 +10,13 @@ from typing_extensions import override
 
 from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.kafka import encode_headers
-from faststream._internal.parser import BatchCodecProto, DefaultCodec
+from faststream._internal.kafka.tombstone import (
+    Tombstone,
+    encode_kafka_batch,
+    encode_or_tombstone,
+    tombstone_to_none,
+)
+from faststream._internal.parser import DefaultCodec
 from faststream._internal.testing.broker import (
     EnterType,
     TestBroker,
@@ -197,19 +203,16 @@ class FakeProducer(AsyncConfluentFastProducer):
                 (incoming,) if isinstance(handler, BatchSubscriber) else incoming
             )
 
-            await self._execute_handler(msg_to_send, cmd.destination, handler)
+            await handler.process_message(msg_to_send)
 
     @override
     async def publish_batch(self, cmd: "KafkaPublishCommand") -> None:
         """Publish a batch of messages to the Kafka broker."""
         serializer = self.broker.config.fd_config._serializer
 
-        if isinstance(self.codec, BatchCodecProto):
-            encoded = await self.codec.encode_batch(cmd.batch_bodies, serializer)
-        else:
-            encoded = [
-                await self.codec.encode(body, serializer) for body in cmd.batch_bodies
-            ]
+        encoded, _ = await encode_kafka_batch(
+            cmd.batch_bodies, self.codec, serializer, cmd.key_for
+        )
 
         for handler in _find_handler(
             self.subscribers,
@@ -233,11 +236,11 @@ class FakeProducer(AsyncConfluentFastProducer):
             ]
 
             if isinstance(handler, BatchSubscriber):
-                await self._execute_handler(tuple(messages), cmd.destination, handler)
+                await handler.process_message(tuple(messages))
 
             else:
                 for m in messages:
-                    await self._execute_handler(m, cmd.destination, handler)
+                    await handler.process_message(m)
 
     @override
     async def request(self, cmd: "KafkaPublishCommand") -> "MockConfluentMessage":
@@ -283,6 +286,7 @@ class FakeProducer(AsyncConfluentFastProducer):
         return await build_message(
             topic=topic,
             message=result.body,
+            key=result.get_publish_key() if isinstance(result.body, Tombstone) else None,
             headers=result.headers,
             correlation_id=result.correlation_id,
             serializer=self.broker.config.fd_config._serializer,
@@ -368,12 +372,14 @@ async def build_message(
     id_generator: IdGenerator = gen_cor_id,
 ) -> MockConfluentMessage:
     """Build a mock confluent_kafka.Message for a sendable message."""
-    if message is None:
-        # keep a real tombstone (message.value() is None) distinct from b""
-        msg, content_type = None, None
-    else:
-        codec_instance = codec or DefaultCodec()
-        msg, content_type = await codec_instance.encode(message, serializer)
+    msg, content_type = await encode_or_tombstone(
+        message,
+        codec or DefaultCodec(),
+        serializer,
+        key=key,
+        none_is_tombstone=True,
+    )
+    msg = tombstone_to_none(msg)
     k = key or b""
     headers = {
         "content-type": content_type or "",
@@ -396,7 +402,7 @@ async def build_message(
 
 
 def _build_mock_message(
-    body: bytes,
+    body: bytes | None,
     content_type: str | None,
     topic: str,
     partition: int | None = None,
@@ -415,7 +421,7 @@ def _build_mock_message(
         **(headers or {}),
     }
     return MockConfluentMessage(
-        raw_msg=body,
+        raw_msg=tombstone_to_none(body),
         topic=topic,
         key=k,
         headers=encode_headers(h),
