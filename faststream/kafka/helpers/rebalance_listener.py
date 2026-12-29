@@ -1,8 +1,10 @@
 import asyncio
 import logging
+from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Any, Optional
 
 from aiokafka import ConsumerRebalanceListener
+from typing_extensions import override
 
 from faststream._internal.utils.functions import call_or_await
 
@@ -52,7 +54,7 @@ class _LoggingListener(ConsumerRebalanceListener):  # type: ignore[misc]
         self.log_extra = log_extra
         self._log_unassigned_consumer_task = None
 
-    async def on_partitions_revoked(self, revoked: set["TopicPartition"]) -> None:
+    async def on_partitions_revoked(self, revoked: AbstractSet["TopicPartition"]) -> None:
         pass
 
     async def log_unassigned_consumer(self) -> None:
@@ -66,10 +68,14 @@ class _LoggingListener(ConsumerRebalanceListener):  # type: ignore[misc]
             extra=self.log_extra,
         )
 
-    async def on_partitions_assigned(self, assigned: set["TopicPartition"]) -> None:
+    async def on_partitions_assigned(
+        self, assigned: AbstractSet["TopicPartition"]
+    ) -> None:
+        member_id = getattr(self.consumer._coordinator, "member_id", None)
+        consumer_label = f"Consumer {member_id}" if member_id else "Consumer"
         self.logger.log(
             logging.INFO,
-            f"Consumer {self.consumer._coordinator.member_id} assigned to partitions: "
+            f"{consumer_label} assigned to partitions: "
             f"({', '.join(str(tp) for tp in assigned)})",
             extra=self.log_extra,
         )
@@ -102,9 +108,13 @@ class _LoggingListenerFacade(ConsumerRebalanceListener):  # type: ignore[misc]
         self.logging_listener = logging_listener
         self.listener = listener
 
-    async def on_partitions_revoked(self, revoked: set["TopicPartition"]) -> None:
+    @override
+    async def on_partitions_revoked(self, revoked: AbstractSet["TopicPartition"]) -> None:
         await call_or_await(self.listener.on_partitions_revoked, revoked)
 
-    async def on_partitions_assigned(self, assigned: set["TopicPartition"]) -> None:
+    @override
+    async def on_partitions_assigned(
+        self, assigned: AbstractSet["TopicPartition"]
+    ) -> None:
         await self.logging_listener.on_partitions_assigned(assigned)
         await call_or_await(self.listener.on_partitions_assigned, assigned)

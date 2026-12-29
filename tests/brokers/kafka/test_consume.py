@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Set as AbstractSet
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -9,6 +10,7 @@ from aiokafka import (
     AIOKafkaProducer,
     ConsumerRebalanceListener,
     ConsumerRecord,
+    TopicPartition as AIOKafkaTopicPartition,
 )
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
@@ -616,11 +618,15 @@ class TestListener(KafkaTestcaseConfig):
         consume_broker = self.get_broker()
 
         class CustomListener(ConsumerRebalanceListener):  # type: ignore[misc]
-            def on_partitions_revoked(self, revoked: set[str]) -> None:
-                mock.on_partitions_revoked()
+            def on_partitions_revoked(
+                self, revoked: AbstractSet[AIOKafkaTopicPartition]
+            ) -> None:
+                mock.on_partitions_revoked(revoked)
 
-            def on_partitions_assigned(self, assigned: set[str]) -> None:
-                mock.on_partitions_assigned()
+            def on_partitions_assigned(
+                self, assigned: AbstractSet[AIOKafkaTopicPartition]
+            ) -> None:
+                mock.on_partitions_assigned(assigned)
                 event.set()
 
         sub = consume_broker.subscriber(  # ruff: ignore[unused-variable]
@@ -636,18 +642,24 @@ class TestListener(KafkaTestcaseConfig):
             await asyncio.wait((asyncio.create_task(event.wait()),), timeout=3.0)
 
         assert event.is_set()
-        mock.on_partitions_assigned.assert_called_once()
-        mock.on_partitions_revoked.assert_called_once()
+        mock.on_partitions_assigned.assert_called_once_with({
+            AIOKafkaTopicPartition(queue, 0)
+        })
+        mock.on_partitions_revoked.assert_called_once_with(set())
 
     async def test_listener_async(self, queue: str, mock: MagicMock) -> None:
         consume_broker = self.get_broker()
 
         class CustomListener(ConsumerRebalanceListener):  # type: ignore[misc]
-            async def on_partitions_revoked(self, revoked: set[str]) -> None:
-                mock.on_partitions_revoked()
+            async def on_partitions_revoked(
+                self, revoked: AbstractSet[AIOKafkaTopicPartition]
+            ) -> None:
+                mock.on_partitions_revoked(revoked)
 
-            async def on_partitions_assigned(self, assigned: set[str]) -> None:
-                mock.on_partitions_assigned()
+            async def on_partitions_assigned(
+                self, assigned: AbstractSet[AIOKafkaTopicPartition]
+            ) -> None:
+                mock.on_partitions_assigned(assigned)
 
         sub = consume_broker.subscriber(  # ruff: ignore[unused-variable]
             queue,
@@ -659,8 +671,10 @@ class TestListener(KafkaTestcaseConfig):
         async with self.patch_broker(consume_broker) as broker:
             await broker.start()
 
-        mock.on_partitions_assigned.assert_called_once()
-        mock.on_partitions_revoked.assert_called_once()
+        mock.on_partitions_assigned.assert_called_once_with({
+            AIOKafkaTopicPartition(queue, 0)
+        })
+        mock.on_partitions_revoked.assert_called_once_with(set())
 
 
 async def create_topic(topic: str, partitions: int) -> None:
