@@ -14,6 +14,7 @@ from faststream._internal.endpoint.subscriber.consume_manager import (
 from faststream._internal.endpoint.subscriber.utils import default_filter
 from faststream._internal.endpoint.utils import process_msg
 from faststream._internal.types import P_HandlerParams, T_HandlerReturn
+from faststream.middlewares import AckPolicy
 from faststream.rabbit.address import (
     as_declared,
     broker_exchange,
@@ -50,7 +51,6 @@ class RabbitSubscriber(
     """A class to handle logic for RabbitMQ message consumption."""
 
     __slots__ = (
-        "__no_ack",
         "_consumer_tag",
         "_exchange",
         "_queue",
@@ -84,11 +84,13 @@ class RabbitSubscriber(
 
         self.consume_args = config.consume_args or {}
 
-        self.__no_ack = config.ack_first
-
         self._consumer_tag: str | None = None
         self._queue_obj: RobustQueue | None = None
         self.channel = config.channel
+
+    @property
+    def __no_ack(self) -> bool:
+        return self.ack_policy is AckPolicy.ACK_FIRST
 
     @overload
     def __call__(

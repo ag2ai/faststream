@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Optional, Protocol, TypeVar
 
 from faststream._internal.kafka.decoder import decode_kafka_message
@@ -6,6 +7,7 @@ from faststream.kafka._constants import NULL_VALUE_SIZE
 from faststream.kafka.message import (
     FAKE_CONSUMER,
     ConsumerProtocol,
+    KafkaAckableMessage,
     KafkaMessage,
     KafkaRawT,
 )
@@ -33,21 +35,32 @@ class AioKafkaParser:
 
     __slots__ = (
         "_consumer",
-        "msg_class",
+        "_is_ack_first",
+        "_msg_class",
         "regex",
     )
-    msg_class: _MessageFactory
+    _msg_class: _MessageFactory
+    _is_ack_first: Callable[[], bool] | None
     _consumer: ConsumerProtocol
 
     def __init__(
         self,
         msg_class: type[KafkaMessage[Any]],
         regex: Optional["Pattern[str]"],
+        *,
+        is_ack_first: Callable[[], bool] | None = None,
     ) -> None:
-        self.msg_class = msg_class
+        self._msg_class = msg_class
+        self._is_ack_first = is_ack_first
         self.regex = regex
 
         self._consumer = FAKE_CONSUMER
+
+    @property
+    def msg_class(self) -> _MessageFactory:
+        if self._is_ack_first is not None:
+            return KafkaMessage if self._is_ack_first() else KafkaAckableMessage
+        return self._msg_class
 
     def _setup(self, consumer: ConsumerProtocol) -> None:
         self._consumer = consumer

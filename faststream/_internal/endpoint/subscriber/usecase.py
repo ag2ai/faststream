@@ -68,7 +68,7 @@ if TYPE_CHECKING:
         CustomCallable,
         Filter,
     )
-    from faststream.middlewares import BaseMiddleware
+    from faststream.middlewares import AckPolicy, BaseMiddleware
     from faststream.response import Response
     from faststream.specification.schema import SubscriberSpec
 
@@ -89,14 +89,13 @@ class SubscriberUsecase(
     """A class representing an asynchronous handler."""
 
     __slots__ = (
-        "__auto_ack_disabled",
         "_call_decorators",
         "_call_options",
         "_decoder",
         "_no_reply",
         "_parser",
         "_stop_task",
-        "ack_policy",
+        "_subscriber_config",
         "calls",
         "consume_dispatcher",
         "consume_manager",
@@ -128,8 +127,9 @@ class SubscriberUsecase(
         self._parser = config.parser
         self._decoder = config.decoder
 
-        self.ack_policy = config.ack_policy
-        self.__auto_ack_disabled = config.auto_ack_disabled
+        # Keep the config object instead of snapshotting ack_policy so subscribers
+        # registered on a router before include_router() inherit the broker policy.
+        self._subscriber_config = config
 
         self._call_options = _CallOptions(
             parser=None,
@@ -155,6 +155,10 @@ class SubscriberUsecase(
         self.running = False
         self.lock = MultiLock()
         self._stop_task: asyncio.Task[None] | None = None
+
+    @property
+    def ack_policy(self) -> "AckPolicy":
+        return self._subscriber_config.ack_policy
 
     @property
     def _broker_middlewares(self) -> Sequence["BrokerMiddleware[MsgType]"]:
@@ -535,7 +539,7 @@ class SubscriberUsecase(
     def __build__middlewares_stack(self) -> tuple["BrokerMiddleware[MsgType]", ...]:
         logger_state = self._outer_config.logger
 
-        if self.__auto_ack_disabled:
+        if self._subscriber_config.auto_ack_disabled:
             broker_middlewares = (
                 CriticalLogMiddleware(logger_state),
                 *self._broker_middlewares,

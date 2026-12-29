@@ -1,11 +1,12 @@
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aiokafka import AIOKafkaConsumer
+from aiokafka import AIOKafkaConsumer, ConsumerRecord
 
 from faststream import AckPolicy
 from faststream.kafka import KafkaBroker, KafkaRouter, _compat
 from faststream.kafka._compat import AIOKAFKA_V013
+from faststream.kafka.message import KafkaAckableMessage, KafkaMessage
 from faststream.kafka.subscriber.config import KafkaSubscriberConfig
 
 
@@ -88,6 +89,109 @@ def test_sub_overrides_broker_and_router() -> None:
     broker.include_router(router)
     sub = router.subscriber("test", ack_policy=AckPolicy.ACK)
     assert sub.ack_policy is AckPolicy.ACK
+
+
+@pytest.mark.kafka()
+def test_preregistered_router_subscriber_inherits_broker_ack_policy() -> None:
+    router = KafkaRouter()
+    sub = router.subscriber("orders", group_id="workers")
+    batch_sub = router.subscriber("orders-batch", group_id="workers", batch=True)
+
+    initial_policy = sub.ack_policy
+    assert initial_policy is AckPolicy.ACK_FIRST
+    assert sub._connection_args["enable_auto_commit"] is True
+    assert sub.parser.msg_class is KafkaMessage
+
+    broker = KafkaBroker(ack_policy=AckPolicy.NACK_ON_ERROR)
+    broker.include_router(router)
+
+    assert sub.ack_policy is AckPolicy.NACK_ON_ERROR
+    assert sub._connection_args["enable_auto_commit"] is False
+    assert sub.parser.msg_class is KafkaAckableMessage
+    assert batch_sub.ack_policy is AckPolicy.NACK_ON_ERROR
+    assert batch_sub._connection_args["enable_auto_commit"] is False
+    assert batch_sub.parser.msg_class is KafkaAckableMessage
+
+
+@pytest.mark.kafka()
+def test_preregistered_nested_router_and_reparent() -> None:
+    child = KafkaRouter()
+    inherited_sub = child.subscriber("orders", group_id="workers")
+    explicit_sub = child.subscriber(
+        "explicit", group_id="workers", ack_policy=AckPolicy.ACK
+    )
+
+    parent = KafkaRouter()
+    parent.include_router(child)
+
+    broker = KafkaBroker(ack_policy=AckPolicy.NACK_ON_ERROR)
+    broker.include_router(parent)
+
+    inherited_policy = inherited_sub.ack_policy
+    assert inherited_policy is AckPolicy.NACK_ON_ERROR
+    assert inherited_sub._connection_args["enable_auto_commit"] is False
+    assert explicit_sub.ack_policy is AckPolicy.ACK
+    assert explicit_sub._connection_args["enable_auto_commit"] is False
+
+    # Re-parenting to an ACK_FIRST broker restores auto-commit and KafkaMessage.
+    other_broker = KafkaBroker(ack_policy=AckPolicy.ACK_FIRST)
+    other_broker.include_router(parent)
+    assert inherited_sub.ack_policy is AckPolicy.ACK_FIRST
+    assert inherited_sub._connection_args["enable_auto_commit"] is True
+    assert inherited_sub.parser.msg_class is KafkaMessage
+
+
+@pytest.mark.kafka()
+def test_preregistered_router_overrides_broker_ack_policy() -> None:
+    router = KafkaRouter(ack_policy=AckPolicy.ACK)
+    sub = router.subscriber("orders", group_id="workers")
+    broker = KafkaBroker(ack_policy=AckPolicy.NACK_ON_ERROR)
+    broker.include_router(router)
+
+    assert sub.ack_policy is AckPolicy.ACK
+    assert sub._connection_args["enable_auto_commit"] is False
+
+
+@pytest.mark.kafka()
+@pytest.mark.asyncio()
+async def test_preregistered_router_subscriber_nacks_on_error() -> None:
+    router = KafkaRouter()
+    sub = router.subscriber("orders", group_id="workers")
+
+    @sub
+    async def handler(body: str) -> None:
+        msg = "boom"
+        raise ValueError(msg)
+
+    broker = KafkaBroker(ack_policy=AckPolicy.NACK_ON_ERROR, logger=None)
+    broker.include_router(router)
+    broker.config.broker_config.logger._setup(broker.context)
+
+    consumer = MagicMock()
+    consumer.commit = AsyncMock()
+    consumer.seek = MagicMock()
+    sub.parser._setup(consumer)
+    sub._build_fastdepends_model()
+
+    record: ConsumerRecord[None, bytes] = ConsumerRecord(
+        topic="orders",
+        partition=0,
+        offset=42,
+        timestamp=0,
+        timestamp_type=0,
+        key=None,
+        value=b"hello",
+        checksum=None,
+        serialized_key_size=-1,
+        serialized_value_size=5,
+        headers=(),
+    )
+
+    with pytest.raises(ValueError, match="boom"):
+        await sub.process_message(record)
+
+    consumer.commit.assert_not_called()
+    consumer.seek.assert_called_once()
 
 
 @pytest.mark.kafka()

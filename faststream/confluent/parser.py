@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from faststream._internal.kafka.decoder import decode_kafka_message
@@ -27,12 +28,25 @@ class AsyncConfluentParser:
 
     __slots__ = (
         "_consumer",
-        "is_manual",
+        "_is_manual",
+        "_is_manual_getter",
     )
 
-    def __init__(self, is_manual: bool = False) -> None:
-        self.is_manual = is_manual
+    def __init__(
+        self,
+        is_manual: bool = False,
+        *,
+        is_manual_getter: Callable[[], bool] | None = None,
+    ) -> None:
+        self._is_manual = is_manual
+        self._is_manual_getter = is_manual_getter
         self._consumer: ConsumerProtocol = FAKE_CONSUMER
+
+    @property
+    def is_manual(self) -> bool:
+        if self._is_manual_getter is not None:
+            return self._is_manual_getter()
+        return self._is_manual
 
     def _setup(self, consumer: "ConsumerProtocol") -> None:
         self._consumer = consumer

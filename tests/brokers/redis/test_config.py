@@ -167,6 +167,23 @@ def test_sub_overrides_broker_and_router() -> None:
 
 
 @pytest.mark.redis()
+def test_preregistered_router_subscriber_inherits_broker_ack_policy() -> None:
+    router = RedisRouter()
+    stream_sub = router.subscriber(stream=StreamSub("orders", group="g", consumer="c"))
+    channel_sub = router.subscriber("updates")
+
+    initial_policy = stream_sub.ack_policy
+    assert initial_policy is AckPolicy.REJECT_ON_ERROR
+    assert channel_sub.ack_policy is AckPolicy.MANUAL
+
+    broker = RedisBroker(ack_policy=AckPolicy.NACK_ON_ERROR)
+    broker.include_router(router)
+
+    assert stream_sub.ack_policy is AckPolicy.NACK_ON_ERROR
+    assert channel_sub.ack_policy is AckPolicy.MANUAL
+
+
+@pytest.mark.redis()
 @pytest.mark.asyncio()
 async def test_connection_pool_class() -> None:
     broker = RedisBroker(max_connections=2, connection_pool_class=BlockingConnectionPool)

@@ -28,6 +28,7 @@ from faststream.confluent.call_wrapper import KafkaHandlerCallWrapper
 from faststream.confluent.parser import AsyncConfluentParser
 from faststream.confluent.publisher.fake import KafkaFakePublisher
 from faststream.confluent.schemas import Topic, TopicPartition
+from faststream.middlewares import AckPolicy
 
 if TYPE_CHECKING:
     from fast_depends.dependencies import Dependant
@@ -51,7 +52,7 @@ class LogicSubscriber(
     """A class to handle logic for consuming messages from Kafka."""
 
     __slots__ = (
-        "__connection_data",
+        "__raw_connection_data",
         "_partitions",
         "_topics",
         "consumer",
@@ -74,7 +75,7 @@ class LogicSubscriber(
     ) -> None:
         super().__init__(config, specification, calls)
 
-        self.__connection_data = config.connection_data
+        self.__raw_connection_data = config._connection_data
 
         self.group_id = config.group_id
 
@@ -83,6 +84,13 @@ class LogicSubscriber(
 
         self.consumer = None
         self.polling_interval = config.polling_interval
+
+    @property
+    def __connection_data(self) -> dict[str, Any]:
+        return {
+            **self.__raw_connection_data,
+            "enable_auto_commit": self.ack_policy is AckPolicy.ACK_FIRST,
+        }
 
     @overload
     def __call__(
@@ -298,7 +306,10 @@ class DefaultSubscriber(LogicSubscriber[Message]):
         specification: "SubscriberSpecification[KafkaBrokerConfig, Any]",
         calls: "CallsCollection[Message]",
     ) -> None:
-        self.parser = AsyncConfluentParser(is_manual=not config.ack_first)
+        self.parser = AsyncConfluentParser(
+            is_manual=not config.ack_first,
+            is_manual_getter=lambda: not config.ack_first,
+        )
         config.decoder = self.parser.decode_message
         config.parser = self.parser.parse_message
         super().__init__(config, specification, calls)
@@ -336,7 +347,10 @@ class BatchSubscriber(LogicSubscriber[tuple[Message, ...]]):
         calls: "CallsCollection[tuple[Message, ...]]",
         max_records: int | None,
     ) -> None:
-        self.parser = AsyncConfluentParser(is_manual=not config.ack_first)
+        self.parser = AsyncConfluentParser(
+            is_manual=not config.ack_first,
+            is_manual_getter=lambda: not config.ack_first,
+        )
         config.decoder = self.parser.decode_batch
         config.parser = self.parser.parse_batch
         super().__init__(config, specification, calls)

@@ -8,6 +8,7 @@ from faststream._internal.endpoint.subscriber.consume_manager import (
     ManualCleanupConsumeManager,
 )
 from faststream._internal.endpoint.subscriber.utils import weak_method
+from faststream.middlewares import AckPolicy
 
 from .basic import drain_subscription
 from .stream_basic import StreamSubscriber
@@ -27,12 +28,18 @@ class PushStreamSubscriber(StreamSubscriber):
         if self.subscription:
             return
 
+        extra_options = (
+            {**self.extra_options, "manual_ack": False}
+            if self.ack_policy is AckPolicy.ACK_FIRST
+            else self.extra_options
+        )
+
         self.subscription = await self.jetstream.subscribe(
             subject=self.subject.broker_address,
             queue=self.queue,
             cb=self.consume_dispatcher.dispatch,
             config=self.config,
-            **self.extra_options,
+            **extra_options,
         )
 
     async def _drain(self) -> None:

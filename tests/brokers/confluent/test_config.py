@@ -1,5 +1,5 @@
 from typing import cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -99,6 +99,35 @@ def test_sub_overrides_broker_and_router() -> None:
     broker.include_router(router)
     sub = router.subscriber("test", group_id="g", ack_policy=AckPolicy.ACK)
     assert sub.ack_policy is AckPolicy.ACK
+
+
+@pytest.mark.confluent()
+@pytest.mark.asyncio()
+async def test_preregistered_router_subscriber_inherits_broker_ack_policy() -> None:
+    router = KafkaRouter()
+    sub = router.subscriber("orders", group_id="workers")
+    batch_sub = router.subscriber("orders-batch", group_id="workers", batch=True)
+
+    initial_policy = sub.ack_policy
+    assert initial_policy is AckPolicy.ACK_FIRST
+    assert sub.parser.is_manual is False
+
+    broker = KafkaBroker(ack_policy=AckPolicy.NACK_ON_ERROR, logger=None)
+    broker.include_router(router)
+    broker.config.broker_config.logger._setup(broker.context)
+
+    assert sub.ack_policy is AckPolicy.NACK_ON_ERROR
+    assert sub.parser.is_manual is True
+    assert batch_sub.ack_policy is AckPolicy.NACK_ON_ERROR
+    assert batch_sub.parser.is_manual is True
+
+    fake_consumer = MagicMock()
+    fake_consumer.start = AsyncMock()
+    builder = MagicMock(return_value=fake_consumer)
+    broker.config.broker_config.builder = builder
+
+    await sub.start()
+    assert builder.call_args.kwargs["enable_auto_commit"] is False
 
 
 def build_consumer(

@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -81,3 +81,33 @@ def test_sub_overrides_broker_and_router() -> None:
     broker.include_router(router)
     sub = router.subscriber("test", ack_policy=AckPolicy.ACK_FIRST)
     assert sub.ack_policy is AckPolicy.ACK_FIRST
+
+
+@pytest.mark.rabbit()
+@pytest.mark.asyncio()
+async def test_preregistered_router_subscriber_inherits_broker_ack_policy() -> None:
+    router = RabbitRouter()
+    sub = router.subscriber("orders")
+
+    @sub
+    async def handler() -> None: ...
+
+    initial_policy = sub.ack_policy
+    assert initial_policy is AckPolicy.REJECT_ON_ERROR
+
+    broker = RabbitBroker(ack_policy=AckPolicy.ACK_FIRST, logger=None)
+    broker.include_router(router)
+    broker.config.broker_config.logger._setup(broker.context)
+
+    assert sub.ack_policy is AckPolicy.ACK_FIRST
+
+    queue_mock = MagicMock()
+    queue_mock.bind = AsyncMock()
+    queue_mock.consume = AsyncMock(return_value="tag-1")
+    declarer = MagicMock()
+    declarer.declare_queue = AsyncMock(return_value=queue_mock)
+    declarer.declare_exchange = AsyncMock(return_value=MagicMock())
+    broker.config.broker_config.declarer = declarer
+
+    await sub.start()
+    assert queue_mock.consume.call_args.kwargs["no_ack"] is True

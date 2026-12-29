@@ -89,6 +89,20 @@ def test_sub_overrides_broker_and_router() -> None:
 
 
 @pytest.mark.mqtt()
+def test_preregistered_router_subscriber_inherits_broker_ack_policy() -> None:
+    router = MQTTRouter()
+    sub = router.subscriber("orders")
+
+    initial_policy = sub.ack_policy
+    assert initial_policy is AckPolicy.ACK
+
+    broker = MQTTBroker(ack_policy=AckPolicy.REJECT_ON_ERROR)
+    broker.include_router(router)
+
+    assert sub.ack_policy is AckPolicy.REJECT_ON_ERROR
+
+
+@pytest.mark.mqtt()
 def test_mqtt_connect_timeout_threaded_to_client() -> None:
     broker = MQTTBroker(mqtt_connect_timeout=7.0)
     assert broker._connection_kwargs["mqtt_connect_timeout"] == 7
