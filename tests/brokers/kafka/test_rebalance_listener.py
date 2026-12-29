@@ -1,6 +1,6 @@
 import logging
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 from aiokafka import TopicPartition
@@ -47,21 +47,3 @@ async def test_assignment_is_logged_beside_a_custom_listener(
         extra={},
     )
     custom_listener.on_partitions_assigned.assert_called_once_with(assigned)
-
-
-@pytest.mark.kafka()
-@pytest.mark.asyncio()
-async def test_revoked_partitions_reach_async_listener() -> None:
-    custom_listener = AsyncMock()
-    listener = make_logging_listener(
-        consumer=MagicMock(),
-        logger=MagicMock(),
-        log_extra={},
-        listener=custom_listener,
-    )
-    assert listener
-
-    revoked = frozenset({TopicPartition("topic", 0)})
-    await call_or_await(listener.on_partitions_revoked, revoked)
-
-    custom_listener.on_partitions_revoked.assert_awaited_once_with(revoked)

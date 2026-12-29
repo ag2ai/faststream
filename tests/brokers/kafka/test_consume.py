@@ -624,7 +624,7 @@ class TestListener(KafkaTestcaseConfig):
                 mock.on_partitions_revoked(revoked)
 
             def on_partitions_assigned(
-                self, assigned: set[AIOKafkaTopicPartition]
+                self, assigned: AbstractSet[AIOKafkaTopicPartition]
             ) -> None:
                 mock.on_partitions_assigned(assigned)
                 event.set()
@@ -657,7 +657,7 @@ class TestListener(KafkaTestcaseConfig):
                 mock.on_partitions_revoked(revoked)
 
             async def on_partitions_assigned(
-                self, assigned: set[AIOKafkaTopicPartition]
+                self, assigned: AbstractSet[AIOKafkaTopicPartition]
             ) -> None:
                 mock.on_partitions_assigned(assigned)
 
