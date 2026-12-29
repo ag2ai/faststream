@@ -140,7 +140,8 @@ class KafkaBrokerConfig(BrokerConfig[AioKafkaFastProducer]):
         self._setup_consumer_builder()
 
     async def disconnect(self) -> "None":
-        await self.admin.disconnect()
-
-        if not self.consumer_only:
-            await self.producer.disconnect()
+        try:
+            await self.admin.disconnect()
+        finally:
+            if not self.consumer_only:
+                await self.producer.disconnect()

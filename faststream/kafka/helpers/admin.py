@@ -39,8 +39,9 @@ class AdminService:
 
     async def disconnect(self) -> None:
         if self.admin_client is not None:
-            await self.admin_client.close()
+            client = self.admin_client
             self.admin_client = None
+            await client.close()
 
     @property
     def client(self) -> "AIOKafkaAdminClient":
