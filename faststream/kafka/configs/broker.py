@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import partial
 from types import MappingProxyType
 from typing import Any
 
@@ -14,13 +13,15 @@ from faststream._internal.configs import (
 )
 from faststream._internal.parser import DefaultCodec
 from faststream._internal.utils.data import filter_by_dict
+from faststream.exceptions import IncorrectState
+from faststream.kafka._compat import filter_versioned_params
 from faststream.kafka.helpers import AdminService
 from faststream.kafka.publisher.driver import AioKafkaDriver
 from faststream.kafka.publisher.producer import (
     AioKafkaFastProducer,
     FakeAioKafkaFastProducer,
 )
-from faststream.kafka.schemas.params import ConsumerConnectionParams
+from faststream.kafka.schemas.params import ConsumerCommonParams, ConsumerConnectionParams
 
 
 def _context_annotations_factory() -> UnderlyingDriverAnnotations:
@@ -63,10 +64,35 @@ def _context_annotations_factory() -> UnderlyingDriverAnnotations:
     )
 
 
+class ConsumerBuilder:
+    __slots__ = ("_config",)
+
+    def __init__(self, *, config: dict[str, Any], client_rack: str | None) -> None:
+        self._config, _ = filter_by_dict(ConsumerConnectionParams, config)
+
+        if client_rack is not None:
+            self._config["client_rack"] = client_rack
+
+    def __call__(self, *topics: str, **kwargs: Any) -> aiokafka.AIOKafkaConsumer:
+        if "bootstrap_servers" not in self._config:
+            msg = "Consumer is not configured. Attach the router to a KafkaBroker first."
+            raise IncorrectState(msg)
+
+        common_config, extra_config = filter_by_dict(
+            ConsumerCommonParams, {**self._config, **kwargs}
+        )
+        return aiokafka.AIOKafkaConsumer(
+            *topics,
+            **common_config,
+            **filter_versioned_params(extra_config, consumer=True),
+        )
+
+
 @dataclass(kw_only=True)
 class KafkaBrokerConfig(BrokerConfig[AioKafkaFastProducer]):
     producer: "AioKafkaFastProducer" = field(default_factory=FakeAioKafkaFastProducer)
-    builder: Callable[..., aiokafka.AIOKafkaConsumer] = lambda: None
+    connection_config: dict[str, Any] = field(default_factory=dict, repr=False)
+    consumer_builder: Callable[..., aiokafka.AIOKafkaConsumer] = field(init=False)
 
     client_id: str | None = SERVICE_NAME
     client_rack: str | None = None
@@ -78,16 +104,30 @@ class KafkaBrokerConfig(BrokerConfig[AioKafkaFastProducer]):
         default_factory=_context_annotations_factory,
     )
 
+    def __post_init__(self) -> None:
+        super().__post_init__()
+
+        self._setup_consumer_builder()
+
+    def _setup_consumer_builder(self) -> None:
+        self.consumer_builder = ConsumerBuilder(
+            config=self.connection_config, client_rack=self.client_rack
+        )
+
     @property
     def admin_client(self) -> "aiokafka.admin.client.AIOKafkaAdminClient":
         return self.admin.client
 
     async def connect(self, **connection_kwargs: Any) -> "None":
+        connection_kwargs = connection_kwargs or self.connection_config
+
         # In consumer-only mode the broker neither produces messages nor needs
         # admin permissions, so skip creating those clients to allow callers
         # to use credentials scoped to read-only ACLs.
         if not self.consumer_only:
-            producer = AioKafkaDriver(**connection_kwargs)
+            producer = AioKafkaDriver(
+                **filter_versioned_params(connection_kwargs, consumer=False)
+            )
             await self.producer.connect(
                 producer,
                 serializer=self.fd_config._serializer,
@@ -96,15 +136,8 @@ class KafkaBrokerConfig(BrokerConfig[AioKafkaFastProducer]):
             )
             await self.admin.connect(**connection_kwargs)
 
-        consumer_options, _ = filter_by_dict(
-            ConsumerConnectionParams,
-            connection_kwargs,
-        )
-        # client_rack is consumer-only, so it is not part of connection_kwargs
-        # (which is also used to build the producer); inject it here when set.
-        if self.client_rack is not None:
-            consumer_options["client_rack"] = self.client_rack
-        self.builder = partial(aiokafka.AIOKafkaConsumer, **consumer_options)
+        self.connection_config = connection_kwargs
+        self._setup_consumer_builder()
 
     async def disconnect(self) -> "None":
         await self.admin.disconnect()

@@ -582,7 +582,7 @@ class SubscriberUsecase(
         # which the `async for` protocol does not accept.
         raise NotImplementedError
 
-    def get_log_context(  # ruff: ignore[no-self-use]
+    def get_log_context(  # ruff: ignore[unused-self]
         self,
         message: StreamMsgType | None,
     ) -> dict[str, str]:

@@ -1,7 +1,6 @@
 import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from functools import partial
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -26,13 +25,11 @@ from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
 from faststream._internal.di import FastDependsConfig
 from faststream._internal.types import IdGenerator
-from faststream._internal.utils.data import filter_by_dict
 from faststream.exceptions import IncorrectState
-from faststream.kafka._compat import AIOKAFKA_V013, validate_client_rack
+from faststream.kafka._compat import validate_client_rack
 from faststream.kafka.configs import KafkaBrokerConfig
 from faststream.kafka.publisher.producer import AioKafkaFastProducerImpl
 from faststream.kafka.response import KafkaPublishCommand
-from faststream.kafka.schemas.params import ConsumerConnectionParams
 from faststream.kafka.security import parse_security
 from faststream.message import gen_cor_id
 from faststream.middlewares import AckPolicy
@@ -225,7 +222,7 @@ class KafkaBroker(
         partitioner: Callable[
             [bytes, list[Partition], list[Partition]],
             Partition,
-        ] = DefaultPartitioner(),  # ruff: ignore[function-call-in-default-argument]
+        ] = DefaultPartitioner(),  # ruff: ignore[function-call-in-parameter-default]
         max_request_size: int = 1024 * 1024,
         linger_ms: int = 0,
         enable_idempotence: bool = False,
@@ -441,31 +438,19 @@ class KafkaBroker(
             **parse_security(security),
         )
 
-        # aiokafka 0.13.0 raises `TypeError` on `api_version`, 0.14.0 ignores it
-        if protocol_version and not AIOKAFKA_V013:
+        if protocol_version:
             connection_params["api_version"] = protocol_version
 
         validate_client_rack(client_rack)
 
-        consumer_options, _ = filter_by_dict(
-            ConsumerConnectionParams,
-            connection_params,
-        )
-        # client_rack is consumer-only, so it is not part of connection_params
-        # (which is also used to build the producer); inject it here when set.
-        if client_rack is not None:
-            consumer_options["client_rack"] = client_rack
-        builder = partial(aiokafka.AIOKafkaConsumer, **consumer_options)
-
         super().__init__(
-            **connection_params,
             routers=routers,
             config=KafkaBrokerConfig(
+                connection_config=connection_params,
                 client_id=client_id,
                 client_rack=client_rack,
                 consumer_only=consumer_only,
                 allow_auto_create_topics=allow_auto_create_topics,
-                builder=builder,
                 producer=AioKafkaFastProducerImpl(
                     parser=parser,
                     decoder=decoder,
@@ -507,8 +492,8 @@ class KafkaBroker(
 
     @override
     async def _connect(self) -> Callable[..., aiokafka.AIOKafkaConsumer]:
-        await self.config.connect(**self._connection_kwargs)
-        return self.config.broker_config.builder
+        await self.config.connect()
+        return self.config.broker_config.consumer_builder
 
     async def stop(
         self,

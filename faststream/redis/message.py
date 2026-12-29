@@ -148,7 +148,7 @@ class FakeConsumer(ConsumerProtocol):
     async def xdel(self, name: str, *ids: bytes) -> None:
         pass
 
-    async def xpending_range(  # ruff: ignore[no-self-use]
+    async def xpending_range(  # ruff: ignore[unused-self]
         self, name: str, groupname: str, min: bytes, max: bytes, count: int
     ) -> list[dict[str, Any]]:
         return []

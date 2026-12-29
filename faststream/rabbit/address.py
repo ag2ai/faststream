@@ -35,7 +35,7 @@ def broker_queue_routing_template(
 
 
 def broker_exchange(
-    config: "RabbitBrokerConfig",  # ruff: ignore[unused-function-argument]
+    config: "RabbitBrokerConfig",  # ruff: ignore[unused-function-parameter]
     exchange: "RabbitExchange",
 ) -> "RabbitExchange":
     """Return the exchange as it reaches the broker; the Router prefix never applies."""
@@ -84,6 +84,6 @@ def publisher_routing_template(
     )
 
 
-def as_declared(config: "RabbitBrokerConfig", address: T) -> T:  # ruff: ignore[unused-function-argument]
+def as_declared(config: "RabbitBrokerConfig", address: T) -> T:  # ruff: ignore[unused-function-parameter]
     """Return an address as the endpoint declared it, without the Router prefix."""
     return address

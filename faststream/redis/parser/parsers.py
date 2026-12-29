@@ -99,7 +99,7 @@ class SimpleParser(Generic[BaseRedisMsgType, StreamMsgType]):
     ) -> tuple[bytes, dict[str, Any], list[dict[str, Any]]]:
         return (*self.config.message_format.parse(message["data"]), [])
 
-    async def decode_message(  # ruff: ignore[no-self-use]
+    async def decode_message(  # ruff: ignore[unused-self]
         self,
         msg: "StreamMsgType",
     ) -> DecodedMessage:

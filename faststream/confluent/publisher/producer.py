@@ -44,10 +44,10 @@ class AsyncConfluentFastProducer(ProducerProto[KafkaPublishCommand]):
     def __bool__(self) -> bool:
         return False
 
-    async def disconnect(self) -> None:  # ruff: ignore[no-self-use]
+    async def disconnect(self) -> None:  # ruff: ignore[unused-self]
         return None
 
-    async def flush(self) -> None:  # ruff: ignore[no-self-use]
+    async def flush(self) -> None:  # ruff: ignore[unused-self]
         return None
 
     @abstractmethod

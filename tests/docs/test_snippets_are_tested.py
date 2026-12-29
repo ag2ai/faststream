@@ -69,9 +69,12 @@ def _referenced_modules(path: Path) -> set[str]:
             names.update(alias.name for alias in node.names)
 
         # "docs.docs_src.kafka.basic.basic:app", as the CLI tests spell it
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if node.value.startswith(PACKAGE):
-                names.add(node.value.partition(":")[0])
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value.startswith(PACKAGE)
+        ):
+            names.add(node.value.partition(":")[0])
 
     return names
 

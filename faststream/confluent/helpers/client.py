@@ -159,7 +159,7 @@ class AsyncConfluentProducer:
             return result_future
         return await result_future
 
-    def create_batch(self) -> "BatchBuilder":  # ruff: ignore[no-self-use]
+    def create_batch(self) -> "BatchBuilder":  # ruff: ignore[unused-self]
         """Creates a batch for sending multiple messages."""
         return BatchBuilder()
 

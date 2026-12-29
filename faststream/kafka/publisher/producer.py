@@ -73,7 +73,7 @@ class AioKafkaFastProducer(ProducerProto[KafkaPublishCommand]):
     def closed(self) -> bool:
         return True
 
-    async def flush(self) -> None:  # ruff: ignore[no-self-use]
+    async def flush(self) -> None:  # ruff: ignore[unused-self]
         return None
 
     @abstractmethod

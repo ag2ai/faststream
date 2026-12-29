@@ -29,7 +29,7 @@ def make_ping_asgi(
         tags=tags,
         unique_id=unique_id,
     )
-    async def ping(scope: Scope) -> AsgiResponse:  # ruff: ignore[unused-function-argument]
+    async def ping(scope: Scope) -> AsgiResponse:  # ruff: ignore[unused-function-parameter]
         if await broker.ping(timeout):
             return healthy_response
         return unhealthy_response

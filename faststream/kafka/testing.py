@@ -96,8 +96,9 @@ class TestKafkaBroker(
         *args: Any,
         **kwargs: Any,
     ) -> Callable[..., AsyncMock]:
-        builder = MagicMock(return_value=FakeConsumer())
-        broker.config.broker_config.builder = builder
+        broker.config.broker_config.consumer_builder = MagicMock(
+            return_value=FakeConsumer(),
+        )
 
         return _fake_connection
 

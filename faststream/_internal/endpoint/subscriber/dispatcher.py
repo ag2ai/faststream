@@ -18,13 +18,13 @@ class ConsumeDispatcherProto(Protocol[AnyMsg_contra]):
 
     async def dispatch(self, msg: AnyMsg_contra) -> Any: ...
 
-    async def start(self) -> None:  # ruff: ignore[no-self-use]
+    async def start(self) -> None:  # ruff: ignore[unused-self]
         return None
 
-    async def stop(self) -> None:  # ruff: ignore[no-self-use]
+    async def stop(self) -> None:  # ruff: ignore[unused-self]
         return None
 
-    async def drain(self, timeout: float | None) -> None:  # ruff: ignore[no-self-use]
+    async def drain(self, timeout: float | None) -> None:  # ruff: ignore[unused-self]
         return None
 
 
