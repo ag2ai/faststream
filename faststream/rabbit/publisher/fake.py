@@ -5,6 +5,8 @@ from faststream.rabbit.response import RabbitPublishCommand
 from faststream.rabbit.schemas import RabbitExchange
 
 if TYPE_CHECKING:
+    from aio_pika import RobustChannel
+
     from faststream._internal.producer import ProducerProto
     from faststream.response.response import PublishCommand
 
@@ -15,6 +17,7 @@ class RabbitFakePublisher(FakePublisher):
     __slots__ = (
         "app_id",
         "exchange",
+        "reply_channel",
         "routing_key",
     )
 
@@ -24,11 +27,13 @@ class RabbitFakePublisher(FakePublisher):
         routing_key: str,
         app_id: str | None,
         exchange: RabbitExchange,
+        reply_channel: "RobustChannel | None" = None,
     ) -> None:
         super().__init__(producer=producer)
         self.routing_key = routing_key
         self.exchange = exchange
         self.app_id = app_id
+        self.reply_channel = reply_channel
 
     def patch_command(
         self,
@@ -36,6 +41,7 @@ class RabbitFakePublisher(FakePublisher):
     ) -> "RabbitPublishCommand":
         cmd = super().patch_command(cmd)
         real_cmd = RabbitPublishCommand.from_cmd(cmd)
+        real_cmd.reply_channel = self.reply_channel
         real_cmd.destination = self.routing_key
         real_cmd.exchange = self.exchange
         if self.app_id:

@@ -12,6 +12,12 @@ RabbitParserType: TypeAlias = ParserProto["IncomingMessage"]
 try:
     from .annotations import RabbitMessage
     from .broker import RabbitBroker, RabbitPublisher, RabbitRoute, RabbitRouter
+    from .connection import (
+        Connection,
+        ConnectionPool,
+        ConnectionProvider,
+        ConnectionSource,
+    )
     from .response import RabbitPublishCommand, RabbitResponse
     from .schemas import (
         Channel,
@@ -34,6 +40,10 @@ except ImportError as e:
 
 __all__ = (
     "Channel",
+    "Connection",
+    "ConnectionPool",
+    "ConnectionProvider",
+    "ConnectionSource",
     "ExchangeType",
     "QueueType",
     "RabbitBroker",

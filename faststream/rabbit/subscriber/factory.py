@@ -1,5 +1,6 @@
 from typing import TYPE_CHECKING, Any, Optional
 
+from faststream._internal.constants import EMPTY
 from faststream._internal.endpoint.subscriber.call_item import CallsCollection
 
 from .config import (
@@ -12,6 +13,7 @@ from .usecase import RabbitSubscriber
 if TYPE_CHECKING:
     from faststream.middlewares import AckPolicy
     from faststream.rabbit.configs import RabbitBrokerConfig
+    from faststream.rabbit.connection import Connection, ConnectionPool
     from faststream.rabbit.schemas import Channel, RabbitExchange, RabbitQueue
 
 
@@ -24,6 +26,7 @@ def create_subscriber(
     # Subscriber args
     no_reply: bool,
     ack_policy: "AckPolicy",
+    connection: "Connection | ConnectionPool | None" = EMPTY,
     # Broker args
     config: "RabbitBrokerConfig",
     # Specification args
@@ -35,6 +38,7 @@ def create_subscriber(
         no_reply=no_reply,
         consume_args=consume_args,
         channel=channel,
+        connection=connection,
         queue=queue,
         exchange=exchange,
         _ack_policy=ack_policy,

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union, cast
 import anyio
 from typing_extensions import overload, override
 
+from faststream._internal.constants import EMPTY
 from faststream._internal.endpoint.subscriber import SubscriberUsecase
 from faststream._internal.endpoint.subscriber.consume_manager import (
     ConsumeManagerProto,
@@ -21,13 +22,16 @@ from faststream.rabbit.address import (
     broker_queue_routing_key,
 )
 from faststream.rabbit.call_wrapper import RabbitHandlerCallWrapper
+from faststream.rabbit.configs import broker as broker_config
+from faststream.rabbit.connection import ConnectionPool
 from faststream.rabbit.parser import AioPikaParser
 from faststream.rabbit.publisher.fake import RabbitFakePublisher
 from faststream.rabbit.schemas import RabbitExchange
 from faststream.rabbit.schemas.constants import REPLY_TO_QUEUE_EXCHANGE_DELIMITER
 
 if TYPE_CHECKING:
-    from aio_pika import IncomingMessage, RobustQueue
+    from aio_pika import IncomingMessage, RobustChannel, RobustQueue
+    from aio_pika.abc import AbstractRobustConnection
     from fast_depends.dependencies import Dependant
 
     from faststream._internal.endpoint.publisher import PublisherProto
@@ -38,6 +42,7 @@ if TYPE_CHECKING:
     from faststream._internal.types import CustomCallable, Filter
     from faststream.message import StreamMessage
     from faststream.rabbit.configs import RabbitBrokerConfig
+    from faststream.rabbit.connection import Connection
     from faststream.rabbit.message import RabbitMessage
     from faststream.rabbit.schemas import RabbitQueue
 
@@ -50,13 +55,17 @@ class RabbitSubscriber(
     """A class to handle logic for RabbitMQ message consumption."""
 
     __slots__ = (
+        "__lease",
         "__no_ack",
+        "_connection",
         "_consumer_tag",
         "_exchange",
         "_queue",
         "_queue_obj",
         "channel",
         "consume_args",
+        "consumer_channel",
+        "consumer_connection",
     )
 
     _call_wrapper_class = RabbitHandlerCallWrapper
@@ -81,11 +90,15 @@ class RabbitSubscriber(
 
         self._queue = config.queue
         self._exchange = config.exchange
+        self._connection = config.connection
 
         self.consume_args = config.consume_args or {}
 
         self.__no_ack = config.ack_first
 
+        self.__lease: contextlib.AsyncExitStack | None = None
+        self.consumer_connection: AbstractRobustConnection | None = None
+        self.consumer_channel: RobustChannel | None = None
         self._consumer_tag: str | None = None
         self._queue_obj: RobustQueue | None = None
         self.channel = config.channel
@@ -150,6 +163,15 @@ class RabbitSubscriber(
         return self._outer_config.app_id
 
     @property
+    def connection(self) -> "Connection | ConnectionPool | None":
+        if self._connection is not EMPTY:
+            return self._connection
+        for config in broker_config.connection_defaults(self._outer_config):
+            if config.subscriber_connection is not EMPTY:
+                return config.subscriber_connection
+        return None
+
+    @property
     def queue(self) -> "RabbitQueue":
         return broker_queue(self._outer_config, self._queue)
 
@@ -167,27 +189,50 @@ class RabbitSubscriber(
     @override
     async def start(self) -> None:
         """Starts the consumer for the RabbitMQ queue."""
-        await super().start()
+        if self.__lease is not None:
+            return
 
+        await super().start()
+        manager = self._outer_config.channel_manager
+        connection = self.connection
+        if manager.default_pool is not None or isinstance(connection, ConnectionPool):
+            async with contextlib.AsyncExitStack() as stack:
+                (
+                    self.consumer_connection,
+                    self.consumer_channel,
+                ) = await stack.enter_async_context(
+                    manager.acquire_subscriber(
+                        connection=connection, channel=self.channel
+                    )
+                )
+                stack.callback(self._clear_consumer)
+                await self._start_consumer(self.consumer_channel)
+                self.__lease = stack.pop_all()
+        elif connection is not None:
+            async with manager.acquire(
+                connection=connection, channel=self.channel
+            ) as physical:
+                await self._start_consumer(physical)
+        else:
+            await self._start_consumer(None)
+
+    async def _start_consumer(self, physical: "RobustChannel | None") -> None:
         queue_to_bind = self.queue
         exchange_to_bind = self.exchange
 
         declarer = self._outer_config.declarer
 
-        self._queue_obj = queue = await declarer.declare_queue(
-            queue_to_bind,
-            channel=self.channel,
+        exchange = None
+        bind = queue_to_bind.declare and bool(exchange_to_bind.name)
+        queue = await declarer.declare_queue(
+            queue_to_bind, channel=self.channel, physical=physical
         )
-
-        if (
-            queue_to_bind.declare  # a queue only looked up is not ours to bind
-            and exchange_to_bind.name  # the default exchange binds every queue itself
-        ):
+        if bind:
             exchange = await declarer.declare_exchange(
-                exchange_to_bind,
-                channel=self.channel,
+                exchange_to_bind, channel=self.channel, physical=physical
             )
-
+        self._queue_obj = queue
+        if exchange is not None:
             await queue.bind(
                 exchange,
                 routing_key=queue_to_bind.routing(),
@@ -220,7 +265,17 @@ class RabbitSubscriber(
 
     @override
     async def _close_transport(self) -> None:
+        if self.__lease is not None:
+            await self.__lease.aclose()
+            self.__lease = None
+        else:
+            self._queue_obj = None
+
+    def _clear_consumer(self) -> None:
         self._queue_obj = None
+        self._consumer_tag = None
+        self.consumer_connection = None
+        self.consumer_channel = None
 
     @override
     async def _process_message_on_shutdown(self, msg: "IncomingMessage") -> Any:
@@ -308,6 +363,7 @@ class RabbitSubscriber(
             publisher = RabbitFakePublisher(
                 self._outer_config.producer,
                 app_id=self.app_id,
+                reply_channel=self.consumer_channel,
                 routing_key=queue_name,
                 exchange=RabbitExchange.validate(exchange_name),
             )
@@ -315,6 +371,7 @@ class RabbitSubscriber(
             publisher = RabbitFakePublisher(
                 self._outer_config.producer,
                 app_id=self.app_id,
+                reply_channel=self.consumer_channel,
                 routing_key=message.reply_to,
                 exchange=RabbitExchange(),
             )

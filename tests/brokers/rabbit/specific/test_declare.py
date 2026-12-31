@@ -585,6 +585,44 @@ class TestExchangeBindings:
         assert result is passive
 
 
+class TestDeclarationsOnMultipleChannels:
+    async def test_reuse_is_local_to_the_channel(self, queue: str) -> None:
+        manager = AsyncMock()
+        declarer = RabbitDeclarerImpl(manager)
+        first, second = AsyncMock(), AsyncMock()
+        schema = RabbitQueue(queue)
+        exchange = RabbitExchange(queue, bind_to=RabbitExchange(f"{queue}-parent"))
+        for channel in (first, second, first):
+            declared = await declarer.declare_queue(schema, physical=channel)
+            bound = await declarer.declare_exchange(exchange, physical=channel)
+            assert declared is channel.declare_queue.return_value
+            assert bound is channel.declare_exchange.return_value
+
+        manager.get_channel.assert_not_awaited()
+        for channel in (first, second):
+            channel.declare_queue.assert_awaited_once()
+            assert channel.declare_exchange.await_count == 2
+
+    async def test_conflicting_settings_are_rejected_across_channels(
+        self, queue: str
+    ) -> None:
+        declarer = RabbitDeclarerImpl(AsyncMock())
+        first, second = AsyncMock(), AsyncMock()
+        await declarer.declare_queue(RabbitQueue(queue), physical=first)
+        await declarer.declare_exchange(RabbitExchange(queue), physical=first)
+
+        with pytest.raises(SetupError, match="durable"):
+            await declarer.declare_queue(
+                RabbitQueue(queue, durable=False), physical=second
+            )
+        with pytest.raises(SetupError, match="durable"):
+            await declarer.declare_exchange(
+                RabbitExchange(queue, durable=False), physical=second
+            )
+        second.declare_queue.assert_not_awaited()
+        second.declare_exchange.assert_not_awaited()
+
+
 class TestPublisherDeclarations:
     async def test_start_declares_exchange_without_declaring_destination_queue(
         self, async_mock: AsyncMock, queue: str

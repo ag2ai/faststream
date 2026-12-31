@@ -24,6 +24,7 @@ if TYPE_CHECKING:
         BrokerMiddleware,
         CustomCallable,
     )
+    from faststream.rabbit.connection import Connection, ConnectionPool, ConnectionSource
     from faststream.rabbit.schemas import (
         Channel,
         RabbitExchange,
@@ -43,6 +44,8 @@ class RabbitPublisher(ArgsContainer):
         queue: Union["RabbitQueue", str] = "",
         exchange: Union["RabbitExchange", str, None] = None,
         *,
+        connection: "ConnectionSource | None" = EMPTY,
+        channel: Optional["Channel"] = None,
         routing_key: str = "",
         mandatory: bool = True,
         immediate: bool = False,
@@ -74,6 +77,8 @@ class RabbitPublisher(ArgsContainer):
                 Target exchange to publish message to.
                 Any `RabbitExchange` instance or string representation of the exchange. If not
                 specified, it will default to the value provided in `queue`.
+            connection: Connection or pool to use for publishing.
+            channel: Channel settings for publishing.
             routing_key:
                 Default message routing key to publish with. Overrides `queue`
                 option if presented.
@@ -116,6 +121,8 @@ class RabbitPublisher(ArgsContainer):
         super().__init__(
             queue=queue,
             exchange=exchange,
+            connection=connection,
+            channel=channel,
             routing_key=routing_key,
             mandatory=mandatory,
             immediate=immediate,
@@ -165,6 +172,7 @@ class RabbitRoute(SubscriberRoute):
         include_in_schema: bool = True,
         persistent: bool = True,
         codec: Optional["CodecProto"] = None,
+        connection: "Connection | ConnectionPool | None" = EMPTY,
         channel: Optional["Channel"] = None,
     ) -> None:
         """Initialized RabbitRoute.
@@ -203,6 +211,7 @@ class RabbitRoute(SubscriberRoute):
                 Whetever to include operation in AsyncAPI schema or not.
             persistent: Whether to make the subscriber persistent or not.
             codec: Custom codec object.
+            connection: Shared connection or round-robin pool for consuming messages.
             channel: Channel to use for consuming messages.
         """
         super().__init__(
@@ -221,6 +230,7 @@ class RabbitRoute(SubscriberRoute):
             include_in_schema=include_in_schema,
             persistent=persistent,
             codec=codec,
+            connection=connection,
             channel=channel,
         )
 
@@ -236,6 +246,8 @@ class RabbitRouter(RabbitRegistrator, BrokerRouter[IncomingMessage, RabbitBroker
         dependencies: Sequence["Dependant"] = (),
         middlewares: Sequence["BrokerMiddleware[Any, Any]"] = (),
         routers: Iterable[RabbitRegistrator] = (),
+        publisher_connection: "ConnectionSource | None" = EMPTY,
+        subscriber_connection: "Connection | ConnectionPool | None" = EMPTY,
         parser: Optional["CustomCallable"] = None,
         decoder: Optional["CustomCallable"] = None,
         include_in_schema: bool | None = None,
@@ -253,6 +265,8 @@ class RabbitRouter(RabbitRegistrator, BrokerRouter[IncomingMessage, RabbitBroker
                 Dependencies list (`[Dependant(),]`) to apply to all routers' publishers/subscribers. Defaults to ().
             middlewares:
                 Router middlewares to apply to all routers' publishers/subscribers. Defaults to ().
+            publisher_connection: Default connection or pool for publishers.
+            subscriber_connection: Default connection for subscribers.
             routers:
                 Routers to apply to broker. Defaults to ().
             parser:
@@ -272,6 +286,8 @@ class RabbitRouter(RabbitRegistrator, BrokerRouter[IncomingMessage, RabbitBroker
         super().__init__(
             handlers=handlers,
             config=RabbitBrokerConfig(
+                publisher_connection=publisher_connection,
+                subscriber_connection=subscriber_connection,
                 broker_middlewares=middlewares,
                 ack_policy=ack_policy,
                 broker_dependencies=dependencies,

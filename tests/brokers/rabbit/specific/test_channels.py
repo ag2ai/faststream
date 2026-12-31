@@ -1,8 +1,15 @@
+import asyncio
 from uuid import uuid4
 
 import pytest
 
-from faststream.rabbit import Channel, RabbitBroker
+from faststream.rabbit import (
+    Channel,
+    RabbitBroker,
+    RabbitExchange,
+    RabbitQueue,
+    annotations,
+)
 
 
 @pytest.mark.connected()
@@ -37,3 +44,24 @@ async def test_subscriber_use_shared_channel() -> None:
 
         assert queue3.channel is not default_channel
         assert queue3.channel is queue4.channel
+
+
+@pytest.mark.connected()
+@pytest.mark.asyncio()
+@pytest.mark.rabbit()
+async def test_default_channel_follows_replacement(queue: str) -> None:
+    broker = RabbitBroker(logger=None)
+
+    @broker.subscriber(RabbitQueue(queue, exclusive=True))
+    async def check(channel: annotations.Channel) -> bool:
+        return channel is replacement
+
+    async with broker:
+        original = (await broker.declare_exchange(RabbitExchange())).channel
+        await asyncio.gather(original.close(), original.closed())
+        replacement = (await broker.declare_exchange(RabbitExchange())).channel
+        assert replacement is not original
+
+        await broker.start()
+        reply = await broker.request("check", queue, timeout=2)
+        assert await reply.decode() is True

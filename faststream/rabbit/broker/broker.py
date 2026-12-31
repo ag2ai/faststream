@@ -1,18 +1,25 @@
+import asyncio
 import logging
 from collections.abc import Iterable, Sequence
+from contextlib import AsyncExitStack
 from typing import (
     TYPE_CHECKING,
     Any,
+    Generic,
     Optional,
     Union,
-    cast,
+    overload,
 )
 from urllib.parse import urlparse
 
 import anyio
-from aio_pika import IncomingMessage, RobustConnection, connect_robust
+from aio_pika import IncomingMessage, RobustConnection
+from aio_pika.abc import AbstractRobustConnection
+from aio_pika.exceptions import AMQPConnectionError
+from aio_pika.pool import Pool
 from fast_depends import Provider, dependency_provider
-from typing_extensions import override
+from typing_extensions import TypeVar, override
+from yarl import URL
 
 from faststream.__about__ import SERVICE_NAME
 from faststream._internal.broker import BrokerUsecase
@@ -20,12 +27,16 @@ from faststream._internal.constants import EMPTY
 from faststream._internal.context.repository import ContextRepo
 from faststream._internal.di import FastDependsConfig
 from faststream._internal.types import IdGenerator
+from faststream.exceptions import SetupError
 from faststream.message import gen_cor_id
 from faststream.middlewares import AckPolicy
 from faststream.rabbit.address import publish_routing_key
 from faststream.rabbit.configs import RabbitBrokerConfig
+from faststream.rabbit.connection import ConnectionPool
 from faststream.rabbit.helpers.channel_manager import ChannelManagerImpl
+from faststream.rabbit.helpers.connection_manager import ConnectionManager
 from faststream.rabbit.helpers.declarer import RabbitDeclarerImpl
+from faststream.rabbit.helpers.operation_tracker import OperationTracker
 from faststream.rabbit.publisher.producer import (
     AioPikaFastProducerImpl,
 )
@@ -37,7 +48,8 @@ from faststream.rabbit.schemas import (
     RabbitQueue,
 )
 from faststream.rabbit.security import parse_security
-from faststream.rabbit.utils import build_url
+from faststream.rabbit.subscriber import RabbitSubscriber
+from faststream.rabbit.utils import build_url, update_connection_url
 from faststream.response.publish_type import PublishType
 from faststream.specification.schema import BrokerSpec
 
@@ -55,7 +67,6 @@ if TYPE_CHECKING:
     )
     from aio_pika.abc import (
         AbstractConnection,
-        AbstractRobustConnection,
         CallbackType,
         DateType,
         HeadersType,
@@ -64,7 +75,6 @@ if TYPE_CHECKING:
     )
     from fast_depends.dependencies import Dependant
     from fast_depends.library.serializer import SerializerProto
-    from yarl import URL
 
     from faststream._internal.basic_types import LoggerProto
     from faststream._internal.configs import UnderlyingDriverAnnotations
@@ -73,6 +83,7 @@ if TYPE_CHECKING:
         BrokerMiddleware,
         CustomCallable,
     )
+    from faststream.rabbit.connection import Connection, ConnectionSource
     from faststream.rabbit.helpers import RabbitDeclarer
     from faststream.rabbit.message import RabbitMessage
     from faststream.rabbit.types import AioPikaSendableMessage
@@ -81,9 +92,14 @@ if TYPE_CHECKING:
     from faststream.specification.schema.extra import Tag, TagDict
 
 
+_PoolT = TypeVar("_PoolT", bound=ConnectionPool | None, default=None)
+_BrokerConnection = RobustConnection | Pool[AbstractRobustConnection]
+
+
 class RabbitBroker(
     RabbitRegistrator,
-    BrokerUsecase[IncomingMessage, RobustConnection, RabbitBrokerConfig],
+    BrokerUsecase[IncomingMessage, _BrokerConnection, RabbitBrokerConfig],
+    Generic[_PoolT],
 ):
     """A class to represent a RabbitMQ broker."""
 
@@ -97,8 +113,8 @@ class RabbitBroker(
         ssl_options: Optional["SSLOptions"] = None,
         client_properties: Optional["RabbitClientProperties"] = None,
         timeout: "TimeoutType" = None,
-        fail_fast: bool = True,
-        reconnect_interval: "TimeoutType" = 5.0,
+        fail_fast: bool = EMPTY,
+        reconnect_interval: "TimeoutType" = None,
         on_close: Sequence[
             "CallbackType[AbstractConnection, [BaseException | None], None]"
         ]
@@ -106,6 +122,9 @@ class RabbitBroker(
         on_reconnected: Sequence["CallbackType[AbstractRobustConnection, [], None]"]
         | None = None,
         default_channel: Optional["Channel"] = None,
+        connection: _PoolT = None,  # type: ignore[assignment]
+        publisher_connection: Optional["ConnectionSource"] = None,
+        subscriber_connection: "Connection | ConnectionPool | None" = None,
         app_id: str | None = SERVICE_NAME,
         # broker base args
         graceful_timeout: float | None = 15.0,
@@ -149,6 +168,9 @@ class RabbitBroker(
             on_close: Callbacks receiving the connection and closing exception when the connection closes, including during shutdown. Supports sync and async functions. Execution order is not guaranteed.
             on_reconnected: Callbacks receiving the connection after reconnection. Supports sync and async functions. Execution order is not guaranteed.
             default_channel: Default channel settings to use.
+            connection: Broker-wide pool used instead of a primary connection.
+            publisher_connection: Default connection or pool for outgoing messages.
+            subscriber_connection: Shared connection or round-robin pool for subscribers.
             app_id: Application name to mark outgoing messages by.
             graceful_timeout: Graceful shutdown timeout. Broker waits for all running subscribers completion before shut down.
             ack_policy: Default acknowledgement policy for all subscribers. Individual subscribers can override.
@@ -201,11 +223,31 @@ class RabbitBroker(
         if protocol is None:
             protocol = built_asyncapi_url.scheme
 
-        cm = ChannelManagerImpl(default_channel)
-        declarer = RabbitDeclarerImpl(cm)
+        amqp_url = update_connection_url(
+            amqp_url,
+            reconnect_interval=reconnect_interval,
+            fail_fast=None if fail_fast is EMPTY else fail_fast,
+        )
+
+        if connection is not None and not isinstance(connection, ConnectionPool):
+            msg = "RabbitBroker(connection=...) requires a ConnectionPool. See https://faststream.ag2.ai/latest/rabbit/connection/#choosing-a-connection"
+            raise SetupError(msg)
+
+        self._operations = OperationTracker()
+        self._connections = ConnectionManager(
+            self._create_connection, default_pool=connection
+        )
+        self._stop_task: asyncio.Task[None] | None = None
+        self._channels = ChannelManagerImpl(
+            default_channel, connections=self._connections
+        )
+        declarer = RabbitDeclarerImpl(self._channels)
+        self._channels.on_channel_close = declarer.forget_channel
 
         producer = AioPikaFastProducerImpl(
             declarer=declarer,
+            operations=self._operations,
+            default_pool=connection,
             decoder=decoder,
             parser=parser,
             id_generator=id_generator,
@@ -216,12 +258,13 @@ class RabbitBroker(
             url=str(amqp_url),
             ssl_context=security_args.get("ssl_context"),
             timeout=timeout,
-            fail_fast=fail_fast,
-            reconnect_interval=reconnect_interval,
             # Basic args
             routers=routers,
             config=RabbitBrokerConfig(
-                channel_manager=cm,
+                channel_manager=self._channels,
+                connection=connection,
+                publisher_connection=publisher_connection,
+                subscriber_connection=subscriber_connection,
                 producer=producer,
                 declarer=declarer,
                 app_id=app_id,
@@ -261,27 +304,102 @@ class RabbitBroker(
             ),
         )
 
-        self._channel: RobustChannel | None = None
         self._on_close = tuple(on_close) if on_close is not None else ()
         self._on_reconnected = tuple(on_reconnected) if on_reconnected is not None else ()
 
-    @override
-    async def _connect(self) -> "RobustConnection":
-        connection = cast(
-            "RobustConnection",
-            await connect_robust(**self._connection_kwargs),
-        )
+    @property
+    def _channel(self) -> "RobustChannel | None":
+        handler = self.context.get_local("handler_")
+        if isinstance(handler, RabbitSubscriber) and handler.consumer_channel is not None:
+            return handler.consumer_channel
+        return self._channels.primary
+
+    @property
+    def _handler_connection(self) -> "AbstractRobustConnection | None":
+        handler = self.context.get_local("handler_")
+        if (
+            isinstance(handler, RabbitSubscriber)
+            and handler.consumer_connection is not None
+        ):
+            return handler.consumer_connection
+        if isinstance(self._connection, Pool):
+            return None
+        return self._connection
+
+    async def _create_connection(
+        self,
+        source: "Connection | ConnectionPool | None",
+    ) -> "RobustConnection":
+        kwargs = self._connection_kwargs
+        url = URL(kwargs["url"])
+        timeout = kwargs["timeout"]
+        if source is not None:
+            url = update_connection_url(
+                url,
+                name=source.name,
+                heartbeat=source.heartbeat,
+                reconnect_interval=source.reconnect_interval,
+                fail_fast=source.fail_fast,
+            )
+            if source.timeout is not EMPTY:
+                timeout = source.timeout
+
+        connection = RobustConnection(url, ssl_context=kwargs["ssl_context"])
+        # aio-pika starts a reconnect task before the first connection is ready.
+        try:
+            await connection.connect(timeout=timeout)
+        except (Exception, asyncio.CancelledError):
+            with anyio.CancelScope(shield=True):
+                await connection.close()
+            raise
 
         for close_callback in self._on_close:
             connection.close_callbacks.add(close_callback)
         for reconnect_callback in self._on_reconnected:
             connection.reconnect_callbacks.add(reconnect_callback)
 
-        if self._channel is None:
-            self.config.connect(connection)
-            self._channel = await self.config.channel_manager.get_channel()
-
         return connection
+
+    @overload
+    async def connect(self: "RabbitBroker[None]") -> RobustConnection: ...
+
+    @overload
+    async def connect(
+        self: "RabbitBroker[ConnectionPool]",
+    ) -> Pool[AbstractRobustConnection]: ...
+
+    @overload
+    async def connect(self) -> _BrokerConnection: ...
+
+    @override
+    async def connect(self) -> _BrokerConnection:
+        """Return the primary connection or the broker-wide pool."""
+        return await super().connect()
+
+    @override
+    async def _connect(self) -> _BrokerConnection:
+        connection: _BrokerConnection
+        async with AsyncExitStack() as rollback:
+            rollback.push_async_callback(self._rollback_connect)
+            if (source := self._connections.default_pool) is None:
+                connection = await self._connections.open()
+                self.config.connect(connection)
+                _ = await self._channels.get_channel()
+            else:
+                connection = self._connections.pool(source)
+                self.config.connect(None)
+                async with self._channels.acquire():
+                    pass
+            self._operations.start()
+            rollback.pop_all()
+        return connection
+
+    async def _rollback_connect(self) -> None:
+        with anyio.CancelScope(shield=True):
+            try:
+                await self._connections.close()
+            finally:
+                self.config.disconnect()
 
     async def stop(
         self,
@@ -289,25 +407,58 @@ class RabbitBroker(
         exc_val: BaseException | None = None,
         exc_tb: Optional["TracebackType"] = None,
     ) -> None:
-        await super().stop(exc_type, exc_val, exc_tb)
+        if self._stop_task is None or self._stop_task.done():
+            self._stop_task = asyncio.create_task(self._stop(exc_type, exc_val, exc_tb))
+        await asyncio.shield(self._stop_task)
 
-        if self._channel is not None:
-            if not self._channel.is_closed:
-                await self._channel.close()
-
-            self._channel = None
-
-        if self._connection is not None:
-            await self._connection.close()
+    async def _stop(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: Optional["TracebackType"],
+    ) -> None:
+        self.running = False
+        try:
+            async with AsyncExitStack() as stack:
+                stack.push_async_callback(self._connections.close)
+                stack.push_async_callback(self._channels.close)
+                stack.push_async_callback(
+                    self._operations.drain, self.config.graceful_timeout
+                )
+                await super().stop(exc_type, exc_val, exc_tb)
+        finally:
             self._connection = None
-
-        self.config.disconnect()
+            self.config.disconnect()
 
     async def start(self) -> None:
         """Connect broker to RabbitMQ and startup all subscribers."""
+        owns_connection = self._connection is None
         await self.connect()
-        await self.declare_queue(RABBIT_REPLY)
-        await super().start()
+        async with AsyncExitStack() as rollback:
+            if owns_connection:
+                rollback.push_async_callback(self._rollback_start)
+            if self._connections.default_pool is None:
+                await self.declare_queue(RABBIT_REPLY)
+            if self._connections.default_pool is None and not any(
+                isinstance(sub, RabbitSubscriber)
+                and isinstance(sub.connection, ConnectionPool)
+                for sub in self.subscribers
+            ):
+                await super().start()
+            elif not self.running:
+                # Declare exchanges before subscribers reserve pool slots.
+                for publisher in self.publishers:
+                    await publisher.start()
+                for subscriber in self.subscribers:
+                    await subscriber.start()
+                    if not owns_connection:
+                        rollback.push_async_callback(subscriber.stop)
+                self.running = True
+            rollback.pop_all()
+
+    async def _rollback_start(self) -> None:
+        with anyio.CancelScope(shield=True):
+            await self.stop()
 
     @override
     async def publish(
@@ -317,6 +468,8 @@ class RabbitBroker(
         exchange: Union["RabbitExchange", str, None] = None,
         *,
         routing_key: str = "",
+        connection: Optional["ConnectionSource"] = EMPTY,
+        channel: Optional["Channel"] = None,
         # publish options
         mandatory: bool = True,
         immediate: bool = False,
@@ -349,6 +502,8 @@ class RabbitBroker(
                 Message routing key to publish with.
             exchange:
                 Target exchange to publish message to.
+            connection: Override the publisher connection for this operation.
+            channel: Override the default channel settings.
             routing_key:
                 Message routing key to publish with. Overrides `queue` option if presented.
             mandatory:
@@ -388,6 +543,10 @@ class RabbitBroker(
         cmd = RabbitPublishCommand(
             message,
             routing_key=publish_routing_key(queue, routing_key),
+            connection=self.config.publisher_connection
+            if connection is EMPTY
+            else connection,
+            channel=channel,
             exchange=RabbitExchange.validate(exchange),
             correlation_id=correlation_id or self.config.id_generator(),
             app_id=self.config.app_id,
@@ -422,6 +581,8 @@ class RabbitBroker(
         exchange: Union["RabbitExchange", str, None] = None,
         *,
         routing_key: str = "",
+        connection: Optional["ConnectionSource"] = EMPTY,
+        channel: Optional["Channel"] = None,
         mandatory: bool = True,
         immediate: bool = False,
         timeout: "TimeoutType" = None,
@@ -447,6 +608,8 @@ class RabbitBroker(
             message: Message body to send.
             queue: Message routing key to publish with.
             exchange: Target exchange to publish message to.
+            connection: Override the publisher connection for this operation.
+            channel: Override the default channel settings.
             routing_key: Message routing key to publish with. Overrides `queue` option if presented.
             mandatory: Client waits for confirmation that the message is placed to some queue.
             RabbitMQ returns message to client if there is no suitable queue.
@@ -469,6 +632,10 @@ class RabbitBroker(
         cmd = RabbitPublishCommand(
             message,
             routing_key=publish_routing_key(queue, routing_key),
+            connection=self.config.publisher_connection
+            if connection is EMPTY
+            else connection,
+            channel=channel,
             exchange=RabbitExchange.validate(exchange),
             correlation_id=correlation_id or self.config.id_generator(),
             app_id=self.config.app_id,
@@ -496,28 +663,34 @@ class RabbitBroker(
     async def declare_queue(self, queue: "RabbitQueue") -> "RobustQueue":
         """Declares queue object in **RabbitMQ**."""
         declarer: RabbitDeclarer = self.config.declarer
-        return await declarer.declare_queue(queue)
+        if self._connections.default_pool is None:
+            return await declarer.declare_queue(queue)
+        with self._operations:
+            async with declarer.acquire() as channel:
+                return await declarer.declare_queue(queue, physical=channel)
 
     async def declare_exchange(self, exchange: "RabbitExchange") -> "RobustExchange":
         """Declares exchange object in **RabbitMQ**."""
         declarer: RabbitDeclarer = self.config.declarer
-        return await declarer.declare_exchange(exchange)
+        if self._connections.default_pool is None:
+            return await declarer.declare_exchange(exchange)
+        with self._operations:
+            async with declarer.acquire() as channel:
+                return await declarer.declare_exchange(exchange, physical=channel)
 
     @override
     async def ping(self, timeout: float | None) -> bool:
-        sleep_time = (timeout or 10) / 10
-
-        with anyio.move_on_after(timeout) as cancel_scope:
-            if self._connection is None:
-                return False
-
-            while True:
-                if cancel_scope.cancel_called:
+        if self._connection is None:
+            return False
+        with anyio.move_on_after(timeout):
+            if isinstance(self._connection, Pool):
+                try:
+                    with self._operations:
+                        async with self._connection.acquire() as connection:
+                            await connection.connected.wait()
+                except (AMQPConnectionError, OSError):
                     return False
-
-                if self._connection.connected.is_set():
-                    return True
-
-                await anyio.sleep(sleep_time)
-
+            else:
+                await self._connection.connected.wait()
+            return True
         return False

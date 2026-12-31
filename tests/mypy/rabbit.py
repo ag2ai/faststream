@@ -1,13 +1,15 @@
 from collections.abc import Awaitable, Callable
 
 import prometheus_client
-from aio_pika import IncomingMessage
+from aio_pika import IncomingMessage, RobustConnection
 from aio_pika.abc import AbstractConnection, AbstractRobustConnection
+from aio_pika.pool import Pool
 from aiormq.abc import ConfirmationFrameType
 from typing_extensions import assert_type
 
 from faststream._internal.basic_types import DecodedMessage
 from faststream.rabbit import (
+    ConnectionPool,
     RabbitBroker,
     RabbitMessage,
     RabbitRoute,
@@ -327,6 +329,22 @@ RabbitBroker(middlewares=[otlp_middleware])
 prometheus_middleware = RabbitPrometheusMiddleware(registry=prometheus_client.REGISTRY)
 RabbitBroker().add_middleware(prometheus_middleware)
 RabbitBroker(middlewares=[prometheus_middleware])
+
+
+async def check_connect_result_type(pool: ConnectionPool | None) -> None:
+    assert_type(await RabbitBroker().connect(), RobustConnection)
+    broker = RabbitBroker(connection=ConnectionPool())
+    assert_type(await broker.connect(), Pool[AbstractRobustConnection])
+    assert_type(
+        await RabbitBroker(connection=pool).connect(),
+        RobustConnection | Pool[AbstractRobustConnection],
+    )
+    router = FastAPIRouter(connection=ConnectionPool())
+    assert_type(await router.broker.connect(), Pool[AbstractRobustConnection])
+    assert_type(
+        await FastAPIRouter(connection=pool).broker.connect(),
+        RobustConnection | Pool[AbstractRobustConnection],
+    )
 
 
 async def check_publish_result_type() -> None:

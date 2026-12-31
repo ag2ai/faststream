@@ -1073,7 +1073,7 @@ docs = ">=3.11"
 
 [package.metadata]
 requires-dist = [
-    { name = "aio-pika", marker = "extra == 'rabbit'", specifier = ">=9,<11" },
+    { name = "aio-pika", marker = "extra == 'rabbit'", specifier = ">=9.6.2,<11" },
     { name = "aiokafka", marker = "extra == 'kafka'", specifier = ">=0.9,<0.16" },
     { name = "anyio", specifier = ">=4.14.2,<5" },
     { name = "confluent-kafka", marker = "python_full_version >= '3.13' and extra == 'confluent'", specifier = ">=2.6,!=2.8.1,<3" },

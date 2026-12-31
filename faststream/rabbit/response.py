@@ -7,13 +7,16 @@ from faststream.response import PublishCommand, Response
 from faststream.response.publish_type import PublishType
 
 if TYPE_CHECKING:
+    from aio_pika import RobustChannel
     from aio_pika.abc import TimeoutType
 
+    from faststream.rabbit.connection import ConnectionSource
     from faststream.rabbit.publisher.options import (
         BasicMessageOptions,
         MessageOptions,
         PublishOptions,
     )
+    from faststream.rabbit.schemas import Channel
     from faststream.rabbit.types import AioPikaSendableMessage
 
 
@@ -60,6 +63,8 @@ class RabbitResponse(Response):
 
 
 class RabbitPublishCommand(PublishCommand):
+    reply_channel: "RobustChannel | None" = None
+
     def __init__(
         self,
         message: "AioPikaSendableMessage",
@@ -67,6 +72,8 @@ class RabbitPublishCommand(PublishCommand):
         _publish_type: PublishType,
         routing_key: str = "",
         exchange: RabbitExchange | None = None,
+        connection: "ConnectionSource | None" = None,
+        channel: "Channel | None" = None,
         # publish kwargs
         mandatory: bool = True,
         immediate: bool = False,
@@ -86,6 +93,8 @@ class RabbitPublishCommand(PublishCommand):
             _publish_type=_publish_type,
         )
 
+        self.connection = connection
+        self.channel = channel
         self._exchange = exchange
 
         self.timeout = timeout

@@ -1,5 +1,6 @@
 from typing import TYPE_CHECKING, Any
 
+from faststream._internal.constants import EMPTY
 from faststream._internal.utils.path import Address
 from faststream.rabbit.schemas.queue import RABBIT_ADDRESS_SYNTAX
 
@@ -9,7 +10,8 @@ from .usecase import RabbitPublisher
 
 if TYPE_CHECKING:
     from faststream.rabbit.configs import RabbitBrokerConfig
-    from faststream.rabbit.schemas import RabbitExchange, RabbitQueue
+    from faststream.rabbit.connection import ConnectionSource
+    from faststream.rabbit.schemas import Channel, RabbitExchange, RabbitQueue
 
     from .options import PublishKwargs
 
@@ -20,6 +22,8 @@ def create_publisher(
     queue: "RabbitQueue",
     exchange: "RabbitExchange",
     message_kwargs: "PublishKwargs",
+    connection: "ConnectionSource | None" = EMPTY,
+    channel: "Channel | None" = None,
     # Broker args
     config: "RabbitBrokerConfig",
     # Specification args
@@ -35,6 +39,8 @@ def create_publisher(
     publisher_config = RabbitPublisherConfig(
         routing_address=routing_address,
         message_kwargs=message_kwargs,
+        connection=connection,
+        channel=channel,
         queue=queue,
         exchange=exchange,
         # broker

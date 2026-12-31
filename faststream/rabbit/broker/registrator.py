@@ -27,6 +27,7 @@ if TYPE_CHECKING:
         BrokerMiddleware,
         CustomCallable,
     )
+    from faststream.rabbit.connection import Connection, ConnectionPool, ConnectionSource
     from faststream.rabbit.publisher import RabbitPublisher
     from faststream.rabbit.subscriber import RabbitSubscriber
 
@@ -42,6 +43,7 @@ class RabbitRegistrator(
         queue: Union[str, "RabbitQueue"],
         exchange: Union[str, "RabbitExchange", None] = None,
         *,
+        connection: "Connection | ConnectionPool | None" = EMPTY,
         channel: Optional["Channel"] = None,
         consume_args: dict[str, Any] | None = None,
         ack_policy: AckPolicy = EMPTY,
@@ -62,6 +64,7 @@ class RabbitRegistrator(
         Args:
             queue (Union[str, RabbitQueue]): RabbitMQ queue to listen. **FastStream** declares and binds queue object to `exchange` automatically by default.
             exchange (Union[str, RabbitExchange, None], optional): RabbitMQ exchange to bind queue to. Uses default exchange if not presented. **FastStream** declares exchange object automatically by default.
+            connection: Shared connection or round-robin pool for consuming messages.
             channel (Optional[Channel], optional): Channel to use for consuming messages.
             consume_args (dict[str, Any] | None, optional): Extra consumer arguments to use in `queue.consume(...)` method.
             ack_policy (AckPolicy, optional): Acknowledgement policy for message processing.
@@ -82,6 +85,7 @@ class RabbitRegistrator(
             queue=RabbitQueue.validate(queue),
             exchange=RabbitExchange.validate(exchange),
             consume_args=consume_args,
+            connection=connection,
             channel=channel,
             # subscriber args
             ack_policy=ack_policy,
@@ -109,6 +113,8 @@ class RabbitRegistrator(
         queue: Union["RabbitQueue", str] = "",
         exchange: Union["RabbitExchange", str, None] = None,
         *,
+        connection: "ConnectionSource | None" = EMPTY,
+        channel: Optional["Channel"] = None,
         routing_key: str = "",
         mandatory: bool = True,
         immediate: bool = False,
@@ -140,6 +146,8 @@ class RabbitRegistrator(
         Args:
             queue: Default message routing key to publish with.
             exchange: Target exchange to publish message to.
+            connection: Connection or pool to use for publishing.
+            channel: Channel settings for publishing.
             routing_key: Default message routing key to publish with.
             Overrides `queue` option if presented.
             mandatory: Client waits for confirmation that the message is placed
@@ -181,6 +189,8 @@ class RabbitRegistrator(
         )
 
         publisher = create_publisher(
+            connection=connection,
+            channel=channel,
             routing_key=routing_key,
             queue=RabbitQueue.validate(queue),
             exchange=RabbitExchange.validate(exchange),

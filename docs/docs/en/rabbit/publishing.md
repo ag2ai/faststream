@@ -66,6 +66,8 @@ The `publish` method takes the following arguments:
 * `#!python exchange: str | RabbitExchange | None = None` - the exchange where the message will be sent to. If not specified - *default* is used
 * `#!python queue: str | RabbitQueue = ""` - the queue where the message will be sent (since most queues use their name as the routing key, this is a human-readable version of `routing_key`)
 * `#!python routing_key: str = ""` - also a message routing key, if not specified, the `queue` argument will be used
+* `connection` selects a [dedicated connection or pool](./connection.md#sharing-and-pooling-connections){.internal-link} for this call.
+* `channel` selects the channel settings on the chosen connection.
 
 ## Message Parameters
 
@@ -90,4 +92,4 @@ Arguments for sending a message:
 
 * `#!python mandatory: bool = True` - the client is waiting for confirmation that the message will be placed in some queue (if there are no queues, return it to the sender)
 * `#!python immediate: bool = False` - the client expects that there is a consumer ready to take the message to work "right now" (if there is no consumer, return it to the sender)
-* `#!python timeout: int | float | None = None` - send confirmation time from *RabbitMQ*
+* `#!python timeout: int | float | None = None` limits the time spent acquiring a [dedicated or pooled connection and publishing](./connection.md#timeouts-and-replies){.internal-link}.
