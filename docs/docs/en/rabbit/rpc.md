@@ -8,29 +8,42 @@ search:
   boost: 10
 ---
 
-# RPC over RMQ
+# RPC over RabbitMQ
 
-## Blocking Request
+## Sending a request
 
-**FastStream** provides you with the ability to send a blocking RPC request over *RabbitMQ* in a very simple way.
-
-It uses the [**Direct Reply-To**](https://www.rabbitmq.com/direct-reply-to.html){.external-link target="_blank"} *RabbitMQ* feature, so you don't need to create any queues to consume a response.
-
-Just send a message like a regular one and get a response synchronously.
-
-It is very close to common **requests** syntax:
+Use `await broker.request()` or `await publisher.request()` to send a message and wait for a `RabbitMessage` reply. FastStream uses RabbitMQ's [Direct Reply-To](https://www.rabbitmq.com/docs/direct-reply-to){.external-link target="_blank"}, so you don't need to declare a reply queue.
 
 ```python linenums="1" hl_lines="3"
 from faststream.rabbit import RabbitMessage
 
-msg: RabbitMessage = await broker.request("Hello, RabbitMQ!", queue="test")
+msg: RabbitMessage = await broker.request("Hello, RabbitMQ!", queue="test", timeout=5)
 ```
+
+## Concurrent requests
+
+RabbitMQ allows one Direct Reply-To consumer per channel. FastStream uses a separate RPC channel for each connection and `Channel` instance so that a failed reply consumer cannot interrupt regular subscribers. RabbitMQ assigns the RPC channel number automatically, even if you set `channel_number`. FastStream reuses this channel to publish requests and receive replies. Requests sharing a channel run one at a time, even if you start them together with `asyncio.gather()`.
+
+To run requests concurrently on one connection, pass a different `Channel` instance as the `channel` argument to each request. You can also set `publisher_connection=ConnectionPool(max_size=2)` on the broker to let two requests borrow separate connections. Each request holds its connection until FastStream cancels the reply consumer.
+
+If you use a [broker-wide pool](./connection.md#using-a-pool-for-the-whole-broker){.internal-link}, subscribers also use connections from it. In this example, the `orders` subscriber holds one connection. The same broker can run two requests concurrently when the other two connections are free.
+
+```python linenums="1" hl_lines="4 8"
+{!> docs_src/rabbit/connection/default_pool.py !}
+```
+
+`ConnectionPool()` is equivalent to `ConnectionPool(max_size=None)`. The pool reuses idle connections and opens new ones on demand without a size limit. Each active subscriber using that pool holds its own connection.
+
+## Timeouts and nested requests
+
+By default, `request()` has no timeout. Set `timeout` in seconds to raise `TimeoutError` if the reply takes too long. On the primary connection's default channel, the timer starts after FastStream acquires the channel's RPC lock and starts the reply consumer. With a pool, dedicated connection, external provider or explicit channel, the timeout also covers waiting for the connection and channel and setting up the consumer.
+
+!!! warning
+    If a handler calls `request()` on the same broker, the outer request can hold the channel or the last pooled connection that the inner request needs. Both calls can then wait indefinitely. Give the inner request a separate channel on a shared connection or a separate pool. A different channel alone won't help if every connection in the pool is busy.
 
 ## Reply-To
 
-Also, if you want to create a permanent request-reply data flow, probably, you should create a permanent queue to consume responses.
-
-So, if you have such a queue, you can specify it with the `reply_to` argument. This way, **FastStream** will send a response to this queue automatically.
+To process replies in a separate subscriber, declare a queue for them and pass its name to `publish()` as `reply_to`. FastStream sends the handler's return value to that queue.
 
 ```python linenums="1" hl_lines="1 8"
 @broker.subscriber("response-queue")

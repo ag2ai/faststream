@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union, cast
 
 from typing_extensions import Unpack, override
 
+from faststream._internal.constants import EMPTY
 from faststream._internal.endpoint.publisher import PublisherUsecase
 from faststream._internal.types import P_HandlerParams, T_HandlerReturn
 from faststream._internal.utils.data import filter_by_dict
@@ -13,6 +14,7 @@ from faststream.rabbit.address import (
     publisher_routing_key,
 )
 from faststream.rabbit.call_wrapper import RabbitCallAssertions, RabbitHandlerCallWrapper
+from faststream.rabbit.configs import broker as broker_config
 from faststream.rabbit.response import RabbitPublishCommand
 from faststream.rabbit.schemas import RabbitExchange, RabbitQueue
 from faststream.response.publish_type import PublishType
@@ -25,7 +27,9 @@ if TYPE_CHECKING:
     from faststream._internal.endpoint.publisher import PublisherSpecification
     from faststream._internal.types import PublisherMiddleware
     from faststream.rabbit.configs import RabbitBrokerConfig
+    from faststream.rabbit.connection import ConnectionSource
     from faststream.rabbit.message import RabbitMessage
+    from faststream.rabbit.schemas import Channel
     from faststream.rabbit.types import AioPikaSendableMessage
     from faststream.response.response import PublishCommand
 
@@ -36,10 +40,12 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
     """A class to represent a RabbitMQ publisher."""
 
     __slots__ = (
+        "_connection",
         "_exchange",
         "_message_options",
         "_queue",
         "_routing_address",
+        "channel",
         "headers",
         "publish_options",
         "reply_to",
@@ -58,6 +64,8 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
         self._queue = config.queue
         self._routing_address = config.routing_address
         self._exchange = config.exchange
+        self._connection = broker_config.PublisherConnection(config.connection)
+        self.channel = config.channel
 
         self.headers = config.message_kwargs.pop("headers") or {}
         self.reply_to = config.message_kwargs.pop("reply_to", None) or ""
@@ -82,6 +90,10 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
             "RabbitHandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
             super().__call__(func),
         )
+
+    @property
+    def connection(self) -> "ConnectionSource | None":
+        return self._connection.resolve(self._outer_config)
 
     @property
     def queue(self) -> "RabbitQueue":
@@ -119,8 +131,19 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
         )
 
     async def start(self) -> None:
-        if self.exchange is not None:
-            await self._outer_config.declarer.declare_exchange(self.exchange)
+        connection = self.connection
+        if (exchange := self.exchange).name:
+            declarer = self._outer_config.declarer
+            if connection is None and self._outer_config.connection is None:
+                if self.channel is None:
+                    await declarer.declare_exchange(exchange)
+                else:
+                    await declarer.declare_exchange(exchange, channel=self.channel)
+            else:
+                async with declarer.acquire(
+                    connection=connection, channel=self.channel
+                ) as physical:
+                    await declarer.declare_exchange(exchange, physical=physical)
         return await super().start()
 
     @override
@@ -131,6 +154,8 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
         exchange: Union["RabbitExchange", str, None] = None,
         *,
         routing_key: str = "",
+        connection: "ConnectionSource | None" = EMPTY,
+        channel: "Channel | None" = EMPTY,
         **publish_kwargs: "Unpack[PublishKwargs]",
     ) -> Optional["aiormq.abc.ConfirmationFrameType"]:
         if "headers" in publish_kwargs:
@@ -143,8 +168,11 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
             or self._outer_config.id_generator()
         )
 
+        publish_kwargs.setdefault("timeout", self.timeout)
         cmd = RabbitPublishCommand(
             message,
+            connection=self.connection if connection is EMPTY else connection,
+            channel=self.channel if channel is EMPTY else channel,
             routing_key=self.routing(queue=queue, routing_key=routing_key),
             exchange=RabbitExchange.validate(exchange or self.exchange),
             headers=headers,
@@ -170,13 +198,16 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
         """This method should be called in subscriber flow only."""
         cmd = RabbitPublishCommand.from_cmd(cmd)
 
+        cmd.connection = self.connection
+        cmd.channel = self.channel
         cmd.exchange = RabbitExchange.validate(cmd._exchange or self.exchange)
 
         cmd.destination = self.routing()
         cmd.reply_to = cmd.reply_to or self.reply_to
         cmd.add_headers(self.headers, override=False)
 
-        cmd.timeout = cmd.timeout or self.timeout
+        if cmd.timeout is None:
+            cmd.timeout = self.timeout
 
         cmd.message_options = {**self.message_options, **cmd.message_options}
         cmd.publish_options = {**self.publish_options, **cmd.publish_options}
@@ -195,6 +226,8 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
         exchange: Union["RabbitExchange", str, None] = None,
         *,
         routing_key: str = "",
+        connection: "ConnectionSource | None" = EMPTY,
+        channel: "Channel | None" = EMPTY,
         **publish_kwargs: "Unpack[PublishKwargs]",
     ) -> "RabbitMessage":
         if "headers" in publish_kwargs:
@@ -207,8 +240,11 @@ class RabbitPublisher(RabbitCallAssertions, PublisherUsecase["RabbitBrokerConfig
             or self._outer_config.id_generator()
         )
 
+        publish_kwargs.setdefault("timeout", self.timeout)
         cmd = RabbitPublishCommand(
             message,
+            connection=self.connection if connection is EMPTY else connection,
+            channel=self.channel if channel is EMPTY else channel,
             routing_key=self.routing(queue=queue, routing_key=routing_key),
             exchange=RabbitExchange.validate(exchange or self.exchange),
             correlation_id=correlation_id,

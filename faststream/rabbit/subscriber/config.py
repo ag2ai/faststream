@@ -9,8 +9,10 @@ from faststream._internal.constants import EMPTY
 from faststream.message import StreamMessage
 from faststream.middlewares import AckPolicy
 from faststream.rabbit.configs import RabbitBrokerConfig, RabbitConfig
+from faststream.rabbit.configs.broker import validate_subscriber_connection
 
 if TYPE_CHECKING:
+    from faststream.rabbit.connection import Connection, ConnectionPool
     from faststream.rabbit.schemas import Channel
 
 
@@ -27,9 +29,13 @@ class RabbitSubscriberConfig(
     RabbitConfig, SubscriberUsecaseConfig[Any, StreamMessage[Any], RabbitBrokerConfig]
 ):
     _outer_config: "RabbitBrokerConfig" = field(default_factory=RabbitBrokerConfig)
+    connection: "Connection | ConnectionPool | None" = EMPTY
 
     consume_args: dict[str, Any] | None = None
     channel: Optional["Channel"] = None
+
+    def __post_init__(self) -> None:
+        validate_subscriber_connection(self.connection)
 
     @property
     def ack_first(self) -> bool:

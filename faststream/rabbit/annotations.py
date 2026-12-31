@@ -25,4 +25,4 @@ RabbitBroker = Annotated[RB, Context("broker")]
 RabbitProducer = Annotated[AioPikaFastProducer, Context("broker.config.producer")]
 
 Channel = Annotated[RobustChannel, Context("broker._channel")]
-Connection = Annotated[RobustConnection, Context("broker._connection")]
+Connection = Annotated[RobustConnection, Context("broker._handler_connection")]

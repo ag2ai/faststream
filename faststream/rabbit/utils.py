@@ -71,6 +71,27 @@ def build_url(
     return amqp_url
 
 
+def update_connection_url(
+    url: "URL",
+    *,
+    name: str | None = None,
+    heartbeat: int | None = None,
+    reconnect_interval: float | None = None,
+    fail_fast: bool | None = None,
+) -> "URL":
+    # aio-pika 9.x can ignore the URL query when given connection kwargs.
+    query: dict[str, str] = {}
+    if name is not None:
+        query["name"] = name
+    if heartbeat is not None:
+        query["heartbeat"] = str(heartbeat)
+    if reconnect_interval is not None:
+        query["reconnect_interval"] = str(reconnect_interval)
+    if fail_fast is not None:
+        query["fail_fast"] = "1" if fail_fast else "0"
+    return url.update_query(query) if query else url
+
+
 def is_routing_exchange(exchange: Optional["RabbitExchange"]) -> bool:
     """Check if an exchange requires routing_key to deliver message."""
     return not exchange or exchange.type in {

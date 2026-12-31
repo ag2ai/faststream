@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from faststream.rabbit import RabbitBroker
+from faststream.rabbit import RabbitBroker, RabbitExchange
 from tests.marks import require_aiopika
 
 if TYPE_CHECKING:
@@ -62,6 +62,7 @@ async def test_reconnected_callback_after_automatic_recovery(
 
     async with broker:
         connection = await broker.connect()
+        initial_exchange = await broker.declare_exchange(RabbitExchange())
         assert connection.transport is not None
         await connection.transport.connection.close()
         for _ in on_reconnected:
@@ -75,3 +76,4 @@ async def test_reconnected_callback_after_automatic_recovery(
             callback.assert_called_once()
             assert callback.call_args.args[0] is connection
         assert await broker.ping(timeout=1)
+        assert await broker.declare_exchange(RabbitExchange()) is initial_exchange

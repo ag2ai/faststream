@@ -9,7 +9,7 @@ import anyio
 from aio_pika.message import IncomingMessage, encode_expiration
 from pamqp import commands as spec
 from pamqp.header import ContentHeader
-from typing_extensions import override
+from typing_extensions import TypeVar, override
 
 from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.parser import DefaultCodec
@@ -22,6 +22,7 @@ from faststream._internal.types import IdGenerator
 from faststream.exceptions import SubscriberNotFound
 from faststream.message import gen_cor_id
 from faststream.rabbit.broker.broker import RabbitBroker
+from faststream.rabbit.helpers import RabbitDeclarer
 from faststream.rabbit.parser import AioPikaParser
 from faststream.rabbit.publisher.producer import AioPikaFastProducer
 from faststream.rabbit.schemas import (
@@ -44,16 +45,19 @@ if TYPE_CHECKING:
 __all__ = ("TestRabbitBroker",)
 
 
+_BrokerT = TypeVar("_BrokerT", bound=RabbitBroker[Any])
+
+
 class TestRabbitBroker(
-    TestBroker[RabbitBroker, EnterType],
+    TestBroker[RabbitBroker[Any], EnterType],
     broker=RabbitBroker,
 ):
     """A class to test RabbitMQ brokers."""
 
     @overload
     def __init__(
-        self: "TestRabbitBroker[RabbitBroker]",
-        broker: RabbitBroker,
+        self: "TestRabbitBroker[_BrokerT]",
+        broker: _BrokerT,
         /,
         *,
         with_real: bool = False,
@@ -62,15 +66,15 @@ class TestRabbitBroker(
 
     @overload
     def __init__(
-        self: "TestRabbitBroker[tuple[RabbitBroker, ...]]",
-        *brokers: RabbitBroker,
+        self: "TestRabbitBroker[tuple[RabbitBroker[Any], ...]]",
+        *brokers: RabbitBroker[Any],
         with_real: bool = False,
         connect_only: bool | None = None,
     ) -> None: ...
 
     def __init__(
         self,
-        *brokers: RabbitBroker,
+        *brokers: RabbitBroker[Any],
         with_real: bool = False,
         connect_only: bool | None = None,
     ) -> None:
@@ -85,13 +89,13 @@ class TestRabbitBroker(
         with (
             mock.patch.object(
                 broker,
-                "_channel",
+                "_channels",
                 new_callable=AsyncMock,
             ),
             mock.patch.object(
                 broker.config,
                 "declarer",
-                new_callable=AsyncMock,
+                spec=RabbitDeclarer,
             ),
             super()._patch_broker(broker),
         ):

@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import (
     TYPE_CHECKING,
     Any,
+    Generic,
     Optional,
     Union,
     cast,
@@ -14,7 +15,7 @@ from fastapi.routing import APIRoute
 from fastapi.utils import generate_unique_id
 from starlette.responses import JSONResponse
 from starlette.routing import BaseRoute
-from typing_extensions import override
+from typing_extensions import TypeVar, override
 
 from faststream.__about__ import SERVICE_NAME
 from faststream._internal.constants import EMPTY
@@ -24,6 +25,7 @@ from faststream._internal.types import IdGenerator
 from faststream.message import gen_cor_id
 from faststream.middlewares import AckPolicy
 from faststream.rabbit.broker.broker import RabbitBroker as RB
+from faststream.rabbit.connection import ConnectionPool
 from faststream.rabbit.schemas import RabbitExchange, RabbitQueue
 
 if TYPE_CHECKING:
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
         BrokerMiddleware,
         CustomCallable,
     )
+    from faststream.rabbit.connection import Connection, ConnectionSource
     from faststream.rabbit.publisher import RabbitPublisher
     from faststream.rabbit.schemas import Channel
     from faststream.rabbit.subscriber import RabbitSubscriber
@@ -50,11 +53,14 @@ if TYPE_CHECKING:
     from faststream.specification.schema.extra import Tag, TagDict
 
 
-class RabbitRouter(StreamRouter[IncomingMessage]):
+_PoolT = TypeVar("_PoolT", bound=ConnectionPool | None, default=None)
+
+
+class RabbitRouter(StreamRouter[IncomingMessage], Generic[_PoolT]):
     """A class to represent a RabbitMQ router for incoming messages."""
 
     broker_class = RB
-    broker: RB
+    broker: RB[_PoolT]
 
     def __init__(
         self,
@@ -66,9 +72,12 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
         ssl_options: Optional["SSLOptions"] = None,
         client_properties: Optional["FieldTable"] = None,
         timeout: "TimeoutType" = None,
-        fail_fast: bool = True,
-        reconnect_interval: "TimeoutType" = 5.0,
+        fail_fast: bool = EMPTY,
+        reconnect_interval: "TimeoutType" = None,
         default_channel: Optional["Channel"] = None,
+        connection: _PoolT = None,  # type: ignore[assignment]
+        publisher_connection: "ConnectionSource | None" = None,
+        subscriber_connection: "Connection | ConnectionPool | None" = None,
         app_id: str | None = SERVICE_NAME,
         graceful_timeout: float | None = 15.0,
         id_generator: IdGenerator = gen_cor_id,
@@ -128,6 +137,9 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
                 Broker startup raises `AMQPConnectionError` if RabbitMQ is unreachable.
             reconnect_interval:
                 Time to sleep between reconnection attempts.
+            connection: Broker-wide pool used instead of a primary connection.
+            publisher_connection: Default connection or pool for publishers.
+            subscriber_connection: Default connection for subscribers.
             default_channel:
                 The default channel for the broker.
             app_id:
@@ -290,6 +302,9 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
             decoder=decoder,
             parser=parser,
             default_channel=default_channel,
+            connection=connection,
+            publisher_connection=publisher_connection,
+            subscriber_connection=subscriber_connection,
             middlewares=middlewares,
             security=security,
             specification_url=specification_url,
@@ -329,6 +344,7 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
         queue: str | RabbitQueue,
         exchange: str | RabbitExchange | None = None,
         *,
+        connection: "Connection | ConnectionPool | None" = EMPTY,
         channel: Optional["Channel"] = None,
         consume_args: dict[str, Any] | None = None,
         # broker arguments
@@ -356,6 +372,7 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
                 queue=queue,
                 exchange=exchange,
                 consume_args=consume_args,
+                connection=connection,
                 channel=channel,
                 dependencies=dependencies,
                 parser=parser,
@@ -382,6 +399,8 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
         queue: RabbitQueue | str = "",
         exchange: RabbitExchange | str | None = None,
         *,
+        connection: "ConnectionSource | None" = EMPTY,
+        channel: Optional["Channel"] = None,
         routing_key: str = "",
         mandatory: bool = True,
         immediate: bool = False,
@@ -405,6 +424,8 @@ class RabbitRouter(StreamRouter[IncomingMessage]):
         return self.broker.publisher(
             queue=queue,
             exchange=exchange,
+            connection=connection,
+            channel=channel,
             routing_key=routing_key,
             mandatory=mandatory,
             immediate=immediate,

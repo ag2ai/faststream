@@ -65,7 +65,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-rabbit = ["aio-pika>=9,<11"]
+rabbit = ["aio-pika>=9.6.2,<11"]
 
 kafka = ["aiokafka>=0.9,<0.16"]
 
