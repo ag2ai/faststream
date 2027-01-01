@@ -57,6 +57,10 @@ class _LoggingListener(ConsumerRebalanceListener):  # type: ignore[misc]
 
     async def log_unassigned_consumer(self) -> None:
         await asyncio.sleep(self._log_unassigned_consumer_delay_seconds)
+        # aiokafka doesn't notify the listener when the consumer stops
+        if self.consumer._closed:
+            return
+
         self.logger.log(
             logging.WARNING,
             f"Consumer in group {self.consumer._group_id} has had no partition "
@@ -83,9 +87,15 @@ class _LoggingListener(ConsumerRebalanceListener):  # type: ignore[misc]
                 extra=self.log_extra,
             )
 
-            self._log_unassigned_consumer_task: asyncio.Task[None] | None = (
-                asyncio.create_task(self.log_unassigned_consumer())
-            )
+            # Each rebalance without partitions lands here. Keep the running timer: a
+            # second one would replace it, and nothing could cancel the first.
+            if (
+                self._log_unassigned_consumer_task is None
+                or self._log_unassigned_consumer_task.done()
+            ):
+                self._log_unassigned_consumer_task = asyncio.create_task(
+                    self.log_unassigned_consumer()
+                )
 
         elif self._log_unassigned_consumer_task:
             self._log_unassigned_consumer_task.cancel()
