@@ -34,6 +34,7 @@ class HandlerItem(Generic[MsgType, StreamMsgType]):
 
     __slots__ = (
         "_uses_default_decoder",
+        "_wrapped_call",
         "decoder",
         "dependant",
         "dependencies",
@@ -91,11 +92,13 @@ class HandlerItem(Generic[MsgType, StreamMsgType]):
         self.decoder = decoder
         self._uses_default_decoder = uses_default_decoder
 
-        self.dependant = self.handler.set_wrapped(
+        built = self.handler.set_wrapped(
             dependencies=(*broker_dependencies, *self.dependencies),
             _call_decorators=_call_decorators,
             config=config,
         )
+        self.dependant = built.dependent
+        self._wrapped_call = built.wrapped_call
 
     @property
     def name(self) -> str:
@@ -148,7 +151,9 @@ class HandlerItem(Generic[MsgType, StreamMsgType]):
         _extra_middlewares: Iterable["SubscriberMiddleware[Any]"],
     ) -> Any:
         """Execute wrapped handler with consume middlewares."""
-        call: AsyncFuncAny = self.handler.call_wrapped
+        call: AsyncFuncAny = partial(
+            self.handler.call_wrapped, wrapped_call=self._wrapped_call
+        )
 
         for middleware in _extra_middlewares:
             call = partial(middleware, call)

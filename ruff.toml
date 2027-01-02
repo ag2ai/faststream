@@ -93,6 +93,7 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
+"faststream/zmq/broker/config.py" = ["PLC0415"]
 "faststream/specification/**/*.py" = [
     "ERA001",
     "N815",     # Variable `*` in class scope should not be mixedCase

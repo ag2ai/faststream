@@ -90,7 +90,10 @@ def get_app_schema(
     servers, broker_servers = get_broker_server(*brokers)
 
     channels = convert_list_of_dict_to_dict(
-        (get_broker_channels(br, servers=srv) for br, srv in broker_servers.items()),
+        (
+            get_broker_channels(br, servers=srv, server_definitions=servers)
+            for br, srv in broker_servers.items()
+        ),
         "channel",
     )
     channels.update(get_asgi_routes(http_handlers))
@@ -203,9 +206,17 @@ def get_broker_server(
 def get_broker_channels(
     broker: "BrokerUsecase[MsgType, ConnectionType, Any]",
     servers: list[str] | None = None,
+    server_definitions: dict[str, Server] | None = None,
 ) -> dict[str, Channel]:
     """Get the broker channels for an application."""
     channels = {}
+
+    def select_servers(urls: list[str] | None) -> list[str] | None:
+        if urls is None or server_definitions is None:
+            return servers
+        return [
+            name for name in (servers or ()) if server_definitions[name].url in urls
+        ] or None
 
     for s in filter(lambda s: s.specification.include_in_schema, broker.subscribers):
         for key, sub in s.schema().items():
@@ -216,7 +227,7 @@ def get_broker_channels(
                     stacklevel=1,
                 )
 
-            channels[key] = Channel.from_sub(sub, servers=servers)
+            channels[key] = Channel.from_sub(sub, servers=select_servers(sub.server_urls))
 
     for p in filter(lambda p: p.specification.include_in_schema, broker.publishers):
         for key, pub in p.schema().items():
@@ -227,7 +238,7 @@ def get_broker_channels(
                     stacklevel=1,
                 )
 
-            channels[key] = Channel.from_pub(pub, servers=servers)
+            channels[key] = Channel.from_pub(pub, servers=select_servers(pub.server_urls))
 
     return channels
 

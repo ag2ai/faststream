@@ -17,6 +17,10 @@ from .basic import BaseTestcaseConfig
 
 @pytest.mark.asyncio()
 class MiddlewaresOrderTestcase(BaseTestcaseConfig[Any]):
+    @staticmethod
+    async def publish_to_router(broker: Any, queue: str) -> None:
+        await broker.publish(None, queue)
+
     async def test_broker_middleware_order(self, queue: str, mock: MagicMock) -> None:
         class InnerMiddleware(BaseMiddleware):
             async def __aenter__(self) -> Self:
@@ -310,7 +314,7 @@ class MiddlewaresOrderTestcase(BaseTestcaseConfig[Any]):
         router.include_router(router2)
         broker.include_router(router)
         async with self.patch_broker(broker) as br:
-            await br.publish(None, queue)
+            await self.publish_to_router(br, queue)
 
         call_order = [c.args[0] for c in mock.call_args_list]
         assert call_order == ["outer", "middle", "inner"], call_order

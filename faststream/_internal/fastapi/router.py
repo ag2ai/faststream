@@ -141,6 +141,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
                 # allow to catch background exceptions in user middlewares
                 _BackgroundMiddleware,
             ),
+            dependencies=dependencies or (),
             tags=specification_tags,
             apply_types=False,
             **connection_kwars,
@@ -199,7 +200,6 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
 
     def _subscriber_compatibility_wrapper(
         self,
-        dependencies: Iterable["params.Depends"] = (),
         response_model: Any = Default(None),
         response_model_include: Optional["IncEx"] = None,
         response_model_exclude: Optional["IncEx"] = None,
@@ -219,7 +219,6 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
             """Patch user function to make it FastAPI-compatible."""
             return wrap_callable_to_fastapi_compatible(
                 user_callable=endpoint,
-                dependencies=dependencies,
                 response_model=response_model,
                 response_model_include=response_model_include,
                 response_model_exclude=response_model_exclude,
@@ -250,17 +249,14 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         "HandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
     ]:
         """A function decorator for subscribing to a message queue."""
-        dependencies = (*self.dependencies, *dependencies)
-
         sub = self.broker.subscriber(
             *extra,
-            dependencies=dependencies,
+            dependencies=tuple(dependencies),
             **broker_kwargs,
         )
 
         sub._call_decorators = (
             self._subscriber_compatibility_wrapper(
-                dependencies=dependencies,
                 response_model=response_model,
                 response_model_include=response_model_include,
                 response_model_exclude=response_model_exclude,
@@ -437,7 +433,9 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
                     schemas=schemas,
                     errors=errors,
                     expand_message_examples=expandMessageExamples,
-                    try_it_out_path=f"{schema_url}/try",
+                    try_it_out_path=f"{schema_url}/try"
+                    if try_processor is not None
+                    else None,
                 ),
             )
 
@@ -457,7 +455,11 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         # FastAPI plugin can publish messages to the broker, mirroring the
         # standalone AsgiFastStream behaviour (see issue #2869).
         try:
-            try_processor = TryItOutProcessor(self.broker)
+            try_processor = (
+                TryItOutProcessor(self.broker)
+                if self.broker._supports_try_it_out
+                else None
+            )
         except ValueError:
             # Broker has no associated TestBroker (e.g. a custom broker):
             # serve the docs without the interactive "try it out" endpoint.
@@ -503,13 +505,14 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
     ) -> None:
         """Includes a router in the API."""
         if isinstance(router, BrokerRouter):
+            self.broker.include_router(
+                router, dependencies=cast("Any", dependencies or ())
+            )
             for sub in router.subscribers:
                 sub._call_decorators = (
                     self._subscriber_compatibility_wrapper(),
                     *sub._call_decorators,
                 )
-
-            self.broker.include_router(router)
             return
 
         msg = (

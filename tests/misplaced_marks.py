@@ -8,7 +8,7 @@ import pytest
 # from its CI job.
 TESTS_ROOT = Path(__file__).parent
 
-BROKERS = ("kafka", "confluent", "rabbit", "nats", "redis", "mqtt")
+BROKERS = ("kafka", "confluent", "rabbit", "nats", "redis", "mqtt", "zmq")
 
 
 @pytest.hookimpl(trylast=True)

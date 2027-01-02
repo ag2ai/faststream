@@ -35,6 +35,7 @@ PUBLIC_API_FILES = [
     "faststream/confluent/__init__.py",
     "faststream/kafka/__init__.py",
     "faststream/redis/__init__.py",
+    "faststream/zmq/__init__.py",
     "faststream/asgi/__init__.py",
     "faststream/prometheus/__init__.py",
     "faststream/opentelemetry/__init__.py",

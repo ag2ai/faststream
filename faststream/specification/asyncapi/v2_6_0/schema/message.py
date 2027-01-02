@@ -77,9 +77,10 @@ class Message(BaseModel):
         return cls(
             title=message.title,
             payload=message.payload,
-            correlationId=CorrelationId(
-                description=None,
-                location="$message.header#/correlation_id",
+            correlationId=(
+                CorrelationId(description=None, location=message.correlation_id_location)
+                if message.correlation_id_location
+                else None
             ),
             name=None,
             summary=None,

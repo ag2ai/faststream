@@ -2,7 +2,7 @@
 
 [**FastStream**](https://faststream.ag2.ai/latest/) is an asynchronous Python framework for building event-driven applications.
 
-If you know [**FastAPI**](https://fastapi.tiangolo.com/), you already know **FastStream**: the same decorators, type-driven validation, dependency injection and generated documentation — pointed at Kafka, RabbitMQ, NATS, Redis and MQTT instead of HTTP. It takes the boilerplate off your hands and leaves your broker intact.
+If you know [**FastAPI**](https://fastapi.tiangolo.com/), you already know **FastStream**: the same decorators, type-driven validation, dependency injection and generated documentation — pointed at Kafka, RabbitMQ, NATS, Redis, MQTT and ZeroMQ instead of HTTP. It takes the boilerplate off your hands and leaves your broker intact.
 
 ---
 
@@ -40,7 +40,7 @@ Making streaming microservices has never been easier. The API is small enough to
 
 - [**Observable From Day One**](https://faststream.ag2.ai/latest/getting-started/observability/opentelemetry/): OpenTelemetry traces, Prometheus metrics and Kubernetes probes come with the framework — a couple of middlewares instead of a few hundred lines in every service
 
-- [**Your Broker, In Full**](#your-broker-in-full): **FastStream** is a client for *your* broker, not a layer above all of them — [**Kafka**](https://kafka.apache.org/) consumer groups and partitioning, [**RabbitMQ**](https://www.rabbitmq.com/) exchanges and DLQ, [**NATS**](https://nats.io/) JetStream and KeyValue, [**Redis**](https://redis.io/) Streams, [**MQTT**](https://mqtt.org/) QoS. Five first-class clients that happen to share their ergonomics.
+- [**Your Broker, In Full**](#your-broker-in-full): **FastStream** is a client for *your* broker, not a layer above all of them — [**Kafka**](https://kafka.apache.org/) consumer groups and partitioning, [**RabbitMQ**](https://www.rabbitmq.com/) exchanges and DLQ, [**NATS**](https://nats.io/) JetStream and KeyValue, [**Redis**](https://redis.io/) Streams, [**MQTT**](https://mqtt.org/) QoS, [**ZeroMQ**](https://zeromq.org/) direct socket patterns. Six first-class clients that happen to share their ergonomics.
 
 - [**Built-in Serialization**](#writing-app-code): Leverage [**Pydantic**](https://docs.pydantic.dev/) or [**Msgspec**](https://msgspec.dev/) validation capabilities to serialize and validate incoming messages
 
@@ -119,6 +119,8 @@ pip install 'faststream[nats]'
 pip install 'faststream[redis]'
 # or
 pip install 'faststream[mqtt]'
+# or
+pip install 'faststream[zmq]'
 ```
 
 ---
@@ -212,7 +214,7 @@ You can read more about the feature in the [documentation](https://faststream.ag
 
 ### Your Broker, In Full
 
-**FastStream is a thin client, not an abstraction layer.** It wraps your broker's own library — `aiokafka` or `confluent-kafka`, `aio-pika`, `nats-py`, `redis-py`, `zmqtt` — and takes over what every service otherwise rewrites by hand: lifecycle, serialization, acknowledgement, observability, documentation, tests. What the broker itself offers stays yours.
+**FastStream is a thin client, not an abstraction layer.** It wraps your broker's own library — `aiokafka` or `confluent-kafka`, `aio-pika`, `nats-py`, `redis-py`, `zmqtt`, `pyzmq` — and takes over what every service otherwise rewrites by hand: lifecycle, serialization, acknowledgement, observability, documentation, tests. What the broker itself offers stays yours.
 
 Two rules follow, and they explain most of our API decisions:
 
@@ -243,6 +245,7 @@ Beyond this scope you can use any broker-native features you need:
 * **NATS** - core and Push/Pull JetStream subscribers, KeyValue, ObjectStorage, RPC, etc.
 * **Redis** - Pub/Sub, List, Stream subscribers, consumer groups, acknowledgements, etc.
 * **MQTT** - topic subscriptions (including wildcards), QoS and retain, MQTT 3.1.1 and 5.0, request/reply (RPC), TLS, etc.
+* **ZeroMQ** - PUSH/PULL, PUB/SUB and REQ/REP over TCP, inproc and IPC.
 
 You can find detailed information about all supported features in **FastStream**’s broker‑specific documentation.
 

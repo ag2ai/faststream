@@ -20,3 +20,4 @@ class SubscriberSpec:
     operation: Operation
     bindings: ChannelBinding | None
     address: str | None
+    server_urls: list[str] | None = None
