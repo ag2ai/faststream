@@ -11,22 +11,21 @@ import zmq.asyncio
 from faststream._internal.parser import DefaultCodec
 from faststream.exceptions import IncorrectState, SetupError
 from faststream.middlewares import BaseMiddleware
-from faststream.zmq import TestZMQBroker, ZMQBroker
+from faststream.zmq import ZMQBroker
 from faststream.zmq.annotations import Socket
 from faststream.zmq.config import ZMQPattern
 from faststream.zmq.message import ZMQMessage, ZMQRawMessage
 from faststream.zmq.parser import ZMQCodec
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig, ZMQMemoryTestcaseConfig
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
 
-class TestRequestReply:
+class TestRequestReply(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_rpc_and_concurrent_clients(self, endpoint: str) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(
+        broker = self.get_broker(
             endpoint_aliases={"rpc": endpoint},
-            zmq_context=context,
             max_requests=2,
         )
 
@@ -51,12 +50,10 @@ class TestRequestReply:
             assert not connection._transient
         finally:
             await broker.stop()
-            context.term()
 
     @pytest.mark.connected()
     async def test_error_then_success(self, endpoint: str) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(endpoint_aliases={"rpc": endpoint}, zmq_context=context)
+        broker = self.get_broker(endpoint_aliases={"rpc": endpoint})
 
         @broker.router("rpc", pattern=ZMQPattern.REQ_REP).subscriber()
         async def handle(value: int) -> Any:
@@ -93,12 +90,10 @@ class TestRequestReply:
                 assert await response.decode() == 2
         finally:
             await broker.stop()
-            context.term()
 
     @pytest.mark.connected()
     async def test_timeout_cancellation_and_late_reply(self, endpoint: str) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(endpoint_aliases={"rpc": endpoint}, zmq_context=context)
+        broker = self.get_broker(endpoint_aliases={"rpc": endpoint})
         entered = asyncio.Event()
         release = asyncio.Event()
 
@@ -132,16 +127,14 @@ class TestRequestReply:
         finally:
             release.set()
             await broker.stop()
-            context.term()
 
 
-class TestPeerInteroperability:
+class TestConnectedPeerInteroperability(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_native_req_rep(self, endpoint: str) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(
+        context = self.context
+        broker = self.get_broker(
             endpoint_aliases={"rpc": endpoint},
-            zmq_context=context,
         )
         peer = context.socket(zmq.REQ)
 
@@ -157,38 +150,12 @@ class TestPeerInteroperability:
         finally:
             await broker.stop()
             peer.close(0)
-            context.term()
-
-    async def test_fake_rpc_failure_then_success(self) -> None:
-        broker = ZMQBroker(endpoint_aliases={"rpc": "inproc://rpc"})
-
-        @broker.router("rpc", pattern=ZMQPattern.REQ_REP).subscriber()
-        async def handle(value: str) -> str:
-            if value == "error":
-                msg = "failure"
-                raise ValueError(msg)
-            return "Hi!"
-
-        async with TestZMQBroker(broker) as client:
-            with pytest.raises(asyncio.TimeoutError):
-                await client.request("error", "rpc", timeout=0.02)
-            response = await client.request("hello", "rpc")
-            assert (
-                await response.decode(),
-                response.headers,
-                response.correlation_id,
-            ) == (
-                "Hi!",
-                {},
-                "",
-            )
 
     @pytest.mark.connected()
     async def test_native_rep_peer(self, endpoint: str) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(
+        context = self.context
+        broker = self.get_broker(
             endpoint_aliases={"rpc": endpoint},
-            zmq_context=context,
         )
         peer = context.socket(zmq.REP)
         peer.bind(endpoint)
@@ -208,17 +175,42 @@ class TestPeerInteroperability:
             await asyncio.gather(task, return_exceptions=True)
             await broker.stop()
             peer.close(0)
-            context.term()
 
 
-class TestRequestOptions:
+class TestPeerInteroperability(ZMQMemoryTestcaseConfig):
+    async def test_fake_rpc_failure_then_success(self) -> None:
+        broker = self.get_broker(endpoint_aliases={"rpc": "inproc://rpc"})
+
+        @broker.router("rpc", pattern=ZMQPattern.REQ_REP).subscriber()
+        async def handle(value: str) -> str:
+            if value == "error":
+                msg = "failure"
+                raise ValueError(msg)
+            return "Hi!"
+
+        async with self.patch_broker(broker) as client:
+            with pytest.raises(asyncio.TimeoutError):
+                await client.request("error", "rpc", timeout=0.02)
+            response = await client.request("hello", "rpc")
+            assert (
+                await response.decode(),
+                response.headers,
+                response.correlation_id,
+            ) == (
+                "Hi!",
+                {},
+                "",
+            )
+
+
+class TestConnectedRequestOptions(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_no_server_and_no_reply(self) -> None:
-        broker = ZMQBroker(endpoint_aliases={"rpc": "tcp://127.0.0.1:1"})
+        broker = self.get_broker(endpoint_aliases={"rpc": "tcp://127.0.0.1:1"})
         async with broker:
             with pytest.raises(asyncio.TimeoutError):
                 await broker.request("hello", "rpc", timeout=0.02)
-        broker = ZMQBroker(endpoint_aliases={"rpc": "inproc://noreply"})
+        broker = self.get_broker(endpoint_aliases={"rpc": "inproc://noreply"})
         handled: list[str] = []
 
         @broker.router("rpc", pattern=ZMQPattern.REQ_REP).subscriber(no_reply=True)
@@ -236,6 +228,8 @@ class TestRequestOptions:
         finally:
             await broker.stop()
 
+
+class TestRequestOptions(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "with_real",
         (
@@ -260,12 +254,10 @@ class TestRequestOptions:
             ) -> tuple[bytes, str | None]:
                 return await super().encode(f"server:{msg}", serializer)
 
-        context = zmq.asyncio.Context()
         routes = {"rpc": "inproc://server-codec"}
-        client = ZMQBroker(endpoint_aliases=routes, zmq_context=context)
-        server = ZMQBroker(
+        client = self.get_broker(endpoint_aliases=routes)
+        server = self.get_broker(
             endpoint_aliases=routes,
-            zmq_context=context,
             codec=ReplyCodec() if scope == "broker" else ZMQCodec(),
         )
         router = server.router(
@@ -282,21 +274,20 @@ class TestRequestOptions:
             return value
 
         try:
-            async with TestZMQBroker(client, server, with_real=with_real):
+            async with self.patch_broker(client, server, with_real=with_real):
                 response = await client.request("hello", "rpc")
                 assert await response.decode() == "server:hello"
         finally:
             await client.stop()
             await server.stop()
-            context.term()
 
 
-class TestReplyRecovery:
+class TestReplyRecovery(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_rpc_retries_busy_address_after_close(
         self, endpoint: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        broker = ZMQBroker(endpoint_aliases={"rpc": endpoint})
+        broker = self.get_broker(endpoint_aliases={"rpc": endpoint})
         bind = zmq.asyncio.Socket.bind
         rebound = asyncio.Event()
         busy = asyncio.Event()
@@ -376,7 +367,7 @@ class TestReplyRecovery:
                     recovery_failed.set()
                 return True
 
-        broker = ZMQBroker(
+        broker = self.get_broker(
             endpoint_aliases={"rpc": address}, logger=logging.getLogger(__name__)
         )
         subscriber = broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
@@ -423,7 +414,7 @@ class TestReplyRecovery:
                 bind.assert_called_once_with(address)
 
 
-class TestConcurrentRequests:
+class TestConcurrentRequests(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "with_real",
         (
@@ -435,7 +426,7 @@ class TestConcurrentRequests:
         self, with_real: bool
     ) -> None:
         address = "inproc://shared-rpc"
-        broker = ZMQBroker(endpoint_aliases={"rpc": address})
+        broker = self.get_broker(endpoint_aliases={"rpc": address})
 
         @broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
         async def direct(body: str) -> str:
@@ -445,7 +436,7 @@ class TestConcurrentRequests:
         async def alias(body: str) -> str:
             return "alias"
 
-        async with TestZMQBroker(broker, with_real=with_real) as client:
+        async with self.patch_broker(broker, with_real=with_real) as client:
             replies = [
                 await (await client.request("hello", name, timeout=1)).decode()
                 for name in ("rpc", address, "rpc", address)
@@ -453,10 +444,45 @@ class TestConcurrentRequests:
             assert set(replies[:2]) == {"alias", "direct"}
             assert replies[2:] == replies[:2]
 
+    async def test_fake_publisher_finds_server_registered_after_client(self) -> None:
+        address = "inproc://late-server"
+        client, server = self.get_broker(), self.get_broker()
+        publisher = client.router(address, pattern=ZMQPattern.REQ_REP).publisher()
+
+        @server.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
+        async def handle(body: str) -> str:
+            return body.upper()
+
+        async with self.patch_broker(client, server):
+            assert await (await publisher.request("hello")).decode() == "HELLO"
+            handle.mock.assert_called_once_with("hello")
+
+    async def test_fake_requests_serialize_across_clients(self) -> None:
+        address = "inproc://serial"
+        first, second, server = self.get_broker(), self.get_broker(), self.get_broker()
+        active = peak = 0
+
+        @server.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
+        async def handle(body: str) -> str:
+            nonlocal active, peak
+            active += 1
+            peak = max(active, peak)
+            await asyncio.sleep(0)
+            active -= 1
+            return body
+
+        async with self.patch_broker(first, second, server):
+            await asyncio.gather(
+                first.request("a", address), second.request("b", address)
+            )
+            assert peak == 1
+
+
+class TestConnectedConcurrentRequests(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_request_limit_survives_restart_on_another_event_loop(self) -> None:
         address = "inproc://restart-rpc"
-        broker = ZMQBroker(max_requests=1)
+        broker = self.get_broker(max_requests=1)
 
         @broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
         async def handle(body: str) -> str:
@@ -484,41 +510,8 @@ class TestConcurrentRequests:
         await run()
         await asyncio.to_thread(restart)
 
-    async def test_fake_publisher_finds_server_registered_after_client(self) -> None:
-        address = "inproc://late-server"
-        client, server = ZMQBroker(), ZMQBroker()
-        publisher = client.router(address, pattern=ZMQPattern.REQ_REP).publisher()
 
-        @server.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
-        async def handle(body: str) -> str:
-            return body.upper()
-
-        async with TestZMQBroker(client, server):
-            assert await (await publisher.request("hello")).decode() == "HELLO"
-            handle.mock.assert_called_once_with("hello")
-
-    async def test_fake_requests_serialize_across_clients(self) -> None:
-        address = "inproc://serial"
-        first, second, server = ZMQBroker(), ZMQBroker(), ZMQBroker()
-        active = peak = 0
-
-        @server.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
-        async def handle(body: str) -> str:
-            nonlocal active, peak
-            active += 1
-            peak = max(active, peak)
-            await asyncio.sleep(0)
-            active -= 1
-            return body
-
-        async with TestZMQBroker(first, second, server):
-            await asyncio.gather(
-                first.request("a", address), second.request("b", address)
-            )
-            assert peak == 1
-
-
-class TestReplyLifecycle:
+class TestConnectedReplyLifecycle(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_shutdown_waits_for_reply_encoding(self) -> None:
         started = asyncio.Event()
@@ -533,9 +526,8 @@ class TestReplyLifecycle:
                 return await super().encode(msg, serializer)
 
         address = "inproc://graceful-rpc"
-        context = zmq.asyncio.Context()
-        server = ZMQBroker(zmq_context=context, codec=ReplyCodec(), graceful_timeout=1)
-        client = ZMQBroker(zmq_context=context)
+        server = self.get_broker(codec=ReplyCodec(), graceful_timeout=1)
+        client = self.get_broker()
 
         @server.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
         async def handle(body: str) -> str:
@@ -551,7 +543,6 @@ class TestReplyLifecycle:
                 assert await (await request).decode() == "hello"
         finally:
             release.set()
-            context.term()
 
     @pytest.mark.connected()
     @pytest.mark.parametrize(
@@ -566,7 +557,7 @@ class TestReplyLifecycle:
         self, pattern: ZMQPattern, cancel_ready: bool
     ) -> None:
         address = "inproc://manual-rep"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         receiver = broker.router(address, pattern=pattern).subscriber()
         pull = pattern == ZMQPattern.PUSH_PULL
         async with broker:
@@ -616,6 +607,8 @@ class TestReplyLifecycle:
                 request.cancel()
                 await asyncio.gather(request, return_exceptions=True)
 
+
+class TestReplyLifecycle(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "with_real",
         (
@@ -625,7 +618,7 @@ class TestReplyLifecycle:
     )
     async def test_custom_parser_keeps_reply_socket(self, with_real: bool) -> None:
         address = "inproc://custom-parser"
-        broker = ZMQBroker()
+        broker = self.get_broker()
 
         async def parser(raw: ZMQRawMessage) -> ZMQMessage:
             return ZMQMessage(raw_message=raw, body=raw.frames[-1].upper())
@@ -634,7 +627,7 @@ class TestReplyLifecycle:
         async def handle(body: str) -> str:
             return body
 
-        async with TestZMQBroker(broker, with_real=with_real):
+        async with self.patch_broker(broker, with_real=with_real):
             response = await broker.request("hello", address, timeout=1)
             assert await response.decode() == "HELLO"
 
@@ -647,7 +640,7 @@ class TestReplyLifecycle:
     )
     async def test_cancelled_handler_allows_next_request(self, with_real: bool) -> None:
         address = "inproc://cancelled-reply"
-        broker = ZMQBroker()
+        broker = self.get_broker()
 
         @broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
         async def handle(body: str) -> str:
@@ -655,24 +648,26 @@ class TestReplyLifecycle:
                 raise asyncio.CancelledError
             return body
 
-        async with TestZMQBroker(broker, with_real=with_real):
+        async with self.patch_broker(broker, with_real=with_real):
             with pytest.raises(asyncio.TimeoutError):
                 await broker.request("cancel", address, timeout=0.05)
             response = await broker.request("hello", address, timeout=1)
             assert await response.decode() == "hello"
 
 
-class TestRequestPublisher:
+class TestConnectedRequestPublisher(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_real_request_publisher_without_server_times_out(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         publisher = broker.router(
             "inproc://missing", pattern=ZMQPattern.REQ_REP
         ).publisher()
-        async with TestZMQBroker(broker, with_real=True):
+        async with self.patch_broker(broker, with_real=True):
             with pytest.raises(asyncio.TimeoutError):
                 await publisher.request("hello", timeout=0.05)
 
+
+class TestRequestPublisher(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "with_real",
         (
@@ -689,7 +684,7 @@ class TestRequestPublisher:
             ) -> tuple[bytes, str | None]:
                 return await super().encode(f"encoded-{msg}", serializer)
 
-        broker = ZMQBroker(codec=ZMQCodec())
+        broker = self.get_broker(codec=ZMQCodec())
         push = broker.router("inproc://push", codec=PrefixCodec()).publisher()
         rpc = broker.router(
             "inproc://rpc", pattern=ZMQPattern.REQ_REP, codec=PrefixCodec()
@@ -704,17 +699,17 @@ class TestRequestPublisher:
         async def echo(body: str) -> str:
             return body
 
-        async with TestZMQBroker(broker, with_real=with_real):
+        async with self.patch_broker(broker, with_real=with_real):
             await push.publish("one")
             assert await asyncio.wait_for(seen, 1) == "encoded-one"
             assert await (await rpc.request("two", timeout=1)).decode() == b"encoded-two"
 
 
-class TestServerShutdown:
+class TestServerShutdown(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_rep_system_exit_stops_application(self) -> None:
         address = "inproc://exit"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         receiver = broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
         app = Mock()
         broker.config.context.set_global("app", app)
@@ -733,7 +728,7 @@ class TestServerShutdown:
     @pytest.mark.connected()
     async def test_working_rep_after_test_broker(self) -> None:
         address = "inproc://still-running"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         receiver = broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
 
         @receiver
@@ -742,7 +737,7 @@ class TestServerShutdown:
 
         async with broker:
             await broker.start()
-            async with TestZMQBroker(broker):
+            async with self.patch_broker(broker, with_real=False):
                 assert await (await broker.request("fake", address)).decode() == "fake"
             assert receiver.running
             response = await broker.request("real", address, timeout=1)
@@ -754,7 +749,7 @@ class TestServerShutdown:
     )
     async def test_shared_rep_stop_waits_for_recovery(self, manual: bool) -> None:
         address = "inproc://shared-timeout"
-        broker = ZMQBroker(graceful_timeout=0.01)
+        broker = self.get_broker(graceful_timeout=0.01)
         router = broker.router(address, pattern=ZMQPattern.REQ_REP)
         slow = router.subscriber()
         started = asyncio.Event()
@@ -804,7 +799,7 @@ class TestServerShutdown:
                 await asyncio.gather(pending, return_exceptions=True)
 
 
-class TestClientShutdown:
+class TestClientShutdown(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_publish_during_restart(self) -> None:
         started, release = asyncio.Event(), asyncio.Event()
@@ -818,7 +813,7 @@ class TestClientShutdown:
                 return await super().encode(msg, serializer)
 
         address = "inproc://publish-restart"
-        broker = ZMQBroker(codec=SlowCodec())
+        broker = self.get_broker(codec=SlowCodec())
         receiver = broker.subscriber(address)
         async with broker:
             await broker.start()
@@ -837,7 +832,7 @@ class TestClientShutdown:
     @pytest.mark.connected()
     async def test_blocked_publish_shutdown(self) -> None:
         address = "inproc://blocked-publish"
-        async with ZMQBroker(socket_options={zmq.SNDHWM: 1}) as broker:
+        async with self.get_broker(socket_options={zmq.SNDHWM: 1}) as broker:
             await broker.publish("first", address)
             pending = asyncio.create_task(broker.publish("second", address))
             await asyncio.sleep(0)
@@ -852,9 +847,9 @@ class TestClientShutdown:
     )
     async def test_request_shutdown(self, cancel: bool) -> None:
         address = "inproc://shutdown-request"
-        with zmq.asyncio.Context() as context, context.socket(zmq.REP) as peer:
+        with self.context.socket(zmq.REP) as peer:
             peer.bind(address)
-            async with ZMQBroker(zmq_context=context) as broker:
+            async with self.get_broker() as broker:
                 request = asyncio.create_task(broker.request("hello", address, timeout=1))
                 assert await asyncio.wait_for(peer.recv(), 1) == b"hello"
                 if cancel:
@@ -865,7 +860,7 @@ class TestClientShutdown:
                 assert request.cancelled() is cancel
 
 
-class TestPatternConflicts:
+class TestPatternConflicts(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_pattern_change_during_encoding(self) -> None:
         started, release = asyncio.Event(), asyncio.Event()
@@ -879,7 +874,7 @@ class TestPatternConflicts:
                 return await super().encode(msg, serializer)
 
         endpoint = "inproc://encoding"
-        async with ZMQBroker(codec=SlowCodec()) as broker:
+        async with self.get_broker(codec=SlowCodec()) as broker:
             request = asyncio.create_task(broker.request("hello", endpoint, timeout=0.5))
             await asyncio.wait_for(started.wait(), 1)
             broker.router(endpoint, pattern=ZMQPattern.PUB_SUB)
@@ -889,9 +884,9 @@ class TestPatternConflicts:
 
     @pytest.mark.connected()
     async def test_active_request_pattern(self, endpoint: str) -> None:
-        with zmq.asyncio.Context() as context, context.socket(zmq.REP) as peer:
+        with self.context.socket(zmq.REP) as peer:
             peer.bind(endpoint)
-            async with ZMQBroker(zmq_context=context) as broker:
+            async with self.get_broker() as broker:
                 request = asyncio.create_task(
                     broker.request("hello", endpoint, timeout=1)
                 )
@@ -910,7 +905,7 @@ class TestPatternConflicts:
     @pytest.mark.connected()
     async def test_pending_request_blocks_incompatible_receiver(self) -> None:
         address = "inproc://pending-rpc"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         async with broker:
             with pytest.raises(asyncio.TimeoutError):
                 await broker.request("hello", address, timeout=0.02)
@@ -925,24 +920,24 @@ class TestPatternConflicts:
     @pytest.mark.connected()
     async def test_change_pattern_after_late_reply(self) -> None:
         address = "inproc://change-pattern"
-        with zmq.asyncio.Context() as context:
-            async with ZMQBroker(zmq_context=context) as client:
-                with pytest.raises(asyncio.TimeoutError):
-                    await client.request("old", address, timeout=0.01)
-                with context.socket(zmq.REP) as peer:
-                    peer.bind(address)
-                    assert await asyncio.wait_for(peer.recv(), 1) == b"old"
-                    await peer.send(b"stale")
-                    peer.unbind(address)
-                with context.socket(zmq.PULL) as receiver:
-                    receiver.bind(address)
-                    await client.publish("new", address)
-                    assert await asyncio.wait_for(receiver.recv(), 1) == b"new"
+        context = self.context
+        async with self.get_broker() as client:
+            with pytest.raises(asyncio.TimeoutError):
+                await client.request("old", address, timeout=0.01)
+            with context.socket(zmq.REP) as peer:
+                peer.bind(address)
+                assert await asyncio.wait_for(peer.recv(), 1) == b"old"
+                await peer.send(b"stale")
+                peer.unbind(address)
+            with context.socket(zmq.PULL) as receiver:
+                receiver.bind(address)
+                await client.publish("new", address)
+                assert await asyncio.wait_for(receiver.recv(), 1) == b"new"
 
 
-class TestRequestDestinations:
+class TestRequestDestinations(ZMQMemoryTestcaseConfig):
     async def test_req_rep_decorator(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         rpc = broker.router("inproc://rpc", pattern=ZMQPattern.REQ_REP)
         with pytest.raises(SetupError, match="request"):
 
@@ -951,9 +946,11 @@ class TestRequestDestinations:
             async def handler(body: str) -> str:
                 return body
 
+
+class TestConnectedRequestDestinations(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_transient_request_destinations(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         publisher = broker.router("inproc://rpc", pattern=ZMQPattern.REQ_REP).publisher()
         async with broker:
             await broker.start()
@@ -971,11 +968,11 @@ class TestRequestDestinations:
             assert broker.config.routes == routes
 
 
-class TestReplyErrors:
+class TestReplyErrors(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_application_error_preserves_queued_requests(self) -> None:
         address = "inproc://rpc-errors"
-        broker = ZMQBroker()
+        broker = self.get_broker()
 
         @broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
         async def handle(value: str) -> dict[str, str]:
@@ -998,7 +995,7 @@ class TestReplyErrors:
             ]
 
 
-class TestManualReply:
+class TestManualReply(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_skip_manual_rep(self) -> None:
         class Skip(BaseMiddleware):
@@ -1009,7 +1006,7 @@ class TestManualReply:
                     return None
                 return await call_next(msg)
 
-        broker = ZMQBroker(middlewares=(Skip,))
+        broker = self.get_broker(middlewares=(Skip,))
         address = "inproc://skip"
         receiver = broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
         async with broker:
@@ -1034,7 +1031,7 @@ class TestManualReply:
     @pytest.mark.connected()
     async def test_exclusive_rep_parser(self) -> None:
         address = "inproc://exclusive-parse"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         router = broker.router(address, pattern=ZMQPattern.REQ_REP)
         parsing, release = asyncio.Event(), asyncio.Event()
 
@@ -1078,7 +1075,7 @@ class TestManualReply:
     )
     async def test_manual_rep_handoff(self, reply: bool) -> None:
         address = "inproc://rep-handoff"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         router = broker.router(address, pattern=ZMQPattern.REQ_REP)
         manual = router.subscriber()
         async with broker:
@@ -1120,7 +1117,7 @@ class TestManualReply:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         address = "inproc://manual-retry"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         manual = broker.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
         busy = asyncio.Event()
         bind = zmq.asyncio.Socket.bind
@@ -1150,7 +1147,7 @@ class TestManualReply:
             assert await manual.get_one(timeout=0) is None
 
 
-class TestInprocRequests:
+class TestInprocRequests(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     @pytest.mark.parametrize(
         "limit",
@@ -1175,22 +1172,20 @@ class TestInprocRequests:
                 with pytest.raises(asyncio.TimeoutError):
                     await client.request("missing", address, timeout=0.005)
 
-        with zmq.asyncio.Context() as context:
-            context.set(zmq.MAX_SOCKETS, 16)
-            with context.socket(zmq.REP) as peer:
-                async with ZMQBroker(
-                    zmq_context=context, socket_options={zmq.SNDHWM: limit}
-                ) as broker:
-                    try:
-                        await timeouts(broker)
-                        with context.socket(zmq.PULL) as unrelated:
-                            unrelated.bind("inproc://still-available")
-                    finally:
-                        peer.bind(address)
-                    _, response = await asyncio.gather(
-                        echo(peer), broker.request("next", address, timeout=1)
-                    )
-                    assert await response.decode() == "next"
+        context = self.context
+        context.set(zmq.MAX_SOCKETS, 16)
+        with context.socket(zmq.REP) as peer:
+            async with self.get_broker(socket_options={zmq.SNDHWM: limit}) as broker:
+                try:
+                    await timeouts(broker)
+                    with context.socket(zmq.PULL) as unrelated:
+                        unrelated.bind("inproc://still-available")
+                finally:
+                    peer.bind(address)
+                _, response = await asyncio.gather(
+                    echo(peer), broker.request("next", address, timeout=1)
+                )
+                assert await response.decode() == "next"
 
     @pytest.mark.connected()
     @pytest.mark.parametrize(
@@ -1198,77 +1193,72 @@ class TestInprocRequests:
     )
     async def test_restart_after_delayed_bind(self, reply: bool) -> None:
         address = "inproc://late-bind"
-        with zmq.asyncio.Context() as context:
-            async with ZMQBroker(zmq_context=context) as client:
-                with pytest.raises(asyncio.TimeoutError):
-                    await client.request("old", address, timeout=0.01)
-                with context.socket(zmq.REP) as peer:
-                    peer.bind(address)
-                    assert await asyncio.wait_for(peer.recv(), 1) == b"old"
-                    if reply:
-                        await peer.send(b"stale")
-                    peer.unbind(address)
-                with context.socket(zmq.REP) as replacement:
-                    replacement.bind(address)
-                    if not reply:
-                        connection = await client.connect()
-                        connection.reset_publisher(address)
+        context = self.context
+        async with self.get_broker() as client:
+            with pytest.raises(asyncio.TimeoutError):
+                await client.request("old", address, timeout=0.01)
+            with context.socket(zmq.REP) as peer:
+                peer.bind(address)
+                assert await asyncio.wait_for(peer.recv(), 1) == b"old"
+                if reply:
+                    await peer.send(b"stale")
+                peer.unbind(address)
+            with context.socket(zmq.REP) as replacement:
+                replacement.bind(address)
+                if not reply:
+                    connection = await client.connect()
+                    connection.reset_publisher(address)
 
-                    async def respond() -> None:
-                        assert await asyncio.wait_for(replacement.recv(), 0.3) == b"new"
-                        await replacement.send(b"fresh")
+                async def respond() -> None:
+                    assert await asyncio.wait_for(replacement.recv(), 0.3) == b"new"
+                    await replacement.send(b"fresh")
 
-                    _, response = await asyncio.gather(
-                        respond(), client.request("new", address, timeout=0.2)
-                    )
-                    assert await response.decode() == "fresh"
+                _, response = await asyncio.gather(
+                    respond(), client.request("new", address, timeout=0.2)
+                )
+                assert await response.decode() == "fresh"
 
     @pytest.mark.connected()
     async def test_external_inproc_rep_restart(self) -> None:
         address = "inproc://restart-peer"
-        with zmq.asyncio.Context() as context:
-            async with ZMQBroker(zmq_context=context) as client:
-                server = ZMQBroker(zmq_context=context)
+        async with self.get_broker() as client:
+            server = self.get_broker()
 
-                @server.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
-                async def echo(body: str) -> str:
-                    if body == "first":
-                        raise ValueError(body)
-                    return body
+            @server.router(address, pattern=ZMQPattern.REQ_REP).subscriber()
+            async def echo(body: str) -> str:
+                if body == "first":
+                    raise ValueError(body)
+                return body
 
-                async with server:
-                    await server.start()
-                    with pytest.raises(asyncio.TimeoutError):
-                        await client.request("first", address, timeout=0.05)
-                    response = await client.request("second", address, timeout=1)
-                    assert await response.decode() == "second"
+            async with server:
+                await server.start()
+                with pytest.raises(asyncio.TimeoutError):
+                    await client.request("first", address, timeout=0.05)
+                response = await client.request("second", address, timeout=1)
+                assert await response.decode() == "second"
 
     @pytest.mark.connected()
     async def test_restart_full_inproc(self) -> None:
         address = "inproc://full-restart"
-        with zmq.asyncio.Context() as context:
-            async with ZMQBroker(
-                zmq_context=context, socket_options={zmq.SNDHWM: 1}
-            ) as client:
-                with context.socket(zmq.REP) as peer:
-                    peer.setsockopt(zmq.RCVHWM, 1)
-                    peer.bind(address)
-                    for _ in range(3):
-                        with pytest.raises(asyncio.TimeoutError):
-                            await client.request("first", address, timeout=0.01)
-                    peer.unbind(address)
-                with context.socket(zmq.REP) as replacement:
-                    replacement.bind(address)
-                    request = asyncio.create_task(
-                        client.request("next", address, timeout=1)
-                    )
-                    try:
-                        assert await asyncio.wait_for(replacement.recv(), 0.5) == b"next"
-                        await replacement.send(b"done")
-                        assert await (await request).decode() == "done"
-                    finally:
-                        request.cancel()
-                        await asyncio.gather(request, return_exceptions=True)
+        context = self.context
+        async with self.get_broker(socket_options={zmq.SNDHWM: 1}) as client:
+            with context.socket(zmq.REP) as peer:
+                peer.setsockopt(zmq.RCVHWM, 1)
+                peer.bind(address)
+                for _ in range(3):
+                    with pytest.raises(asyncio.TimeoutError):
+                        await client.request("first", address, timeout=0.01)
+                peer.unbind(address)
+            with context.socket(zmq.REP) as replacement:
+                replacement.bind(address)
+                request = asyncio.create_task(client.request("next", address, timeout=1))
+                try:
+                    assert await asyncio.wait_for(replacement.recv(), 0.5) == b"next"
+                    await replacement.send(b"done")
+                    assert await (await request).decode() == "done"
+                finally:
+                    request.cancel()
+                    await asyncio.gather(request, return_exceptions=True)
 
     @pytest.mark.connected()
     @pytest.mark.parametrize(
@@ -1286,88 +1276,86 @@ class TestInprocRequests:
                 with pytest.raises(error):
                     await broker.request("missing", address, timeout=0.005)
 
-        with zmq.asyncio.Context() as context:
-            context.set(zmq.MAX_SOCKETS, 8)
-            with context.socket(zmq.REP) as peer:
-                async with ZMQBroker(
-                    zmq_context=context, max_requests=max_requests
-                ) as broker:
-                    try:
-                        await check_limit(broker)
-                        with context.socket(zmq.PULL) as unrelated:
-                            unrelated.bind("inproc://available")
-                    finally:
-                        for address in addresses:
-                            peer.bind(address)
-                    with pytest.raises(asyncio.TimeoutError):
-                        await broker.request("retry", addresses[-1], timeout=0.01)
+        context = self.context
+        context.set(zmq.MAX_SOCKETS, 8)
+        with context.socket(zmq.REP) as peer:
+            async with self.get_broker(max_requests=max_requests) as broker:
+                try:
+                    await check_limit(broker)
+                    with context.socket(zmq.PULL) as unrelated:
+                        unrelated.bind("inproc://available")
+                finally:
+                    for address in addresses:
+                        peer.bind(address)
+                with pytest.raises(asyncio.TimeoutError):
+                    await broker.request("retry", addresses[-1], timeout=0.01)
 
     @pytest.mark.connected()
     async def test_missing_peer_across_restarts(self, queue: str) -> None:
-        address = f"inproc://{queue}"
+        address = queue
 
         async def request_missing(client: ZMQBroker) -> None:
             with pytest.raises(asyncio.TimeoutError):
                 await client.request("missing", address, timeout=0.01)
 
-        with zmq.asyncio.Context() as context:
-            context.set(zmq.MAX_SOCKETS, 8)
-            with context.socket(zmq.REP) as peer:
-                client = ZMQBroker(zmq_context=context, max_requests=1)
-                try:
-                    for _ in range(12):
-                        async with client:
-                            await request_missing(client)
-                    with context.socket(zmq.PULL) as unrelated:
-                        unrelated.bind(f"inproc://other-{queue}")
-                finally:
-                    peer.bind(address)
+        context = self.context
+        context.set(zmq.MAX_SOCKETS, 8)
+        with context.socket(zmq.REP) as peer:
+            client = self.get_broker(max_requests=1)
+            try:
+                for _ in range(12):
+                    async with client:
+                        await request_missing(client)
+                with context.socket(zmq.PULL) as unrelated:
+                    unrelated.bind(f"{queue}-other")
+            finally:
+                peer.bind(address)
 
-                async def echo() -> None:
-                    while True:
-                        body = await asyncio.wait_for(peer.recv(), 1)
-                        await peer.send(body)
-                        if body == b"next":
-                            return
+            async def echo() -> None:
+                while True:
+                    body = await asyncio.wait_for(peer.recv(), 1)
+                    await peer.send(body)
+                    if body == b"next":
+                        return
 
-                async with client:
-                    _, response = await asyncio.gather(
-                        echo(), client.request("next", address, timeout=1)
-                    )
-                    assert await response.decode() == "next"
+            async with client:
+                _, response = await asyncio.gather(
+                    echo(), client.request("next", address, timeout=1)
+                )
+                assert await response.decode() == "next"
 
     @pytest.mark.connected()
     async def test_local_requests_do_not_limit_external(self) -> None:
         local = "inproc://local"
         external = "inproc://external"
         entered, release = asyncio.Event(), asyncio.Event()
-        with zmq.asyncio.Context() as context:
-            context.set(zmq.MAX_SOCKETS, 8)
-            broker = ZMQBroker(zmq_context=context, max_requests=4)
+        context = self.context
+        context.set(zmq.MAX_SOCKETS, 8)
+        broker = self.get_broker(max_requests=4)
 
-            @broker.router(local, pattern=ZMQPattern.REQ_REP).subscriber()
-            async def hold(body: str) -> str:
-                entered.set()
-                await release.wait()
-                return body
+        @broker.router(local, pattern=ZMQPattern.REQ_REP).subscriber()
+        async def hold(body: str) -> str:
+            entered.set()
+            await release.wait()
+            return body
 
-            async def reply(peer: zmq.asyncio.Socket) -> None:
-                await peer.send(await asyncio.wait_for(peer.recv(), 1))
+        async def reply(peer: zmq.asyncio.Socket) -> None:
+            await peer.send(await asyncio.wait_for(peer.recv(), 1))
 
-            with context.socket(zmq.REP) as peer:
-                peer.bind(external)
-                async with broker:
-                    await broker.start()
-                    tasks = [
-                        asyncio.create_task(broker.request("local", local, timeout=2))
-                        for _ in range(2)
-                    ]
-                    try:
-                        await asyncio.wait_for(entered.wait(), 1)
-                        _, response = await asyncio.gather(
-                            reply(peer), broker.request("external", external, timeout=1)
-                        )
-                        assert await response.decode() == "external"
-                    finally:
-                        release.set()
-                        await asyncio.gather(*tasks)
+        with context.socket(zmq.REP) as peer:
+            peer.bind(external)
+            async with broker:
+                await broker.start()
+                tasks = [
+                    asyncio.create_task(broker.request("local", local, timeout=2))
+                    for _ in range(2)
+                ]
+                try:
+                    await asyncio.wait_for(entered.wait(), 1)
+                    _, response = await asyncio.gather(
+                        reply(peer), broker.request("external", external, timeout=1)
+                    )
+                    assert await response.decode() == "external"
+                finally:
+                    release.set()
+                    await asyncio.gather(*tasks)

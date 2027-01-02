@@ -84,13 +84,13 @@ mqtt = ["zmqtt>=0.2.4,<0.3.0"]
 zmq = ["pyzmq>=27.2,<28"]
 
 cli = [
-    "typer>=0.9,!=0.12,<=0.27.1",
+    "typer>=0.9,!=0.12,<=0.29.1",
     "watchfiles>=0.15.0,<1.4.0"
 ]
 
-otel = ["opentelemetry-sdk>=1.24.0,<2.0.0"]
+otel = ["opentelemetry-sdk<2.0.0,>=1.24.0"]
 
-prometheus = ["prometheus-client>=0.20.0,<0.30.0"]
+prometheus = ["prometheus-client<0.30.0,>=0.20.0"]
 
 [dependency-groups]
 optionals = ["faststream[rabbit,kafka,confluent,nats,redis,mqtt,zmq,otel,cli,prometheus]"]
@@ -102,29 +102,29 @@ docs = [
     "pymdown-extensions==12.3",
     "griffe==2.4.1",
     "mkdocs-literate-nav==0.6.3",
-    "mkdocs-git-revision-date-localized-plugin==1.6.0",
+    "mkdocs-git-revision-date-localized-plugin==1.8.0",
     "mike==2.2.0",                                      # versioning
     "mkdocs-minify-plugin==0.8.0",
     "mkdocs-macros-plugin==1.5.0",                      # includes with variables
-    "mkdocs-glightbox==0.5.2",                          # img zoom
+    "mkdocs-glightbox==0.5.3",                          # img zoom
     "pillow",                                           # required for mkdocs-glightbox
     "cairosvg",                                         # required for mkdocs-glightbox
     "httpx2==2.14.0",                                   # using in CI
 ]
 
 lint = [
-    "ruff==0.17.2",
+    "ruff==0.17.8",
     "bandit==1.9.4",
     "codespell==2.4.3",
-    "zizmor==1.22.0",
+    "zizmor==1.30.1",
     "import-linter==2.15",
     "actionlint-py==1.7.12.25",
     "shellcheck-py==0.11.0.1",                          # actionlint runs it over `run:` scripts
     "slotscheck==0.21.0",
-    "mypy==2.4.0",
+    "mypy==2.5.0",
     "pyright==1.1.414",
-    "pyrefly==1.4.0",
-    "ty==1.0.0",
+    "pyrefly==1.5.3",
+    "ty==1.5.0",
     # type checkers extensions
     "types-Deprecated",
     "types-PyYAML",
@@ -137,12 +137,12 @@ lint = [
 test-core = [
     "dirty-equals==0.11",
     "httpx2==2.14.0",
-    "pytest==9.1.1",
-    "pytest-asyncio==1.4.0",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
     "pytest-rerunfailures==16.7",
     "pytest-timeout==2.4.0",
-    "pytest-xdist==3.8.0",
-    "pytest-cov==6.2.1",
+    "pytest-xdist==3.9.0",
+    "pytest-cov==7.1.0",
     "covdefaults==2.3.0",
     "freezegun==1.5.5",
     "syrupy==6.1.1",
@@ -150,17 +150,17 @@ test-core = [
 
 testing = [
     {include-group = "test-core"},
-    "fastapi==0.162.0",
+    "fastapi==0.162.5",
     "pydantic-settings>=2.0.0,<3.0.0",
     "PyYAML==6.0.3",
-    "email-validator==2.3.0",
+    "email-validator==2.4.0",
     "msgspec",
     "nkeys",
     "uvicorn==0.54.0",
     "uvloop>=0.15.1; sys_platform != 'win32' and (sys_platform != 'cygwin' and platform_python_implementation != 'PyPy')",
     "psutil==7.2.2",
-    "prometheus-client==0.26.0",
-    "opentelemetry-sdk==1.46.1",
+    "prometheus-client==0.27.0",
+    "opentelemetry-sdk==1.46.2",
 ]
 
 dev = [
@@ -170,7 +170,7 @@ dev = [
     {include-group = "docs"},
     "pre-commit==4.6.2",
     "detect-secrets==1.5.0",
-    "pytest-codspeed==5.0.3",
+    "pytest-codspeed==5.1.0",
 ]
 
 [project.urls]

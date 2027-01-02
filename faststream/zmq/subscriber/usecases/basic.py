@@ -74,6 +74,18 @@ class ZMQSubscriber(
         )
 
     @override
+    def _build_fastdepends_model(self) -> None:
+        if self._call_decorators or not self._outer_config.fd_config.get_dependent:
+            super()._build_fastdepends_model()
+            return
+        app = self._outer_config.context.get("app")
+        self._call_decorators = (app._subscriber_compatibility_wrapper(),)
+        try:
+            super()._build_fastdepends_model()
+        finally:
+            self._call_decorators = ()
+
+    @override
     def _get_parser_and_decoder(
         self,
         item_parser: "CustomCallable | None" = None,

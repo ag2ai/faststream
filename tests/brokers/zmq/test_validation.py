@@ -9,19 +9,19 @@ from faststream.exceptions import (
     StopConsume,
 )
 from faststream.response.publish_type import PublishType
-from faststream.zmq import TestZMQBroker, ZMQBroker
 from faststream.zmq.annotations import Socket
 from faststream.zmq.config import ZMQPattern
 from faststream.zmq.response import ZMQPublishCommand
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig, ZMQMemoryTestcaseConfig
 from tests.brokers.zmq.test_pubsub import publish_until
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
 
-class TestConfiguration:
+class TestConfiguration(ZMQMemoryTestcaseConfig):
     async def test_configuration_failures(self) -> None:
-        broker = ZMQBroker(endpoint_aliases={"a": "inproc://a"})
-        async with TestZMQBroker(broker) as client:
+        broker = self.get_broker(endpoint_aliases={"a": "inproc://a"})
+        async with self.patch_broker(broker) as client:
             with pytest.raises(SetupError):
                 await client.publish("hello", "unknown")
             with pytest.raises(FeatureNotSupportedException):
@@ -29,14 +29,16 @@ class TestConfiguration:
                     ZMQPublishCommand(None, topic="a", _publish_type=PublishType.PUBLISH)
                 )
 
+
+class TestConnectedConfiguration(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     @pytest.mark.parametrize(
         "bind", (pytest.param(True, id="bind"), pytest.param(False, id="connect"))
     )
     async def test_with_real_publisher(self, bind: bool) -> None:
-        broker = ZMQBroker(endpoint_aliases={"a": "inproc://with-real"})
+        broker = self.get_broker(endpoint_aliases={"a": "inproc://with-real"})
         publisher = broker.publisher("a", bind=bind)
-        async with TestZMQBroker(broker, with_real=True, with_fake_subscribers=True):
+        async with self.patch_broker(broker, with_real=True, with_fake_subscribers=True):
             recorded = asyncio.Event()
             publisher.mock.side_effect = lambda _: recorded.set()
             await publisher.publish("hello")
@@ -44,7 +46,7 @@ class TestConfiguration:
             publisher.mock.assert_called_once_with("hello")
 
 
-class TestReceiveLoop:
+class TestReceiveLoop(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     @pytest.mark.parametrize(
         "pattern",
@@ -55,7 +57,7 @@ class TestReceiveLoop:
     )
     async def test_one_receive_loop_per_socket(self, pattern: ZMQPattern) -> None:
 
-        broker = ZMQBroker(endpoint_aliases={"a": "inproc://shared-receiver"})
+        broker = self.get_broker(endpoint_aliases={"a": "inproc://shared-receiver"})
         router = broker.router("a", pattern=pattern)
         seen: list[str] = []
         done = asyncio.Event()
@@ -89,7 +91,7 @@ class TestReceiveLoop:
 
     @pytest.mark.connected()
     async def test_stop_consume_does_not_await_own_receive_task(self) -> None:
-        broker = ZMQBroker(endpoint_aliases={"a": "inproc://stop-consume"})
+        broker = self.get_broker(endpoint_aliases={"a": "inproc://stop-consume"})
         done = asyncio.Event()
         sub = broker.subscriber("a")
 
@@ -108,7 +110,7 @@ class TestReceiveLoop:
             await broker.stop()
 
 
-class TestRequestTimeout:
+class TestRequestTimeout(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "timeout",
         (
@@ -118,28 +120,28 @@ class TestRequestTimeout:
         ),
     )
     async def test_invalid_request_timeout(self, timeout: float) -> None:
-        broker = ZMQBroker(endpoint_aliases={"a": "inproc://a"})
+        broker = self.get_broker(endpoint_aliases={"a": "inproc://a"})
         with pytest.raises(ValueError, match="finite"):
             await broker.request("hello", "a", timeout=timeout)
-        async with TestZMQBroker(broker) as client:
+        async with self.patch_broker(broker) as client:
             with pytest.raises(ValueError, match="finite"):
                 await client.request("hello", "a", timeout=timeout)
             await client.publish("valid", "a")
 
     async def test_invalid_request_timeout_with_override(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         publisher = broker.router("inproc://rpc", pattern=ZMQPattern.REQ_REP).publisher()
-        async with TestZMQBroker(broker):
+        async with self.patch_broker(broker):
             with pytest.raises(ValueError, match="finite"):
                 await publisher.request("hello", "inproc://other", timeout=-1)
             await broker.publish("valid", "inproc://other")
 
 
-class TestReplySocket:
+class TestConnectedReplySocket(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_rpc_recovers_after_native_socket_is_closed(self) -> None:
 
-        broker = ZMQBroker(endpoint_aliases={"rpc": "inproc://recover-rep"})
+        broker = self.get_broker(endpoint_aliases={"rpc": "inproc://recover-rep"})
 
         @broker.router("rpc", pattern=ZMQPattern.REQ_REP).subscriber()
         async def handle(value: str, socket: Socket) -> str:
@@ -156,18 +158,20 @@ class TestReplySocket:
         finally:
             await broker.stop()
 
+
+class TestReplySocket(ZMQMemoryTestcaseConfig):
     async def test_req_rep_requires_one_worker(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         router = broker.router("inproc://requests", pattern=ZMQPattern.REQ_REP)
         with pytest.raises(SetupError, match="max_workers=1"):
             router.subscriber(max_workers=2)
 
 
-class TestPublisherValidation:
+class TestPublisherValidation(ZMQMemoryTestcaseConfig):
     async def test_publisher_does_not_treat_topic_as_endpoint(self) -> None:
-        broker = ZMQBroker(endpoint_aliases={"orders": "inproc://orders"})
+        broker = self.get_broker(endpoint_aliases={"orders": "inproc://orders"})
         publisher = broker.router("inproc://jobs").publisher()
-        async with TestZMQBroker(broker):
+        async with self.patch_broker(broker):
             with pytest.raises(SetupError, match="Only PUB/SUB"):
                 await publisher.publish("hello", topic="orders")
 
@@ -179,15 +183,15 @@ class TestPublisherValidation:
         ),
     )
     async def test_req_rep_publisher_rejects_one_way_send(self, with_real: bool) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         router = broker.router("inproc://requests", pattern=ZMQPattern.REQ_REP)
         publisher = router.publisher()
-        async with TestZMQBroker(broker, with_real=with_real):
+        async with self.patch_broker(broker, with_real=with_real):
             with pytest.raises(FeatureNotSupportedException, match="request"):
                 await publisher.publish("hello")
 
 
-class TestEndpointAlias:
+class TestEndpointAlias(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "alias",
         (
@@ -199,20 +203,22 @@ class TestEndpointAlias:
     )
     async def test_invalid_endpoint_alias(self, alias: str) -> None:
         with pytest.raises(SetupError, match="alias"):
-            ZMQBroker(endpoint_aliases={alias: "inproc://rpc"})
+            self.get_broker(endpoint_aliases={alias: "inproc://rpc"})
 
 
-class TestTemporaryReceivers:
+class TestTemporaryReceivers(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     @pytest.mark.parametrize(
         "bind", (pytest.param(True, id="bind"), pytest.param(False, id="connect"))
     )
     async def test_temporary_pulls(self, bind: bool) -> None:
-        brokers = (ZMQBroker(), ZMQBroker())
+        brokers = (self.get_broker(), self.get_broker())
         addresses = ("inproc://first", "inproc://second")
         for broker, address in zip(brokers, addresses, strict=True):
             broker.publisher(address, bind=bind)
-        async with TestZMQBroker(*brokers, with_real=True, with_fake_subscribers=True):
+        async with self.patch_broker(
+            *brokers, with_real=True, with_fake_subscribers=True
+        ):
             for broker, address in zip(brokers, addresses, strict=True):
                 await broker.publish("test", address)
         for broker, address in zip(brokers, addresses, strict=True):
@@ -229,25 +235,25 @@ class TestTemporaryReceivers:
     )
     async def test_temporary_pull_per_context(self, shared: bool) -> None:
         address = "inproc://same-name"
-        with zmq.asyncio.Context() as context:
-            brokers = [
-                ZMQBroker(zmq_context=context if shared else None, send_timeout=0.1)
-                for _ in range(2)
-            ]
+        context = self.context
+        brokers = [
+            self.get_broker(zmq_context=context if shared else None, send_timeout=0.1)
+            for _ in range(2)
+        ]
+        for broker in brokers:
+            broker.publisher(address, bind=False)
+        async with self.patch_broker(
+            *brokers, with_real=True, with_fake_subscribers=True
+        ):
+            assert sum(len(b.subscribers) for b in brokers) == (1 if shared else 2)
             for broker in brokers:
-                broker.publisher(address, bind=False)
-            async with TestZMQBroker(
-                *brokers, with_real=True, with_fake_subscribers=True
-            ):
-                assert sum(len(b.subscribers) for b in brokers) == (1 if shared else 2)
-                for broker in brokers:
-                    await broker.publish("test", address)
-            assert all(not b.subscribers for b in brokers)
+                await broker.publish("test", address)
+        assert all(not b.subscribers for b in brokers)
 
     @pytest.mark.connected()
     async def test_transient_publisher_restart(self) -> None:
         address = "inproc://ephemeral"
-        broker = ZMQBroker(endpoint_aliases={"jobs": address})
+        broker = self.get_broker(endpoint_aliases={"jobs": address})
         temporary = broker.publisher("jobs", bind=True, persistent=False)
         async with broker:
             await broker.start()
@@ -269,24 +275,24 @@ class TestTemporaryReceivers:
         pytest.param(True, id="real", marks=pytest.mark.connected),
     ),
 )
-class TestSocketConfiguration:
+class TestSocketConfiguration(ZMQMemoryTestcaseConfig):
     async def test_multipart_conflation(self, queue: str, with_real: bool) -> None:
-        broker = ZMQBroker(socket_options={zmq.CONFLATE: 1})
-        router = broker.router(f"inproc://{queue}", pattern=ZMQPattern.PUB_SUB)
+        broker = self.get_broker(socket_options={zmq.CONFLATE: 1})
+        router = broker.router(queue, pattern=ZMQPattern.PUB_SUB)
         publisher = router.publisher("orders")
 
         with pytest.raises(SetupError, match="CONFLATE"):
-            async with TestZMQBroker(broker, with_real=with_real):
+            async with self.patch_broker(broker, with_real=with_real):
                 await publisher.publish("created")
 
     async def test_both_sides_bind(self, queue: str, with_real: bool) -> None:
-        address = f"inproc://{queue}"
-        broker = ZMQBroker(endpoint_aliases={"jobs": address})
+        address = queue
+        broker = self.get_broker(endpoint_aliases={"jobs": address})
 
         @broker.subscriber("jobs")
         async def handle(body: str) -> None: ...
 
         publisher = broker.publisher(address, bind=True)
         with pytest.raises(SetupError, match="bind"):
-            async with TestZMQBroker(broker, with_real=with_real):
+            async with self.patch_broker(broker, with_real=with_real):
                 await publisher.publish("job")

@@ -5,15 +5,16 @@ import pytest
 import zmq
 
 from faststream.exceptions import FeatureNotSupportedException, IncorrectState
-from faststream.zmq import PubSubRouter, ZMQBroker, ZMQPattern
+from faststream.zmq import ZMQPattern
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig
 from tests.brokers.zmq.test_pubsub import publish_until
 
 pytestmark = [pytest.mark.zmq, pytest.mark.connected, pytest.mark.asyncio]
 
 
-class TestManualConsumption:
+class TestManualConsumption(ZMQConnectedTestcaseConfig):
     async def test_client_manual_receive_and_destination_override(self) -> None:
-        broker = ZMQBroker(
+        broker = self.get_broker(
             endpoint_aliases={"a": "inproc://client-a", "b": "inproc://client-b"}
         )
         receiver = broker.subscriber("a")
@@ -43,7 +44,7 @@ class TestManualConsumption:
         ),
     )
     async def test_handler_after_manual_start(self, pattern: ZMQPattern) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         router = broker.router("inproc://active-manual", pattern=pattern)
         receiver = router.subscriber()
         done = asyncio.Event()
@@ -61,8 +62,8 @@ class TestManualConsumption:
             await publish_until(lambda: publisher.publish("next"), done)
 
     async def test_handler_after_manual_sub_read(self) -> None:
-        router = PubSubRouter("inproc://manual-to-handler")
-        broker = ZMQBroker(routers=(router,))
+        router = self.get_router("inproc://manual-to-handler")
+        broker = self.get_broker(routers=(router,))
         receiver = router.subscriber("news")
         done = asyncio.Event()
         async with broker:
@@ -78,8 +79,8 @@ class TestManualConsumption:
             await publish_until(lambda: publisher.publish("next"), done)
 
     async def test_manual_subscriptions_keep_their_own_prefix(self) -> None:
-        router = PubSubRouter("inproc://fruit")
-        broker = ZMQBroker(routers=(router,))
+        router = self.get_router("inproc://fruit")
+        broker = self.get_broker(routers=(router,))
         apple = router.subscriber("apple")
         banana = router.subscriber("banana")
         done = asyncio.Event()
@@ -101,7 +102,7 @@ class TestManualConsumption:
             assert await apple.get_one(timeout=0.01) is None
 
 
-class TestWorkerLifecycle:
+class TestWorkerLifecycle(ZMQConnectedTestcaseConfig):
     @pytest.mark.parametrize(
         "pattern",
         (
@@ -115,8 +116,8 @@ class TestWorkerLifecycle:
     async def test_cancelled_handler_keeps_receiving(
         self, queue: str, pattern: ZMQPattern, max_workers: int
     ) -> None:
-        broker = ZMQBroker()
-        router = broker.router(f"inproc://{queue}", pattern=pattern)
+        broker = self.get_broker()
+        router = broker.router(queue, pattern=pattern)
         publisher = router.publisher()
         cancelled = asyncio.Event()
         done = asyncio.Event()
@@ -141,7 +142,7 @@ class TestWorkerLifecycle:
             await asyncio.wait_for(done.wait(), 1)
 
     async def test_stop_releases_last_receiver(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         address = "inproc://release"
         first = broker.subscriber(address)
         second = broker.subscriber(address)
@@ -163,7 +164,7 @@ class TestWorkerLifecycle:
 
     async def test_stopping_worker_does_not_take_new_messages(self) -> None:
         address = "inproc://drain"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         stopping = broker.subscriber(address, max_workers=2)
         started = asyncio.Event()
         release = asyncio.Event()
@@ -212,7 +213,7 @@ class TestWorkerLifecycle:
         self,
         pattern: ZMQPattern,
     ) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         receiver = broker.router("inproc://manual-stop", pattern=pattern).subscriber()
         async with broker:
             await broker.start()
@@ -229,7 +230,7 @@ class TestWorkerLifecycle:
         workers: int,
     ) -> None:
         address = "inproc://timeout-stop"
-        broker = ZMQBroker(graceful_timeout=0.02)
+        broker = self.get_broker(graceful_timeout=0.02)
         blocked = broker.subscriber(address, max_workers=workers)
         started = asyncio.Event()
         release = asyncio.Event()
@@ -261,10 +262,10 @@ class TestWorkerLifecycle:
                 release.set()
 
 
-class TestReceiverRestart:
+class TestReceiverRestart(ZMQConnectedTestcaseConfig):
     async def test_restart_reconnects_local_inproc_publisher(self) -> None:
         address = "inproc://restart"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         receiver = broker.subscriber(address)
         async with broker:
             await broker.start()
@@ -277,10 +278,10 @@ class TestReceiverRestart:
                 await receiver.start()
 
 
-class TestManualCancellation:
+class TestManualCancellation(ZMQConnectedTestcaseConfig):
     async def test_iterator_stops_after_yield(self) -> None:
         address = "inproc://iterator"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         receiver = broker.subscriber(address)
         async with broker:
             await broker.start()
@@ -292,7 +293,7 @@ class TestManualCancellation:
                 await asyncio.wait_for(anext(iterator), 0.3)
 
     async def test_cancel_manual_read(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         receiver = broker.subscriber("inproc://manual-cancel")
         async with broker:
             await broker.start()
@@ -307,10 +308,10 @@ class TestManualCancellation:
             assert await message.decode() == "next"
 
 
-class TestPullHandoff:
+class TestPullHandoff(ZMQConnectedTestcaseConfig):
     async def test_pull_handoff_during_graceful_stop(self) -> None:
         address = "inproc://handoff"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         manual = broker.subscriber(address)
         worker = broker.subscriber(address, max_workers=2)
         started = asyncio.Event()
@@ -346,7 +347,7 @@ class TestPullHandoff:
 
     async def test_saturated_pull_handoff(self) -> None:
         address = "inproc://saturated"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         worker = broker.subscriber(address, max_workers=2)
         manual = broker.subscriber(address)
         busy, release = asyncio.Event(), asyncio.Event()
@@ -379,10 +380,10 @@ class TestPullHandoff:
             assert await manual.get_one(timeout=0) is None
 
 
-class TestDispatcherRestart:
+class TestDispatcherRestart(ZMQConnectedTestcaseConfig):
     async def test_restart_pull_on_new_loop(self) -> None:
         address = "inproc://new-loop"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         subscriber = broker.subscriber(address, max_workers=2)
         seen: list[int] = []
         done: asyncio.Event
@@ -416,7 +417,7 @@ class TestDispatcherRestart:
 
     async def test_failed_worker_start(self) -> None:
         address = "inproc://occupied"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         async with broker:
             await broker.start()
             connection = await broker.connect()
@@ -445,7 +446,7 @@ class TestDispatcherRestart:
     )
     async def test_cancelled_stop_restart(self, cancel_task: bool) -> None:
         address = "inproc://cancelled-stop"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         subscriber = broker.subscriber(address)
         await broker.start()
         if cancel_task:

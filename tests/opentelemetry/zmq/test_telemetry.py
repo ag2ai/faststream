@@ -1,20 +1,20 @@
 import asyncio
 
 import pytest
-import zmq.asyncio
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
 from faststream.opentelemetry.consts import MESSAGING_DESTINATION_PUBLISH_NAME
-from faststream.zmq import TestZMQBroker, ZMQBroker, ZMQPattern
+from faststream.zmq import ZMQPattern
 from faststream.zmq.opentelemetry import ZMQTelemetryMiddleware
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig, ZMQMemoryTestcaseConfig
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
 
-class TestMessagingSpans:
+class TestMessagingSpans(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "prefix",
         (pytest.param("orders.", id="prefixed"), pytest.param("", id="no-prefix")),
@@ -23,7 +23,9 @@ class TestMessagingSpans:
         exporter = InMemorySpanExporter()
         provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(exporter))
-        broker = ZMQBroker(middlewares=[ZMQTelemetryMiddleware(tracer_provider=provider)])
+        broker = self.get_broker(
+            middlewares=[ZMQTelemetryMiddleware(tracer_provider=provider)]
+        )
         router = broker.router("inproc://events", pattern=ZMQPattern.PUB_SUB)
 
         @router.subscriber(prefix)
@@ -32,7 +34,7 @@ class TestMessagingSpans:
 
         try:
             topics = ["orders.1", "orders.2"]
-            async with TestZMQBroker(broker):
+            async with self.patch_broker(broker):
                 for topic in topics:
                     await broker.publish("test", router.endpoint, topic=topic)
             spans = [
@@ -52,7 +54,9 @@ class TestMessagingSpans:
         provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(exporter))
         middleware = ZMQTelemetryMiddleware(tracer_provider=provider)
-        broker = ZMQBroker(endpoint_aliases={"a": "inproc://a"}, middlewares=[middleware])
+        broker = self.get_broker(
+            endpoint_aliases={"a": "inproc://a"}, middlewares=[middleware]
+        )
 
         @broker.subscriber("a")
         async def handle(value: str) -> None:
@@ -61,7 +65,7 @@ class TestMessagingSpans:
                 raise ValueError(msg)
 
         try:
-            async with TestZMQBroker(broker) as client:
+            async with self.patch_broker(broker) as client:
                 await client.publish("hello", "a")
                 with pytest.raises(ValueError, match="failure"):
                     await client.publish("error", "a")
@@ -71,21 +75,42 @@ class TestMessagingSpans:
         finally:
             provider.shutdown()
 
+    async def test_telemetry_keeps_native_frames(self) -> None:
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        broker = self.get_broker(
+            endpoint_aliases={"a": "inproc://native"},
+            middlewares=[ZMQTelemetryMiddleware(tracer_provider=provider)],
+        )
+        received: list[bytes] = []
+
+        @broker.subscriber("a")
+        async def handle(body: bytes) -> None:
+            received.append(body)
+
+        try:
+            async with self.patch_broker(broker) as client:
+                await client.publish(b"hello", "a")
+            assert received == [b"hello"]
+            assert exporter.get_finished_spans()
+        finally:
+            provider.shutdown()
+
+
+class TestConnectedMessagingSpans(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_independent_traces_between_brokers_and_timeout(self) -> None:
-        context = zmq.asyncio.Context()
         exporter = InMemorySpanExporter()
         provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(exporter))
         routes = {"a": "inproc://trace"}
-        sender = ZMQBroker(
+        sender = self.get_broker(
             endpoint_aliases=routes,
-            zmq_context=context,
             middlewares=[ZMQTelemetryMiddleware(tracer_provider=provider)],
         )
-        receiver = ZMQBroker(
+        receiver = self.get_broker(
             endpoint_aliases=routes,
-            zmq_context=context,
             middlewares=[ZMQTelemetryMiddleware(tracer_provider=provider)],
         )
         done = asyncio.Event()
@@ -95,7 +120,7 @@ class TestMessagingSpans:
             assert value == "hello"
             done.set()
 
-        timeout_broker = ZMQBroker(
+        timeout_broker = self.get_broker(
             endpoint_aliases={"rpc": "tcp://127.0.0.1:1"},
             middlewares=[ZMQTelemetryMiddleware(tracer_provider=provider)],
         )
@@ -120,27 +145,4 @@ class TestMessagingSpans:
             await receiver.stop()
             await sender.stop()
             await timeout_broker.stop()
-            context.term()
-            provider.shutdown()
-
-    async def test_telemetry_keeps_native_frames(self) -> None:
-        exporter = InMemorySpanExporter()
-        provider = TracerProvider()
-        provider.add_span_processor(SimpleSpanProcessor(exporter))
-        broker = ZMQBroker(
-            endpoint_aliases={"a": "inproc://native"},
-            middlewares=[ZMQTelemetryMiddleware(tracer_provider=provider)],
-        )
-        received: list[bytes] = []
-
-        @broker.subscriber("a")
-        async def handle(body: bytes) -> None:
-            received.append(body)
-
-        try:
-            async with TestZMQBroker(broker) as client:
-                await client.publish(b"hello", "a")
-            assert received == [b"hello"]
-            assert exporter.get_finished_spans()
-        finally:
             provider.shutdown()

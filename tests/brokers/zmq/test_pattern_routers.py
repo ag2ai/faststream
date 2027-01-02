@@ -4,24 +4,21 @@ from uuid import uuid4
 
 import pytest
 import zmq
-import zmq.asyncio
 
 from faststream import FastStream
 from faststream.specification import AsyncAPI
 from faststream.zmq import (
-    PubSubRouter,
     PushPullRouter,
     ReqRepRouter,
-    TestZMQBroker,
-    ZMQBroker,
     ZMQPattern,
 )
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig, ZMQMemoryTestcaseConfig
 from tests.brokers.zmq.test_pubsub import publish_until
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
 
-class TestPatternRouters:
+class TestPatternRouters(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "mode",
         (
@@ -33,12 +30,11 @@ class TestPatternRouters:
     async def test_standalone_pattern_routers_pipeline(
         self, mode: str, endpoint_for: Callable[[str], str]
     ) -> None:
-        context = zmq.asyncio.Context()
         incoming, events, rpc = (endpoint_for(mode) for _ in range(3))
-        broker = ZMQBroker(zmq_context=context)
-        jobs = PushPullRouter(incoming)
-        notifications = PubSubRouter(events)
-        requests = ReqRepRouter(rpc)
+        broker = self.get_broker()
+        jobs = self.get_router(PushPullRouter, incoming)
+        notifications = self.get_router(events)
+        requests = self.get_router(ReqRepRouter, rpc)
         seen: set[str] = set()
         done = asyncio.Event()
 
@@ -72,15 +68,12 @@ class TestPatternRouters:
 
         requester = requests.publisher()
         broker.include_routers(jobs, notifications, requests)
-        try:
-            async with TestZMQBroker(broker, with_real=mode != "fake") as client:
-                await publish_until(
-                    lambda: client.publish({"name": "John", "user_id": 1}, incoming), done
-                )
-                response = await requester.request("hello")
-                assert await response.decode() == "hello!"
-        finally:
-            context.term()
+        async with self.patch_broker(broker, with_real=mode != "fake") as client:
+            await publish_until(
+                lambda: client.publish({"name": "John", "user_id": 1}, incoming), done
+            )
+            response = await requester.request("hello")
+            assert await response.decode() == "hello!"
 
     @pytest.mark.parametrize(
         "with_real",
@@ -105,18 +98,18 @@ class TestPatternRouters:
         self, pattern: ZMQPattern, explicit: bool, with_real: bool
     ) -> None:
         endpoint = f"inproc://{uuid4()}"
-        broker = ZMQBroker(
+        broker = self.get_broker(
             endpoint_aliases={"bus": endpoint},
         )
         if explicit:
             router = broker.router("bus", pattern=pattern)
         else:
             if pattern == ZMQPattern.PUSH_PULL:
-                router = PushPullRouter("bus")
+                router = self.get_router(PushPullRouter, "bus")
             elif pattern == ZMQPattern.PUB_SUB:
-                router = PubSubRouter("bus")
+                router = self.get_router("bus")
             else:
-                router = ReqRepRouter("bus")
+                router = self.get_router(ReqRepRouter, "bus")
             broker.include_router(router)
         done = asyncio.Event()
 
@@ -127,46 +120,19 @@ class TestPatternRouters:
             return "world"
 
         publisher = router.publisher()
-        async with TestZMQBroker(broker, with_real=with_real):
+        async with self.patch_broker(broker, with_real=with_real):
             if pattern is ZMQPattern.REQ_REP:
                 assert await (await publisher.request("hello")).decode() == "world"
             else:
                 await publish_until(lambda: publisher.publish("hello"), done)
         assert router.parent is broker
 
-    @pytest.mark.connected()
-    async def test_pubsub_alias_prefix_and_native_peer(self, endpoint: str) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(endpoint_aliases={"bus": endpoint}, zmq_context=context)
-        router = PubSubRouter("bus", prefix="orders.", subscriber_bind=False)
-        done = asyncio.Event()
-
-        @router.subscriber()
-        async def handle(message: str) -> None:
-            assert message == "hello"
-            done.set()
-
-        broker.include_router(router)
-        peer = context.socket(zmq.PUB)
-        peer.bind(endpoint)
-        try:
-            await broker.start()
-
-            async def send() -> None:
-                await peer.send_multipart([b"orders.created", b"hello"])
-
-            await publish_until(send, done)
-        finally:
-            await broker.stop()
-            peer.close(linger=0)
-            context.term()
-
     @pytest.mark.parametrize(
         "version",
         (pytest.param("2.6.0", id="v2.6.0"), pytest.param("3.0.0", id="v3.0.0")),
     )
     async def test_pattern_router_schema_before_connect(self, version: str) -> None:
-        broker = ZMQBroker(endpoint_aliases={"bus": "inproc://events"})
+        broker = self.get_broker(endpoint_aliases={"bus": "inproc://events"})
         router = broker.router("bus", pattern=ZMQPattern.PUB_SUB, prefix="orders.")
 
         @router.subscriber("created")
@@ -197,13 +163,13 @@ class TestPatternRouters:
     async def test_pubsub_topic_override_does_not_resolve_an_alias(
         self, with_real: bool
     ) -> None:
-        broker = ZMQBroker(
+        broker = self.get_broker(
             endpoint_aliases={
                 "bus": f"inproc://{uuid4()}",
                 "created": f"inproc://{uuid4()}",
             }
         )
-        router = PubSubRouter(
+        router = self.get_router(
             "bus", prefix="orders.", subscriber_bind=False, publisher_bind=True
         )
         done = asyncio.Event()
@@ -219,8 +185,36 @@ class TestPatternRouters:
 
         publisher = router.publisher("initial")
         broker.include_router(router)
-        async with TestZMQBroker(broker, with_real=with_real):
+        async with self.patch_broker(broker, with_real=with_real):
             await publish_until(lambda: publisher.publish("hello", topic="created"), done)
+
+
+class TestConnectedPatternRouters(ZMQConnectedTestcaseConfig):
+    @pytest.mark.connected()
+    async def test_pubsub_alias_prefix_and_native_peer(self, endpoint: str) -> None:
+        context = self.context
+        broker = self.get_broker(endpoint_aliases={"bus": endpoint})
+        router = self.get_router("bus", prefix="orders.", subscriber_bind=False)
+        done = asyncio.Event()
+
+        @router.subscriber()
+        async def handle(message: str) -> None:
+            assert message == "hello"
+            done.set()
+
+        broker.include_router(router)
+        peer = context.socket(zmq.PUB)
+        peer.bind(endpoint)
+        try:
+            await broker.start()
+
+            async def send() -> None:
+                await peer.send_multipart([b"orders.created", b"hello"])
+
+            await publish_until(send, done)
+        finally:
+            await broker.stop()
+            peer.close(linger=0)
 
     @pytest.mark.connected()
     @pytest.mark.parametrize(
@@ -233,7 +227,7 @@ class TestPatternRouters:
     async def test_native_pattern_without_handlers(
         self, pattern: ZMQPattern, kind: int
     ) -> None:
-        broker = ZMQBroker(endpoint_aliases={"a": "inproc://native"})
+        broker = self.get_broker(endpoint_aliases={"a": "inproc://native"})
         broker.router("a", pattern=pattern)
         async with broker:
             connection = await broker.connect()

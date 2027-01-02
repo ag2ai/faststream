@@ -9,7 +9,6 @@ import anyio
 from aiokafka import ConsumerRecord
 from typing_extensions import override
 
-from faststream._internal.endpoint.utils import ParserComposition
 from faststream._internal.kafka import encode_headers
 from faststream._internal.kafka.tombstone import (
     Tombstone,
@@ -28,8 +27,6 @@ from faststream.exceptions import SubscriberNotFound
 from faststream.kafka import TopicPartition
 from faststream.kafka._constants import NULL_VALUE_SIZE
 from faststream.kafka.broker import KafkaBroker
-from faststream.kafka.message import KafkaMessage
-from faststream.kafka.parser import AioKafkaParser
 from faststream.kafka.publisher.producer import AioKafkaFastProducer
 from faststream.kafka.publisher.usecase import BatchPublisher
 from faststream.kafka.subscriber.usecase import BatchSubscriber
@@ -99,8 +96,9 @@ class TestKafkaBroker(
         *args: Any,
         **kwargs: Any,
     ) -> Callable[..., AsyncMock]:
-        builder = MagicMock(return_value=FakeConsumer())
-        broker.config.broker_config.builder = builder
+        broker.config.broker_config.consumer_builder = MagicMock(
+            return_value=FakeConsumer(),
+        )
 
         return _fake_connection
 
@@ -168,13 +166,9 @@ class FakeProducer(AioKafkaFastProducer):
         self.broker = broker
         self.brokers = brokers
 
-        default = AioKafkaParser(
-            msg_class=KafkaMessage,
-            regex=None,
+        self._parser, self._decoder = self._get_request_parser_and_decoder(
+            broker._parser, broker._decoder
         )
-
-        self._parser = ParserComposition(broker._parser, default.parse_message)
-        self._decoder = ParserComposition(broker._decoder, default.decode_message)
         self.codec = broker.config.broker_codec or DefaultCodec()
 
     @property

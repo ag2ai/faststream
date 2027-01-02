@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from contextlib import AbstractAsyncContextManager
-from typing import Any, overload
+from typing import Any, TypeVar, overload
 
 import pytest
 import zmq.asyncio
@@ -8,11 +8,15 @@ from typing_extensions import override
 
 from faststream.message import StreamMessage
 from faststream.zmq import PubSubRouter, TestZMQBroker, ZMQBroker
+from faststream.zmq.fastapi import ZMQRouter
 from tests.brokers.base.basic import BaseTestcaseConfig
+
+RouterT = TypeVar("RouterT")
 
 
 class ZMQTestcaseConfig(BaseTestcaseConfig[ZMQBroker]):
     supports_cancel_ack_skip = False
+    use_test_broker = False
     topic: str
     context: zmq.asyncio.Context | None = None
 
@@ -25,8 +29,8 @@ class ZMQTestcaseConfig(BaseTestcaseConfig[ZMQBroker]):
         return f"inproc://{queue}"
 
     def get_broker(self, apply_types: bool = True, **kwargs: Any) -> ZMQBroker:
+        kwargs.setdefault("zmq_context", self.context)
         return ZMQBroker(
-            zmq_context=self.context,
             apply_types=apply_types,
             **kwargs,
         )
@@ -35,19 +39,32 @@ class ZMQTestcaseConfig(BaseTestcaseConfig[ZMQBroker]):
     def is_json_message(message: StreamMessage[Any]) -> bool:
         return bytes(message.body).startswith(b"{")
 
-    def get_router(self, **kwargs: Any) -> PubSubRouter:
-        return PubSubRouter(self.topic, **kwargs)
+    @overload
+    def get_router(
+        self, endpoint: str | None = None, /, **kwargs: Any
+    ) -> PubSubRouter: ...
 
+    @overload
+    def get_router(
+        self, router: type[RouterT], endpoint: str, /, **kwargs: Any
+    ) -> RouterT: ...
 
-class ZMQConnectedTestcaseConfig(ZMQTestcaseConfig):
-    @pytest.fixture(autouse=True)
-    def setup_context(self) -> Iterator[None]:
-        with zmq.asyncio.Context() as context:
-            self.context = context
-            yield
+    @override
+    def get_router(
+        self,
+        router: type[Any] | str | None = None,
+        endpoint: str | None = None,
+        /,
+        **kwargs: Any,
+    ) -> Any:
+        if isinstance(router, type):
+            return router(endpoint, **kwargs)
+        return PubSubRouter(self.topic if router is None else router, **kwargs)
 
+    def get_fastapi_router(self, **kwargs: Any) -> "ZMQRouter":
+        kwargs.setdefault("zmq_context", self.context)
+        return ZMQRouter(**kwargs)
 
-class ZMQMemoryTestcaseConfig(ZMQTestcaseConfig):
     @overload
     def patch_broker(
         self, brokers: ZMQBroker, **kwargs: Any
@@ -60,4 +77,29 @@ class ZMQMemoryTestcaseConfig(ZMQTestcaseConfig):
 
     @override
     def patch_broker(self, *brokers: ZMQBroker, **kwargs: Any) -> Any:
-        return TestZMQBroker(*brokers, **kwargs)
+        if self.use_test_broker or kwargs:
+            return TestZMQBroker(*brokers, **kwargs)
+        return super().patch_broker(*brokers)
+
+
+class ZMQConnectedTestcaseConfig(ZMQTestcaseConfig):
+    context: zmq.asyncio.Context
+
+    @pytest.fixture(autouse=True)
+    def setup_context(self) -> Iterator[None]:
+        with zmq.asyncio.Context() as context:
+            self.context = context
+            yield
+
+
+class ZMQMemoryTestcaseConfig(ZMQTestcaseConfig):
+    use_test_broker = True
+
+    @pytest.fixture(autouse=True)
+    def setup_context(self, request: pytest.FixtureRequest) -> Iterator[None]:
+        if request.node.get_closest_marker("connected"):
+            with zmq.asyncio.Context() as context:
+                self.context = context
+                yield
+        else:
+            yield

@@ -1,10 +1,8 @@
 from typing import TYPE_CHECKING
 
-from typer.core import TyperOption
-
 from faststream.exceptions import StartupValidationError
 
-# type checkers see one click, or `TyperOption` stops matching the union of both
+# rich_format_error expects exceptions from Typer's own version of Click.
 if TYPE_CHECKING:
     from typer._click import exceptions as click_exceptions
 else:
@@ -29,7 +27,7 @@ def draw_startup_errors(startup_exc: StartupValidationError) -> None:
                     "extra option in your application "
                     "`lifespan/on_startup` hook has a wrong type."
                 ),
-                param=TyperOption(param_decls=[f"--{field}"]),
+                param_hint=[f"--{field}"],
             ),
         )
 
@@ -40,8 +38,7 @@ def draw_startup_errors(startup_exc: StartupValidationError) -> None:
                     "You registered extra options in your application "
                     "`lifespan/on_startup` hook, but does not set in CLI."
                 ),
-                param=TyperOption(
-                    param_decls=[f"--{x}" for x in startup_exc.missed_fields],
-                ),
+                param_hint=[f"--{field}" for field in startup_exc.missed_fields],
+                param_type="option",
             ),
         )

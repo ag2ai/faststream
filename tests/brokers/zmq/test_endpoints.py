@@ -2,22 +2,21 @@ import asyncio
 from uuid import uuid4
 
 import pytest
-import zmq.asyncio
 
 from faststream import FastStream
 from faststream.exceptions import SetupError
 from faststream.specification import AsyncAPI
-from faststream.zmq import PubSubRouter, TestZMQBroker, ZMQBroker
 from faststream.zmq.annotations import Socket
 from faststream.zmq.config import ZMQPattern
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig, ZMQMemoryTestcaseConfig
 from tests.brokers.zmq.test_pubsub import publish_until
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
 
-class TestLiteralEndpoint:
+class TestLiteralEndpoint(ZMQMemoryTestcaseConfig):
     async def test_fake_literal_addresses_ignore_router_prefix(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         first, second = "inproc://input", "inproc://output"
 
         incoming = broker.router(first, prefix="ignored_")
@@ -33,17 +32,18 @@ class TestLiteralEndpoint:
         async def response(body: str) -> None:
             assert body == "Hi!"
 
-        async with TestZMQBroker(broker) as client:
+        async with self.patch_broker(broker) as client:
             await client.publish({"name": "John", "user_id": 1}, first)
             handle.mock.assert_called_once_with({"name": "John", "user_id": 1})
             response.mock.assert_called_once_with("Hi!")
 
+
+class TestConnectedLiteralEndpoint(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_tcp_to_inproc_without_aliases(self, unused_tcp_port: int) -> None:
-        context = zmq.asyncio.Context()
         first = f"tcp://127.0.0.1:{unused_tcp_port}"
         second = f"inproc://{uuid4()}"
-        broker = ZMQBroker(zmq_context=context)
+        broker = self.get_broker()
         completed = asyncio.Event()
 
         incoming = broker.router(first, prefix="ignored_")
@@ -62,15 +62,14 @@ class TestLiteralEndpoint:
 
         try:
             await broker.start()
-            async with ZMQBroker() as client:
+            async with self.get_broker() as client:
                 await client.publish({"name": "John", "user_id": 1}, first)
                 await asyncio.wait_for(completed.wait(), 2)
         finally:
             await broker.stop()
-            context.term()
 
 
-class TestEndpointAliases:
+class TestEndpointAliases(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "with_real",
         (
@@ -80,7 +79,7 @@ class TestEndpointAliases:
     )
     async def test_alias_and_address_share_one_receiver(self, with_real: bool) -> None:
         endpoint = f"inproc://{uuid4()}"
-        broker = ZMQBroker(endpoint_aliases={"work": endpoint})
+        broker = self.get_broker(endpoint_aliases={"work": endpoint})
         seen: list[tuple[str, str]] = []
         done = asyncio.Event()
 
@@ -96,7 +95,7 @@ class TestEndpointAliases:
             if len(seen) == 2:
                 done.set()
 
-        async with TestZMQBroker(broker, with_real=with_real) as client:
+        async with self.patch_broker(broker, with_real=with_real) as client:
             await client.publish("one", "work")
             await client.publish("two", endpoint)
             await asyncio.wait_for(done.wait(), 2)
@@ -114,14 +113,14 @@ class TestEndpointAliases:
         self, with_real: bool
     ) -> None:
         endpoint = f"inproc://{uuid4()}"
-        broker = ZMQBroker(endpoint_aliases={"rpc": endpoint})
+        broker = self.get_broker(endpoint_aliases={"rpc": endpoint})
 
         @broker.router("rpc", pattern=ZMQPattern.REQ_REP).subscriber()
         async def handle(body: str) -> str:
             return body + "!"
 
         publisher = broker.router(endpoint, pattern=ZMQPattern.REQ_REP).publisher()
-        async with TestZMQBroker(broker, with_real=with_real) as client:
+        async with self.patch_broker(broker, with_real=with_real) as client:
             result = await publisher.request("hello")
             assert (await result.decode(), result.raw_message.topic) == (
                 "hello!",
@@ -129,11 +128,13 @@ class TestEndpointAliases:
             )
             assert await (await client.request("next", endpoint)).decode() == "next!"
 
+
+class TestConnectedEndpointAliases(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_literal_pubsub_uses_broker_defaults(self) -> None:
         endpoint = f"inproc://{uuid4()}"
-        router = PubSubRouter(endpoint)
-        broker = ZMQBroker(routers=[router])
+        router = self.get_router(endpoint)
+        broker = self.get_broker(routers=[router])
         done = asyncio.Event()
 
         @router.subscriber()
@@ -150,13 +151,13 @@ class TestEndpointAliases:
             await broker.stop()
 
 
-class TestEndpointSchema:
+class TestEndpointSchema(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "version",
         (pytest.param("2.6.0", id="v2.6.0"), pytest.param("3.0.0", id="v3.0.0")),
     )
     async def test_literal_addresses_in_schema_before_connect(self, version: str) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         endpoint = "inproc://schema-endpoint"
 
         router = broker.router(endpoint, prefix="ignored_")
@@ -186,9 +187,9 @@ class TestEndpointSchema:
         assert not await broker.ping()
 
 
-class TestEndpointValidation:
+class TestEndpointValidation(ZMQMemoryTestcaseConfig):
     async def test_invalid_explicit_address_and_unknown_alias(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         with pytest.raises(SetupError, match="Unknown ZeroMQ endpoint alias"):
             await broker.publish("hello", "unknown")
         with pytest.raises(SetupError, match="endpoint must use"):
@@ -196,19 +197,19 @@ class TestEndpointValidation:
 
     async def test_ambiguous_address_options_are_rejected(self) -> None:
         endpoint = "inproc://ambiguous"
-        broker = ZMQBroker(endpoint_aliases={"first": endpoint, "second": endpoint})
+        broker = self.get_broker(endpoint_aliases={"first": endpoint, "second": endpoint})
         broker.router("first").subscriber()
         broker.router("second", pattern=ZMQPattern.PUB_SUB).subscriber("a")
         with pytest.raises(SetupError, match="Conflicting ZeroMQ patterns"):
             await broker.start()
 
 
-class TestAliasRecovery:
+class TestAliasRecovery(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_alias_receiver_recovers_with_literal_address(self) -> None:
 
         endpoint = f"inproc://{uuid4()}"
-        broker = ZMQBroker(endpoint_aliases={"rpc": endpoint})
+        broker = self.get_broker(endpoint_aliases={"rpc": endpoint})
 
         async def handle(body: str, socket: Socket) -> str:
             if body == "close":

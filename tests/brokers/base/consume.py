@@ -157,42 +157,29 @@ class BrokerConsumeTestcase(MultibrokerTestcase, BaseTestcaseConfig[Any]):
 
         assert event.is_set()
 
-    async def test_consume_from_multi(
-        self,
-        queue: str,
-        mock: MagicMock,
-        event: asyncio.Event,
-        event2: asyncio.Event,
-    ) -> None:
+    async def test_consume_from_multi(self, queue: str) -> None:
         consume_broker = self.get_broker()
+        received: asyncio.Queue[str] = asyncio.Queue()
 
         args, kwargs = self.get_subscriber_params(queue)
         args2, kwargs2 = self.get_subscriber_params(queue + "1")
 
         @consume_broker.subscriber(*args, **kwargs)
         @consume_broker.subscriber(*args2, **kwargs2)
-        def subscriber(m: Any) -> None:
-            mock()
-            if not event.is_set():
-                event.set()
-            else:
-                event2.set()
+        async def subscriber(m: str) -> None:
+            received.put_nowait(m)
 
         async with self.patch_broker(consume_broker) as br:
             await br.start()
-            await asyncio.wait(
-                (
-                    asyncio.create_task(br.publish("hello", queue)),
-                    asyncio.create_task(br.publish("hello", queue + "1")),
-                    asyncio.create_task(event.wait()),
-                    asyncio.create_task(event2.wait()),
-                ),
-                timeout=self.timeout,
+            await asyncio.gather(
+                br.publish("first", queue), br.publish("second", queue + "1")
             )
+            messages = [
+                await asyncio.wait_for(received.get(), self.timeout) for _ in range(2)
+            ]
 
-        assert event.is_set()
-        assert event2.is_set()
-        assert mock.call_count == 2
+        assert sorted(messages) == ["first", "second"]
+        assert received.empty()
 
     async def test_consume_double(
         self,

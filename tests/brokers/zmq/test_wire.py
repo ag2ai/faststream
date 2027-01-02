@@ -4,15 +4,15 @@ import pytest
 
 from faststream._internal.parser import DefaultCodec
 from faststream.exceptions import FeatureNotSupportedException, SetupError
-from faststream.zmq import TestZMQBroker, ZMQBroker
 from faststream.zmq.config import resolve_aliases
 from faststream.zmq.message import ZMQRawMessage
 from faststream.zmq.parser import ZMQParser, encode_frames
+from tests.brokers.zmq.basic import ZMQMemoryTestcaseConfig
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
 
-class TestWireFormat:
+class TestWireFormat(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "body",
         (
@@ -66,7 +66,7 @@ class TestWireFormat:
             )
 
 
-class TestRoutes:
+class TestRoutes(ZMQMemoryTestcaseConfig):
     async def test_routes(self) -> None:
         assert (
             resolve_aliases({"topic": "inproc://test"})["topic"].endpoint
@@ -76,7 +76,7 @@ class TestRoutes:
             resolve_aliases({"topic": "http://bad"})
 
 
-class TestUnsupportedMetadata:
+class TestUnsupportedMetadata(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "metadata",
         (
@@ -85,9 +85,9 @@ class TestUnsupportedMetadata:
         ),
     )
     async def test_unsupported_metadata(self, metadata: Any) -> None:
-        broker = ZMQBroker(endpoint_aliases={"rpc": "inproc://metadata"})
+        broker = self.get_broker(endpoint_aliases={"rpc": "inproc://metadata"})
         publisher = broker.publisher("rpc")
-        async with TestZMQBroker(broker) as client:
+        async with self.patch_broker(broker) as client:
             for call in (
                 client.publish,
                 client.request,
@@ -98,8 +98,8 @@ class TestUnsupportedMetadata:
                     await call("hello", "rpc", **metadata)
 
     async def test_publisher_default_headers_are_rejected(self) -> None:
-        broker = ZMQBroker(endpoint_aliases={"test": "inproc://metadata-default"})
+        broker = self.get_broker(endpoint_aliases={"test": "inproc://metadata-default"})
         publisher = broker.publisher("test", headers={"x": "1"})
-        async with TestZMQBroker(broker):
+        async with self.patch_broker(broker):
             with pytest.raises(FeatureNotSupportedException, match="headers"):
                 await publisher.publish("hello")

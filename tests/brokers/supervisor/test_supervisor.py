@@ -1,11 +1,13 @@
 import asyncio
 import logging
 from contextlib import suppress
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
+from faststream._internal.endpoint.subscriber import supervisor
 from faststream._internal.endpoint.subscriber.supervisor import (
     TaskCallbackSupervisor,
     _SupervisorCache,
@@ -94,7 +96,8 @@ async def test_ignore_cancellation_error(subscriber_with_task_mixin: Any) -> Any
 
 
 def test_supervisor_cache() -> None:
-    with patch("time.time") as mocked_time:
+    mocked_time = Mock()
+    with patch.object(supervisor, "time", SimpleNamespace(time=mocked_time)):
         mocked_time.return_value = 0
         cache = _SupervisorCache()
         cache.add(1)

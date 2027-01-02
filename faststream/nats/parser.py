@@ -34,7 +34,7 @@ class NatsBaseParser:
         path_re, _ = compile_nats_wildcard(pattern)
         self._path_re = path_re
 
-    async def decode_message(  # ruff: ignore[no-self-use]
+    async def decode_message(  # ruff: ignore[unused-self]
         self,
         msg: "StreamMessage[Any]",
     ) -> "DecodedMessage":
@@ -161,7 +161,7 @@ class KvParser(NatsBaseParser):
 class ObjParser(NatsBaseParser):
     __slots__ = ()
 
-    async def parse_message(self, msg: "ObjectInfo") -> StreamMessage["ObjectInfo"]:  # ruff: ignore[no-self-use]
+    async def parse_message(self, msg: "ObjectInfo") -> StreamMessage["ObjectInfo"]:  # ruff: ignore[unused-self]
         return NatsObjMessage(
             raw_message=msg,
             body=msg.name,

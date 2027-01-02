@@ -269,10 +269,6 @@ class SubscriberUsecase(
             else {}
         )
 
-        decorators = self._call_decorators
-        if not decorators and (decorate := self._outer_config.subscriber_decorator):
-            decorators = (decorate,)
-
         for call in self.calls:
             async_parser, async_decoder = self._get_parser_and_decoder(
                 call.item_parser, call.item_decoder
@@ -285,7 +281,7 @@ class SubscriberUsecase(
                 uses_default_decoder=uses_default_decoder,
                 config=fd_config,
                 broker_dependencies=self._outer_config.broker_dependencies,
-                _call_decorators=decorators,
+                _call_decorators=self._call_decorators,
             )
 
             if driver_annotations and call.dependant is not None:
@@ -586,7 +582,7 @@ class SubscriberUsecase(
         # which the `async for` protocol does not accept.
         raise NotImplementedError
 
-    def get_log_context(  # ruff: ignore[no-self-use]
+    def get_log_context(  # ruff: ignore[unused-self]
         self,
         message: StreamMsgType | None,
     ) -> dict[str, str]:

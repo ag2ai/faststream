@@ -5,11 +5,10 @@ from uuid import uuid4
 
 import pytest
 import zmq
-import zmq.asyncio
 
 from faststream.exceptions import SetupError
-from faststream.zmq import PubSubRouter, TestZMQBroker, ZMQBroker
 from faststream.zmq.annotations import ZMQMessage
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig, ZMQMemoryTestcaseConfig
 
 pytestmark = [pytest.mark.zmq, pytest.mark.asyncio]
 
@@ -24,17 +23,17 @@ async def publish_until(send: Callable[[], Awaitable[None]], done: asyncio.Event
     await asyncio.wait_for(probe(), 3)
 
 
-class TestMultipartOptions:
+class TestMultipartOptions(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     @pytest.mark.parametrize(
         "publish", (pytest.param(True, id="publish"), pytest.param(False, id="subscribe"))
     )
     async def test_multipart_conflation(self, publish: bool) -> None:
         address = "inproc://conflated"
-        router = PubSubRouter(
+        router = self.get_router(
             address, publisher_bind=publish, subscriber_bind=not publish
         )
-        broker = ZMQBroker(routers=[router], socket_options={zmq.CONFLATE: 1})
+        broker = self.get_broker(routers=[router], socket_options={zmq.CONFLATE: 1})
         async with broker:
             if publish:
                 with pytest.raises(SetupError, match="CONFLATE"):
@@ -44,7 +43,7 @@ class TestMultipartOptions:
                     await router.subscriber().start()
 
 
-class TestSubscriptionFanout:
+class TestSubscriptionFanout(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     @pytest.mark.parametrize(
         "subscriber_bind",
@@ -56,9 +55,8 @@ class TestSubscriptionFanout:
     async def test_shared_socket_prefix_fanout(
         self, endpoint: str, subscriber_bind: bool
     ) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(endpoint_aliases={"bus": endpoint}, zmq_context=context)
-        router = PubSubRouter(
+        broker = self.get_broker(endpoint_aliases={"bus": endpoint})
+        router = self.get_router(
             "bus", subscriber_bind=subscriber_bind, publisher_bind=not subscriber_bind
         )
         broker.include_router(router)
@@ -92,15 +90,14 @@ class TestSubscriptionFanout:
             )
         finally:
             await broker.stop()
-            context.term()
 
 
-class TestNativePubSub:
+class TestNativePubSub(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_native_pub_sub(self, endpoint: str) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(endpoint_aliases={"bus": endpoint}, zmq_context=context)
-        router = PubSubRouter("bus")
+        context = self.context
+        broker = self.get_broker(endpoint_aliases={"bus": endpoint})
+        router = self.get_router("bus")
         broker.include_router(router)
         native = context.socket(zmq.PUB)
         native.bind(endpoint)
@@ -120,14 +117,12 @@ class TestNativePubSub:
         finally:
             await broker.stop()
             native.close(0)
-            context.term()
 
     @pytest.mark.connected()
     async def test_publish_to_native_sub(self, endpoint: str) -> None:
-        context = zmq.asyncio.Context()
-        broker = ZMQBroker(
+        context = self.context
+        broker = self.get_broker(
             endpoint_aliases={"a": endpoint},
-            zmq_context=context,
         )
         peer = context.socket(zmq.SUB)
         peer.setsockopt(zmq.SUBSCRIBE, b"a")
@@ -150,14 +145,13 @@ class TestNativePubSub:
             await asyncio.gather(task, return_exceptions=True)
             peer.close(0)
             await broker.stop()
-            context.term()
 
 
-class TestTopicDelivery:
+class TestTopicDelivery(ZMQMemoryTestcaseConfig):
     async def test_fake_prefix_fanout(self) -> None:
         endpoint = f"inproc://{uuid4()}"
-        router = PubSubRouter(endpoint)
-        broker = ZMQBroker(routers=[router])
+        router = self.get_router(endpoint)
+        broker = self.get_broker(routers=[router])
         seen: list[str] = []
 
         @router.subscriber("a")
@@ -168,15 +162,49 @@ class TestTopicDelivery:
         async def second(message: str) -> None:
             seen.append(message)
 
-        async with TestZMQBroker(broker) as client:
+        async with self.patch_broker(broker) as client:
             await client.publish("hello", endpoint, topic="ab")
             first.mock.assert_called_once_with("hello")
             second.mock.assert_called_once_with("hello")
         assert seen == ["hello", "hello"]
 
+    @pytest.mark.parametrize(
+        "with_real",
+        (
+            pytest.param(False, id="fake"),
+            pytest.param(True, marks=pytest.mark.connected, id="real"),
+        ),
+    )
+    @pytest.mark.parametrize(
+        "prefix",
+        (pytest.param("", id="no-prefix"), pytest.param("orders.", id="prefixed")),
+    )
+    async def test_published_topic(self, with_real: bool, prefix: str) -> None:
+        address = "inproc://orders"
+        router = self.get_router(address)
+        broker = self.get_broker(routers=[router])
+        received: asyncio.Future[tuple[str, str | None, bytes]] = (
+            asyncio.get_running_loop().create_future()
+        )
+
+        @router.subscriber(prefix)
+        async def handle(body: str, message: ZMQMessage) -> None:
+            raw = message.raw_message
+            received.set_result((raw.topic, raw.subscription, raw.frames[0]))
+
+        async with self.patch_broker(broker, with_real=with_real):
+            await broker.publish("created", address, topic="orders.created")
+            assert await asyncio.wait_for(received, 1) == (
+                "orders.created",
+                prefix,
+                b"orders.created",
+            )
+
+
+class TestConnectedTopicDelivery(ZMQConnectedTestcaseConfig):
     @pytest.mark.connected()
     async def test_dynamic_topics_share_one_publisher(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         endpoint = f"inproc://{uuid4()}"
         async with broker:
             for index in range(100):
@@ -187,8 +215,8 @@ class TestTopicDelivery:
 
     @pytest.mark.connected()
     async def test_slow_subscriber_can_use_framework_workers(self) -> None:
-        broker = ZMQBroker()
-        router = PubSubRouter(f"inproc://{uuid4()}")
+        broker = self.get_broker()
+        router = self.get_router(f"inproc://{uuid4()}")
         broker.include_router(router)
         first = asyncio.Event()
         release = asyncio.Event()
@@ -215,8 +243,8 @@ class TestTopicDelivery:
     @pytest.mark.connected()
     async def test_manual_sub_burst(self) -> None:
         address = "inproc://burst"
-        router = PubSubRouter(address)
-        broker = ZMQBroker(routers=[router], socket_options={zmq.RCVHWM: 8})
+        router = self.get_router(address)
+        broker = self.get_broker(routers=[router], socket_options={zmq.RCVHWM: 8})
         receiver = router.subscriber("jobs")
         async with broker:
             await broker.start()
@@ -228,35 +256,3 @@ class TestTopicDelivery:
                 message = await receiver.get_one(timeout=0.5)
                 assert message is not None
                 assert await message.decode() == index
-
-    @pytest.mark.parametrize(
-        "with_real",
-        (
-            pytest.param(False, id="fake"),
-            pytest.param(True, marks=pytest.mark.connected, id="real"),
-        ),
-    )
-    @pytest.mark.parametrize(
-        "prefix",
-        (pytest.param("", id="no-prefix"), pytest.param("orders.", id="prefixed")),
-    )
-    async def test_published_topic(self, with_real: bool, prefix: str) -> None:
-        address = "inproc://orders"
-        router = PubSubRouter(address)
-        broker = ZMQBroker(routers=[router])
-        received: asyncio.Future[tuple[str, str | None, bytes]] = (
-            asyncio.get_running_loop().create_future()
-        )
-
-        @router.subscriber(prefix)
-        async def handle(body: str, message: ZMQMessage) -> None:
-            raw = message.raw_message
-            received.set_result((raw.topic, raw.subscription, raw.frames[0]))
-
-        async with TestZMQBroker(broker, with_real=with_real):
-            await broker.publish("created", address, topic="orders.created")
-            assert await asyncio.wait_for(received, 1) == (
-                "orders.created",
-                prefix,
-                b"orders.created",
-            )

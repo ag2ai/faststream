@@ -2,45 +2,41 @@ import asyncio
 
 import pytest
 import zmq
-import zmq.asyncio
 
 from faststream.exceptions import FeatureNotSupportedException, IncorrectState, SetupError
-from faststream.zmq import ZMQBroker
 from faststream.zmq.config import TransportConfig, ZMQPattern, resolve_aliases
 from faststream.zmq.runtime import ZMQConnection
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig
 
 pytestmark = [pytest.mark.zmq, pytest.mark.connected, pytest.mark.asyncio]
 
 
-class TestConnectionOptions:
+class TestConnectionOptions(ZMQConnectedTestcaseConfig):
     async def test_invalid_options_and_conflicting_routes_preserve_external_context(
         self,
     ) -> None:
-        context = zmq.asyncio.Context()
-        try:
-            for kwargs in (
-                {"send_timeout": -1},
-                {"socket_options": {zmq.LINGER: -1}},
-                {"socket_options": {zmq.SNDTIMEO: -1}},
-            ):
-                with pytest.raises(SetupError):
-                    ZMQConnection({}, context=context, **kwargs)
+        context = self.context
+        for kwargs in (
+            {"send_timeout": -1},
+            {"socket_options": {zmq.LINGER: -1}},
+            {"socket_options": {zmq.SNDTIMEO: -1}},
+        ):
             with pytest.raises(SetupError):
-                ZMQConnection(
-                    {
-                        "a": TransportConfig(endpoint="inproc://duplicate"),
-                        "b": TransportConfig(
-                            endpoint="inproc://duplicate", pattern=ZMQPattern.REQ_REP
-                        ),
-                    },
-                    context=context,
-                )
-            assert not context.closed
-        finally:
-            context.term()
+                ZMQConnection({}, context=context, **kwargs)
+        with pytest.raises(SetupError):
+            ZMQConnection(
+                {
+                    "a": TransportConfig(endpoint="inproc://duplicate"),
+                    "b": TransportConfig(
+                        endpoint="inproc://duplicate", pattern=ZMQPattern.REQ_REP
+                    ),
+                },
+                context=context,
+            )
+        assert not context.closed
 
     async def test_bind_rollback_and_thread_ownership(self) -> None:
-        context = zmq.asyncio.Context()
+        context = self.context
         peer = context.socket(zmq.PULL)
         peer.bind("inproc://rollback")
         runtime = ZMQConnection(
@@ -59,10 +55,9 @@ class TestConnectionOptions:
         finally:
             runtime.close()
             peer.close(0)
-            context.term()
 
 
-class TestNativeSockets:
+class TestNativeSockets(ZMQConnectedTestcaseConfig):
     async def test_native_request_socket_ownership(self) -> None:
         runtime = ZMQConnection({
             "rpc": TransportConfig(
@@ -124,10 +119,10 @@ class TestNativeSockets:
             runtime.close()
 
 
-class TestThreadOwnership:
+class TestThreadOwnership(ZMQConnectedTestcaseConfig):
     async def test_cross_thread_publish_preserves_routes(self) -> None:
         address = "inproc://other-thread"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         async with broker:
 
             def publish() -> None:
@@ -149,7 +144,7 @@ class TestThreadOwnership:
     )
     async def test_cross_thread_shutdown(self, target: str) -> None:
         address = "inproc://thread"
-        broker = ZMQBroker()
+        broker = self.get_broker()
         subscriber = broker.subscriber(address)
         async with broker:
             await broker.start()

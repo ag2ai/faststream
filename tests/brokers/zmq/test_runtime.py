@@ -5,21 +5,21 @@ from uuid import uuid4
 
 import pytest
 import zmq
-import zmq.asyncio
 
 from faststream.exceptions import IncorrectState, SetupError
 from faststream.zmq.config import resolve_aliases
 from faststream.zmq.runtime import ZMQConnection
+from tests.brokers.zmq.basic import ZMQConnectedTestcaseConfig
 
 pytestmark = [pytest.mark.zmq, pytest.mark.connected, pytest.mark.asyncio]
 
 
-class TestNativeTransport:
+class TestNativeTransport(ZMQConnectedTestcaseConfig):
     @pytest.mark.parametrize(
         "transport", (pytest.param("tcp", id="tcp"), pytest.param("inproc", id="inproc"))
     )
     async def test_native_exchange(self, transport: str) -> None:
-        context = zmq.asyncio.Context()
+        context = self.context
         peer = context.socket(zmq.PULL)
         if transport == "tcp":
             port = peer.bind_to_random_port("tcp://127.0.0.1")
@@ -39,7 +39,6 @@ class TestNativeTransport:
         finally:
             runtime.close()
             peer.close(0)
-            context.term()
 
     async def test_bind_failure_and_timeout(self) -> None:
         runtime = ZMQConnection(
@@ -92,7 +91,7 @@ class TestNativeTransport:
         ) as directory:
             endpoint = f"ipc://{directory}/peer.sock"
             runtime = ZMQConnection(resolve_aliases({"test": endpoint}))
-            peer_context = zmq.asyncio.Context()
+            peer_context = self.context
             peer = peer_context.socket(zmq.PUSH)
             try:
                 receiver = runtime.socket("test", "subscriber")
@@ -102,4 +101,3 @@ class TestNativeTransport:
             finally:
                 runtime.close()
                 peer.close(0)
-                peer_context.term()

@@ -25,7 +25,7 @@ class ConsumeManagerProto(Protocol):
         """Stop receiving new messages and wait for in-flight work to finish."""
         ...
 
-    def stop(self) -> None:  # ruff: ignore[no-self-use]
+    def stop(self) -> None:  # ruff: ignore[unused-self]
         """Forced stop reading new messages."""
         return
 

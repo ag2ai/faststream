@@ -1,13 +1,17 @@
 from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional, cast
+from weakref import WeakSet
 
 import zmq.asyncio
 from fastapi.datastructures import Default
 from typing_extensions import override
 
+from faststream._internal.broker import BrokerRouter
+from faststream._internal.configs import RouterConfig
 from faststream._internal.context import ContextRepo
 from faststream._internal.fastapi.router import StreamRouter
+from faststream.exceptions import SetupError
 from faststream.zmq.broker.broker import ZMQBroker
 from faststream.zmq.message import ZMQRawMessage
 
@@ -73,10 +77,37 @@ class ZMQRouter(StreamRouter[ZMQRawMessage]):
             include_in_schema=include_in_schema,
             **fastapi_options,
         )
-        self.broker.config._subscriber_decorator = (
-            self._subscriber_compatibility_wrapper()
-        )
-        self.broker.config._subscriber_dependencies = cast("Any", self.dependencies)
+        self._included_routers: WeakSet[BrokerRouter[ZMQRawMessage, Any]] = WeakSet()
+
+    @override
+    def include_router(
+        self,
+        router: "StreamRouter[ZMQRawMessage] | BrokerRouter[ZMQRawMessage, Any]",
+        *,
+        dependencies: Sequence["params.Depends"] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if not isinstance(router, BrokerRouter):
+            super().include_router(router, dependencies=dependencies, **kwargs)
+            return
+        if router.parent is self.broker and router in self._included_routers:
+            if dependencies:
+                msg = "Declare dependencies when first including the router in FastAPI"
+                raise SetupError(msg)
+            return
+        if any(sub.running for sub in router.subscribers):
+            msg = "Include routers in FastAPI before starting their subscribers"
+            raise SetupError(msg)
+        if router.parent is self.broker and dependencies:
+            parent, *configs = router.config.configs
+            router.config.configs = (
+                parent,
+                RouterConfig(broker_dependencies=cast("Any", dependencies)),
+                *configs,
+            )
+        else:
+            self.broker.include_router(router, dependencies=dependencies or ())
+        self._included_routers.add(router)
 
     @override
     def subscriber(

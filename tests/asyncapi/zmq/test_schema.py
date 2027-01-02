@@ -6,13 +6,13 @@ from faststream import FastStream
 from faststream.asgi import AsgiFastStream
 from faststream.asgi.factories.asyncapi.try_it_out import TryItOutProcessor
 from faststream.specification import AsyncAPI
-from faststream.zmq import TestZMQBroker, ZMQBroker
 from faststream.zmq.config import ZMQPattern
+from tests.brokers.zmq.basic import ZMQMemoryTestcaseConfig
 
 pytestmark = [pytest.mark.zmq]
 
 
-class TestTransportSchema:
+class TestTransportSchema(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "version",
         (pytest.param("2.6.0", id="v2.6.0"), pytest.param("3.0.0", id="v3.0.0")),
@@ -26,7 +26,7 @@ class TestTransportSchema:
         ),
     )
     def test_transport_schema(self, version: str, pattern: ZMQPattern) -> None:
-        broker = ZMQBroker(
+        broker = self.get_broker(
             endpoint_aliases={
                 "p_in": "inproc://in",
                 "p_out": "tcp://127.0.0.1:5556",
@@ -82,9 +82,9 @@ class TestTransportSchema:
 
     @pytest.mark.asyncio()
     async def test_publish_does_not_declare_channel(self) -> None:
-        broker = ZMQBroker(endpoint_aliases={"a": "inproc://a"})
+        broker = self.get_broker(endpoint_aliases={"a": "inproc://a"})
 
-        async with TestZMQBroker(broker) as client:
+        async with self.patch_broker(broker) as client:
             await client.publish("hello", "a")
         assert (
             FastStream(broker).schema.to_specification().to_jsonable()["channels"] == {}
@@ -92,7 +92,7 @@ class TestTransportSchema:
 
     def test_same_host_with_different_transports(self) -> None:
         aliases = {"a": "tcp://localhost:5555", "b": "inproc://localhost:5555"}
-        broker = ZMQBroker(endpoint_aliases=aliases)
+        broker = self.get_broker(endpoint_aliases=aliases)
         for alias in aliases:
             broker.publisher(alias)
         app = FastStream(broker, specification=AsyncAPI(schema_version="3.0.0"))
@@ -109,25 +109,25 @@ class TestTransportSchema:
         (pytest.param("2.6.0", id="v2.6.0"), pytest.param("3.0.0", id="v3.0.0")),
     )
     async def test_servers_only_include_visible_channels(self, version: str) -> None:
-        broker = ZMQBroker(endpoint_aliases={"unused": "inproc://unused"})
+        broker = self.get_broker(endpoint_aliases={"unused": "inproc://unused"})
         broker.publisher("inproc://visible")
         broker.subscriber("inproc://hidden", include_in_schema=False)
         broker.router("inproc://private", include_in_schema=False).publisher()
         app = FastStream(broker, specification=AsyncAPI(schema_version=version))
-        async with TestZMQBroker(broker):
+        async with self.patch_broker(broker):
             await broker.publish("hello", "inproc://runtime")
         schema = app.schema.to_specification().to_jsonable()
         assert len(schema["servers"]) == 1
         assert broker.specification.url == ["inproc://visible"]
 
 
-class TestChannelIdentity:
+class TestChannelIdentity(ZMQMemoryTestcaseConfig):
     @pytest.mark.parametrize(
         "version",
         (pytest.param("2.6.0", id="v2.6.0"), pytest.param("3.0.0", id="v3.0.0")),
     )
     def test_pubsub_channel_keys_preserve_colons(self, version: str) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         for endpoint, topic in (
             ("inproc://events", "user:created"),
             ("inproc://events:user", "created"),
@@ -147,7 +147,7 @@ class TestChannelIdentity:
         ),
     )
     def test_endpoint_keys_preserve_slashes(self, pattern: ZMQPattern) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         for endpoint in ("inproc://foo/bar", "inproc://foo.bar"):
             router = broker.router(endpoint, pattern=pattern)
             router.publisher()
@@ -161,10 +161,10 @@ class TestChannelIdentity:
         assert len(schema["operations"]) == 4
 
 
-class TestInteractiveDocumentation:
+class TestInteractiveDocumentation(ZMQMemoryTestcaseConfig):
     @pytest.mark.asyncio()
     async def test_unsupported_interactive_actions(self) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         broker.subscriber("inproc://jobs")
         result = await TryItOutProcessor(broker).process({
             "channelName": "inproc%3A%2F%2Fjobs:Subscriber",
@@ -176,10 +176,10 @@ class TestInteractiveDocumentation:
         assert "/asyncapi/try" not in {path for path, _ in app.routes}
 
 
-class TestEndpointDescription:
+class TestEndpointDescription(ZMQMemoryTestcaseConfig):
     def test_opaque_inproc_endpoint(self) -> None:
         address = "inproc://workers[0]"
-        broker = ZMQBroker()
+        broker = self.get_broker()
 
         @broker.subscriber(address)
         async def handle(data: str) -> None:
@@ -195,7 +195,7 @@ class TestEndpointDescription:
         "version", (pytest.param("2.6.0", id="v2"), pytest.param("3.0.0", id="v3"))
     )
     def test_titled_pub_sub_channels(self, version: str) -> None:
-        broker = ZMQBroker()
+        broker = self.get_broker()
         router = broker.router(
             "inproc://events", pattern=ZMQPattern.PUB_SUB, prefix="store."
         )

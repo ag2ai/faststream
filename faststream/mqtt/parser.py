@@ -40,7 +40,7 @@ class MQTTBaseParser:
     async def parse_message(self, msg: zmqtt.Message) -> MQTTMessage:
         raise NotImplementedError
 
-    async def decode_message(self, msg: "StreamMessage[Any]") -> "DecodedMessage":  # ruff: ignore[no-self-use]
+    async def decode_message(self, msg: "StreamMessage[Any]") -> "DecodedMessage":  # ruff: ignore[unused-self]
         return decode_message(msg)
 
 

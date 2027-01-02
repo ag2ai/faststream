@@ -12,7 +12,7 @@ from aiokafka import (
     TopicPartition as AIOKafkaTopicPartition,
 )
 from aiokafka.errors import ConsumerStoppedError, KafkaError, UnsupportedCodecError
-from typing_extensions import overload, override
+from typing_extensions import deprecated, overload, override
 
 from faststream._internal.endpoint.subscriber import (
     ConsumeRetryAfterException,
@@ -184,8 +184,15 @@ class LogicSubscriber(
         ]
 
     @property
+    @deprecated(
+        "This method is deprecated and will be removed in 1.0.0 Use `consumer_builder` instead."
+    )
     def builder(self) -> Callable[..., "AIOKafkaConsumer"]:
-        return self._outer_config.builder
+        return self._outer_config.consumer_builder
+
+    @property
+    def consumer_builder(self) -> Callable[..., "AIOKafkaConsumer"]:
+        return self._outer_config.consumer_builder
 
     @property
     def client_id(self) -> str | None:
@@ -241,7 +248,7 @@ class LogicSubscriber(
         await super().start()
         await self._ensure_topics()
 
-        self.consumer = consumer = self.builder(
+        self.consumer = consumer = self.consumer_builder(
             group_id=self.group_id,
             client_id=self.client_id,
             **self._connection_args,
@@ -542,7 +549,7 @@ class ConcurrentBetweenPartitionsSubscriber(DefaultSubscriber):
 
         if self.calls:
             self.consumer_subgroup = [
-                self.builder(
+                self.consumer_builder(
                     group_id=self.group_id,
                     client_id=self.client_id,
                     **self._connection_args,
@@ -553,7 +560,7 @@ class ConcurrentBetweenPartitionsSubscriber(DefaultSubscriber):
         else:
             # We should create single consumer to support
             # `get_one()` and `__aiter__` methods
-            self.consumer = self.builder(
+            self.consumer = self.consumer_builder(
                 group_id=self.group_id,
                 client_id=self.client_id,
                 **self._connection_args,

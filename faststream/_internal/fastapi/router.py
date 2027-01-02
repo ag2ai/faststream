@@ -41,7 +41,6 @@ from faststream._internal.types import (
 )
 from faststream._internal.utils.functions import to_async
 from faststream.asgi.factories.asyncapi.try_it_out import TryItOutProcessor
-from faststream.exceptions import SetupError
 from faststream.middlewares import BaseMiddleware
 from faststream.specification.asyncapi.site import get_asyncapi_html
 
@@ -142,6 +141,7 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
                 # allow to catch background exceptions in user middlewares
                 _BackgroundMiddleware,
             ),
+            dependencies=dependencies or (),
             tags=specification_tags,
             apply_types=False,
             **connection_kwars,
@@ -249,14 +249,9 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
         "HandlerCallWrapper[P_HandlerParams, T_HandlerReturn]",
     ]:
         """A function decorator for subscribing to a message queue."""
-        inherited = self.broker.config._subscriber_decorator is not None
-        dependencies = (
-            tuple(dependencies) if inherited else (*self.dependencies, *dependencies)
-        )
-
         sub = self.broker.subscriber(
             *extra,
-            dependencies=dependencies,
+            dependencies=tuple(dependencies),
             **broker_kwargs,
         )
 
@@ -510,25 +505,14 @@ class StreamRouter(APIRouter, StartAbleApplication, Generic[MsgType]):
     ) -> None:
         """Includes a router in the API."""
         if isinstance(router, BrokerRouter):
-            if (
-                router.parent is self.broker
-                and router.config._subscriber_decorator is not None
-            ):
-                if dependencies:
-                    msg = (
-                        "Declare dependencies when first including the router in FastAPI"
-                    )
-                    raise SetupError(msg)
-                return
-            if any(sub.running for sub in router.subscribers):
-                msg = "Include routers in FastAPI before starting their subscribers"
-                raise SetupError(msg)
-            self.broker.include_router(router)
-            extra = tuple(dependencies or ())
-            if self.broker.config._subscriber_decorator is None:
-                extra = (*self.dependencies, *extra)
-            router.config._subscriber_dependencies = cast("Any", extra)
-            router.config._subscriber_decorator = self._subscriber_compatibility_wrapper()
+            self.broker.include_router(
+                router, dependencies=cast("Any", dependencies or ())
+            )
+            for sub in router.subscribers:
+                sub._call_decorators = (
+                    self._subscriber_compatibility_wrapper(),
+                    *sub._call_decorators,
+                )
             return
 
         msg = (
